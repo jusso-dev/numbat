@@ -509,4 +509,68 @@ describe('M365Page', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
     expect(within(screen.getByRole('row', { name: /Default inbound B2B collaboration/ })).getByText('Scoped (not tenant-wide)')).toHaveClass('text-warning')
   })
+
+  it('shows Admin consent workflow enabled with reviewer scopes', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, admin_consent_policy: ok },
+      admin_consent: { is_enabled: true, reviewers_known: true, reviewer_count: 2 },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Admin consent workflow/ })).getByText('Enabled (2 reviewer scopes)')).not.toHaveClass('text-critical')
+  })
+
+  it('flags Admin consent workflow when disabled', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, admin_consent_policy: ok },
+      admin_consent: { is_enabled: false, reviewers_known: true, reviewer_count: 0 },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Admin consent workflow/ })).getByText('Disabled')).toHaveClass('text-critical')
+  })
+
+  it('flags Admin consent workflow when enabled with no reviewers', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, admin_consent_policy: ok },
+      admin_consent: { is_enabled: true, reviewers_known: true, reviewer_count: 0 },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Admin consent workflow/ })).getByText('Enabled (no reviewers assigned)')).toHaveClass('text-critical')
+  })
+
+  it('shows Not reported when Admin consent workflow is enabled but reviewers are unknown', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, admin_consent_policy: ok },
+      admin_consent: { is_enabled: true, reviewers_known: false },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Admin consent workflow/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
+
+  it('shows Not reported when admin_consent is omitted', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, admin_consent_policy: ok },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Admin consent workflow/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
+
+  it('shows NotRead when admin_consent_policy was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, admin_consent_policy: { status: 'no_permission', detail: 'Grant Policy.Read.All for admin consent.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByText(/Grant Policy\.Read\.All for admin consent\./)).toBeInTheDocument()
+  })
 })

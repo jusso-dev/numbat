@@ -35,6 +35,15 @@ type EntraPolicySummary struct {
 	GuestUserRoleID                 string   `json:"guest_user_role_id,omitempty"`
 }
 
+// AdminConsentSummary holds the Entra ID admin consent request workflow policy.
+type AdminConsentSummary struct {
+	IsEnabled             *bool `json:"is_enabled,omitempty"`
+	ReviewersKnown        bool  `json:"reviewers_known,omitempty"`
+	ReviewerCount         int   `json:"reviewer_count,omitempty"`
+	NotifyReviewers       *bool `json:"notify_reviewers,omitempty"`
+	RequestDurationInDays int   `json:"request_duration_in_days,omitempty"`
+}
+
 // AuthMethodsSummary holds tenant-wide Entra ID authentication method policy findings.
 type AuthMethodsSummary struct {
 	ConfiguredMethodsFound int      `json:"configured_methods_found,omitempty"`
@@ -135,6 +144,35 @@ func (g graph) entraAuthorizationPolicy(ctx context.Context, snap *Snapshot) err
 		}
 	}
 	snap.EntraPolicy = p
+	return nil
+}
+
+func (g graph) adminConsentRequestPolicy(ctx context.Context, snap *Snapshot) error {
+	var resp struct {
+		IsEnabled             *bool `json:"isEnabled"`
+		NotifyReviewers       *bool `json:"notifyReviewers"`
+		RequestDurationInDays int   `json:"requestDurationInDays"`
+		Reviewers             *[]struct {
+			Query string `json:"query"`
+		} `json:"reviewers"`
+	}
+	if err := g.get(ctx, "/v1.0/policies/adminConsentRequestPolicy", &resp); err != nil {
+		return err
+	}
+	sum := AdminConsentSummary{
+		IsEnabled:             resp.IsEnabled,
+		NotifyReviewers:       resp.NotifyReviewers,
+		RequestDurationInDays: resp.RequestDurationInDays,
+	}
+	if resp.Reviewers != nil {
+		sum.ReviewersKnown = true
+		for _, r := range *resp.Reviewers {
+			if strings.TrimSpace(r.Query) != "" {
+				sum.ReviewerCount++
+			}
+		}
+	}
+	snap.AdminConsent = sum
 	return nil
 }
 
@@ -419,6 +457,36 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 	default:
 		status, current := judgeUserConsent(s.EntraPolicy.PermissionGrantPoliciesAssigned)
 		addWithState(AreaEntraPolicies, status, current, userConsent)
+	}
+
+	// 1d. Entra ID admin consent request workflow.
+	adminConsent := M365Finding{
+		CheckID:     "M365-ENTRA-ADMIN-CONSENT",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Enable the Entra ID admin consent workflow with reviewers",
+		Remediation: "In Microsoft Entra admin centre, under Enterprise applications > Consent and permissions > Admin consent settings, enable the admin consent workflow and assign at least one reviewer.",
+		Frameworks:  []string{"CIS M365 5.1.2.5"},
+	}
+	switch {
+	case s.Coverage[AreaAdminConsent].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaAdminConsent, adminConsent))
+	case s.AdminConsent.IsEnabled == nil:
+		adminConsent.Status = "not_assessed"
+		adminConsent.CurrentValue = "Microsoft Graph did not return isEnabled in the admin consent request policy."
+		adminConsent.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, adminConsent)
+	case !*s.AdminConsent.IsEnabled:
+		addWithState(AreaAdminConsent, "fail", "The Entra ID admin consent workflow is disabled.", adminConsent)
+	case !s.AdminConsent.ReviewersKnown:
+		adminConsent.Status = "not_assessed"
+		adminConsent.CurrentValue = "Microsoft Graph did not return reviewers in the admin consent request policy."
+		adminConsent.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, adminConsent)
+	case s.AdminConsent.ReviewerCount == 0:
+		addWithState(AreaAdminConsent, "fail", "The Entra ID admin consent workflow is enabled, but no reviewers are assigned.", adminConsent)
+	default:
+		addWithState(AreaAdminConsent, "pass", fmt.Sprintf("The Entra ID admin consent workflow is enabled with %s.", countOf(s.AdminConsent.ReviewerCount, "reviewer scope", "reviewer scopes")), adminConsent)
 	}
 
 	// 1c. Guest user directory role and invite restrictions.

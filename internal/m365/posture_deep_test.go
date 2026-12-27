@@ -608,6 +608,66 @@ func TestCrossTenantAccessDefaultChecks(t *testing.T) {
 	})
 }
 
+func TestAdminConsentRequestPolicyChecks(t *testing.T) {
+	const consentPath = graph1 + "policies/adminConsentRequestPolicy"
+
+	t.Run("enabled with reviewers passes", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			consentPath: `{"isEnabled":true,"notifyReviewers":true,"requestDurationInDays":30,"reviewers":[{"query":"/users/11111111-1111-1111-1111-111111111111"}]}`,
+		}, nil)
+		if !snap.Covers(AreaAdminConsent) {
+			t.Fatalf("expected %s ok, got %+v", AreaAdminConsent, snap.Coverage[AreaAdminConsent])
+		}
+		if f := finding(snap, "M365-ENTRA-ADMIN-CONSENT"); f.Status != "pass" || !strings.Contains(f.CurrentValue, "1 reviewer scope") {
+			t.Fatalf("got %s (%s), want pass with 1 reviewer scope", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("disabled fails", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			consentPath: `{"isEnabled":false,"reviewers":[]}`,
+		}, nil)
+		if f := finding(snap, "M365-ENTRA-ADMIN-CONSENT"); f.Status != "fail" {
+			t.Fatalf("got %s (%s), want fail", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("enabled with no reviewers fails", func(t *testing.T) {
+		for name, body := range map[string]string{
+			"empty reviewers": `{"isEnabled":true,"reviewers":[]}`,
+			"blank query":     `{"isEnabled":true,"reviewers":[{"query":"   "}]}`,
+		} {
+			snap := syncTenant(t, map[string]string{consentPath: body}, nil)
+			if f := finding(snap, "M365-ENTRA-ADMIN-CONSENT"); f.Status != "fail" {
+				t.Errorf("%s: got %s (%s), want fail", name, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("missing isEnabled or reviewers becomes not_assessed", func(t *testing.T) {
+		for name, body := range map[string]string{
+			"empty object":      `{}`,
+			"omitted reviewers": `{"isEnabled":true}`,
+			"null reviewers":    `{"isEnabled":true,"reviewers":null}`,
+		} {
+			snap := syncTenant(t, map[string]string{consentPath: body}, nil)
+			if f := finding(snap, "M365-ENTRA-ADMIN-CONSENT"); f.Status != "not_assessed" {
+				t.Errorf("%s: got %s (%s), want not_assessed", name, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("403 reports no_permission and not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{consentPath: ""}, nil)
+		if snap.Coverage[AreaAdminConsent].Status != AreaNoPermission {
+			t.Fatalf("expected no_permission, got %+v", snap.Coverage[AreaAdminConsent])
+		}
+		if f := finding(snap, "M365-ENTRA-ADMIN-CONSENT"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
+			t.Fatalf("got %+v, want not_assessed citing Policy.Read.All", f)
+		}
+	})
+}
+
 func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 	demo := buildDemoSnapshot()
 	for _, area := range AllAreas {
@@ -618,6 +678,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 	wantDemo := map[string]string{
 		"M365-ENTRA-USER-APP-REG":     "pass",
 		"M365-ENTRA-USER-CONSENT":     "fail",
+		"M365-ENTRA-ADMIN-CONSENT":    "pass",
 		"M365-ENTRA-GUEST-ACCESS":     "pass",
 		"M365-ENTRA-WEAK-MFA-METHODS": "fail",
 		"M365-DEFENDER-SENSORS":       "fail",
@@ -637,8 +698,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 14 || total != 22 {
-		t.Errorf("demo counts: got %d of %d failing, want 14 of 22", failed, total)
+	if failed != 14 || total != 23 {
+		t.Errorf("demo counts: got %d of %d failing, want 14 of 23", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)

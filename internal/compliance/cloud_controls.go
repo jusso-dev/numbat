@@ -124,7 +124,8 @@ func entraAppConsentAndReg(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-USER-APP-REG", label: "Standard user app registration"},
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-USER-CONSENT", label: "User consent for unverified apps"},
-	}, "Microsoft Entra ID: standard users cannot register applications, and user consent is disabled or restricted to verified low-impact permissions.")
+		{area: m365.AreaAdminConsent, checkID: "M365-ENTRA-ADMIN-CONSENT", label: "Admin consent request workflow"},
+	}, "Microsoft Entra ID: standard users cannot register applications, user consent is disabled or restricted to verified low-impact permissions, and the admin consent workflow is enabled with reviewers.")
 }
 
 func entraGuestRestrictions(f *facts) assessment {

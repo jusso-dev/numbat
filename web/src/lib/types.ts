@@ -542,6 +542,7 @@ export type M365Area =
   | 'mfa_registration'
   | 'privileged_roles'
   | 'entra_policies'
+  | 'admin_consent_policy'
   | 'authentication_methods'
   | 'cross_tenant_access'
   | 'sharepoint_settings'
@@ -664,6 +665,13 @@ export interface M365Snapshot {
     permission_grant_policies_known?: boolean
     allow_invites_from?: string
     guest_user_role_id?: string
+  }
+  admin_consent?: {
+    is_enabled?: boolean
+    reviewers_known?: boolean
+    reviewer_count?: number
+    notify_reviewers?: boolean
+    request_duration_in_days?: number
   }
   auth_methods?: {
     configured_methods_found?: number

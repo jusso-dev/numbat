@@ -51,8 +51,9 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"m365Status":         m365Status,
 	"sensorSummary":      sensorSummary,
 	"alertSummary":       alertSummary,
-	"entraPolicySummary": entraPolicySummary,
-	"crossTenantSummary": crossTenantSummary,
+	"entraPolicySummary":  entraPolicySummary,
+	"adminConsentSummary": adminConsentSummary,
+	"crossTenantSummary":  crossTenantSummary,
 	"weakMethodSummary":  weakMethodSummary,
 	"sharePointSummary":  sharePointSummary,
 	"severity": func(s string) string {
@@ -178,6 +179,22 @@ func userConsentWording(policies []string) string {
 		return "limited to low-impact permissions"
 	}
 	return "custom policy, not assessed"
+}
+
+func adminConsentSummary(a m365.AdminConsentSummary) string {
+	if a.IsEnabled == nil {
+		return notReported
+	}
+	if !*a.IsEnabled {
+		return "disabled"
+	}
+	if !a.ReviewersKnown {
+		return "enabled, reviewers not reported"
+	}
+	if a.ReviewerCount == 0 {
+		return "enabled with no reviewers"
+	}
+	return fmt.Sprintf("enabled with %s", choose(a.ReviewerCount, "1 reviewer scope", fmt.Sprintf("%d reviewer scopes", a.ReviewerCount)))
 }
 
 func weakMethodSummary(a m365.AuthMethodsSummary) string {

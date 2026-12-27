@@ -104,6 +104,21 @@ function renderAllowInvitesFrom(invitesFrom: string | undefined): ReactNode {
   return policy.restricted ? policy.label : <span className={bad}>{policy.label}</span>
 }
 
+function renderAdminConsentWorkflow(ac: M365Snapshot['admin_consent']): ReactNode {
+  if (ac?.is_enabled === false) {
+    return <span className={bad}>Disabled</span>
+  }
+  if (ac?.is_enabled === true) {
+    if (!ac.reviewers_known) return notReported
+    const count = ac.reviewer_count ?? 0
+    if (count === 0) {
+      return <span className={bad}>Enabled (no reviewers assigned)</span>
+    }
+    return `Enabled (${plural(count, 'reviewer scope')})`
+  }
+  return notReported
+}
+
 function renderCrossTenantAccess(ct: M365Snapshot['cross_tenant']): ReactNode {
   const access = ct?.b2b_inbound_users_access_type?.trim()
   const lower = access?.toLowerCase() ?? ''
@@ -315,6 +330,20 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Guest invitations</td>
                   <td data-label="Current state">{renderAllowInvitesFrom(entraPolicy?.allow_invites_from)}</td>
+                </tr>
+              </Table>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Admin consent workflow</h4>
+            {!isCovered(snap.coverage, 'admin_consent_policy') ? (
+              <NotRead coverage={snap.coverage} area="admin_consent_policy" />
+            ) : (
+              <Table head={['Setting', 'Current state']}>
+                <tr>
+                  <td className="text-ink">Admin consent workflow</td>
+                  <td data-label="Current state">{renderAdminConsentWorkflow(snap.admin_consent)}</td>
                 </tr>
               </Table>
             )}

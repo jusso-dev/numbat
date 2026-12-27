@@ -513,6 +513,7 @@ func dmarcText(d DomainEmailPosture) string {
 func buildDemoSnapshot() *Snapshot {
 	now := time.Now().UTC()
 	appRegAllowed := false
+	adminConsentEnabled := true
 	smsAllUsers := true
 	voiceAllUsers := false
 	spoResharing := true
@@ -614,6 +615,13 @@ func buildDemoSnapshot() *Snapshot {
 			PermissionGrantPoliciesAssigned: []string{legacyUserConsentPolicy},
 			AllowInvitesFrom:                "adminsAndGuestInviters",
 			GuestUserRoleID:                 guestRoleRestrictedID,
+		},
+		AdminConsent: AdminConsentSummary{
+			IsEnabled:             &adminConsentEnabled,
+			ReviewersKnown:        true,
+			ReviewerCount:         2,
+			NotifyReviewers:       &adminConsentEnabled,
+			RequestDurationInDays: 30,
 		},
 		AuthMethods: AuthMethodsSummary{
 			ConfiguredMethodsFound: 4,

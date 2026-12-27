@@ -26,7 +26,7 @@ Create a single-tenant app registration and a client secret. Numbat uses it for 
 | --- | --- |
 | `Organization.Read.All` | Tenant name and domains |
 | `DeviceManagementManagedDevices.Read.All` | Intune compliance |
-| `Policy.Read.All` | Conditional Access, Entra ID authorisation policy, cross-tenant access default policy and authentication methods policy (or use `Policy.Read.AuthenticationMethod` for authentication methods only) |
+| `Policy.Read.All` | Conditional Access, Entra ID authorisation policy, admin consent request policy, cross-tenant access default policy and authentication methods policy (or use `Policy.Read.AuthenticationMethod` for authentication methods only) |
 | `GroupMember.Read.All` | Recognising emergency accounts, if your policies leave them out through a group |
 | `AuditLog.Read.All` | MFA registration. Also needs an Entra ID P1 licence |
 | `RoleManagement.Read.Directory` | Administrator roles, with PIM detail on Entra ID P2 |

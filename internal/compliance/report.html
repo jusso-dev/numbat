@@ -198,6 +198,7 @@
     {{end}}<tr><td>Defender sensors</td><td>{{if .Covers "defender_sensors"}}{{sensorSummary .Defender}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Active High and Critical Defender alerts</td><td>{{if .Covers "defender_alerts"}}{{alertSummary .Defender}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Entra ID tenant policies</td><td>{{if .Covers "entra_policies"}}{{entraPolicySummary .EntraPolicy}}{{else}}Not checked{{end}}</td></tr>
+    <tr><td>Admin consent workflow</td><td>{{if .Covers "admin_consent_policy"}}{{adminConsentSummary .AdminConsent}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Cross-tenant B2B access</td><td>{{if .Covers "cross_tenant_access"}}{{crossTenantSummary .CrossTenant}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Weak sign-in methods</td><td>{{if .Covers "authentication_methods"}}{{weakMethodSummary .AuthMethods}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>SharePoint and OneDrive</td><td>{{if .Covers "sharepoint_settings"}}{{sharePointSummary .SharePoint}}{{else}}Not checked{{end}}</td></tr>
