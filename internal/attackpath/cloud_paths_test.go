@@ -678,3 +678,47 @@ func TestDevOpsForkApprovalPath(t *testing.T) {
 	}
 	assertCloudPathInvariants(t, res)
 }
+
+func TestAzureSQLMIPublicAttackPath(t *testing.T) {
+	// Pass and not_known findings never emit a path.
+	for _, st := range []string{cloud.Pass, cloud.NotKnown} {
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+			cloud.Finding{Check: cloud.Check{ID: "AZ-SQLMI-NETWORK"}, Status: st},
+		)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	// Disconnected Azure never emits a path.
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.Azure, Name: "Azure", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: []cloud.Finding{
+			failFinding("AZ-SQLMI-NETWORK", "SQL Managed Instances allow public connections", "Disable publicDataEndpointEnabled.", "sqlmi-prod"),
+		}},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+	res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		failFinding("AZ-SQLMI-NETWORK", "SQL Managed Instances allow public connections", "Set publicDataEndpointEnabled to false.", "sqlmi-prod"),
+	)}})
+	p := findPath(t, res, "AP-CLOUD-AZURE-SQLMI-PUBLIC")
+	if p.Severity != "critical" || p.EntryVector != "internet" {
+		t.Fatalf("unexpected severity/entry: %s/%s", p.Severity, p.EntryVector)
+	}
+	if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+		t.Fatalf("expected 1 proved remediation, got %+v", p.BreakTheChain)
+	}
+	if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+		t.Fatalf("expected Simulate to drop paths to 0, got %d", sim.After.TotalPaths)
+	}
+	assertCloudPathInvariants(t, res)
+	// Empty Wrong list still produces clean wording.
+	empty := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		cloud.Finding{Check: cloud.Check{ID: "AZ-SQLMI-NETWORK", Problem: "SQL Managed Instances allow public connections", Fix: "Set publicDataEndpointEnabled to false."}, Status: cloud.Fail, Found: "Enabled."},
+	)}})
+	if len(empty.Paths) != 1 || empty.Paths[0].ID != "AP-CLOUD-AZURE-SQLMI-PUBLIC" {
+		t.Fatalf("expected 1 path for empty Wrong list, got %+v", empty.Paths)
+	}
+	assertCloudPathInvariants(t, empty)
+}

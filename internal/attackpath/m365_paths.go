@@ -245,5 +245,85 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fJB, ok := failingM365Finding(in.M365, m365.AreaIntune, "M365-INTUNE-JAILBROKEN"); ok {
+		score := 78
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:intune-jailbroken"
+		vulnID := "vuln:m365:intune-jailbroken"
+		crownID := "crown:m365:mobile-data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-INTUNE-JAILBROKEN",
+			Title:           "Jailbroken or rooted mobile devices can access Microsoft 365",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "endpoint",
+			CrownJewel:      "Corporate email and files in Microsoft 365",
+			Likelihood:      fmt.Sprintf("Intune reported one or more jailbroken or rooted mobile devices in %s.", target),
+			BusinessRisk:    "Operating system protections are disabled on those devices, so malicious apps can read sign-in tokens, corporate email and files.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Intune"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised mobile device", Sublabel: "Jailbroken or rooted", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Device security protections bypassed", Sublabel: "Microsoft Intune", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Corporate email and files in Microsoft 365", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in from a compromised device", Evidence: cloudSentence(fJB.CurrentValue), Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read cached email, files and tokens", Evidence: fmt.Sprintf("Jailbroken or rooted devices detected in %s", target), Exploitability: 0.82},
+			},
+			Steps: []string{
+				fmt.Sprintf("Intune reported at least one jailbroken or rooted mobile device in %s.", target),
+				"Because built-in device protections are bypassed, malicious software can read app data and steal active sign-in tokens.",
+				"An attacker reuses those tokens or app sessions to read corporate email and files in Microsoft 365.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fJB, "Block jailbroken or rooted devices in Intune and Conditional Access", "m365_ca", "E8-OS / ISM-0870"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\" and tostring(DeviceDetail.operatingSystem) has_any (\"iOS\", \"Android\")\n| where tostring(DeviceDetail.isCompliant) != \"true\"\n| project TimeGenerated, UserPrincipalName, AppDisplayName, IPAddress, DeviceOS=tostring(DeviceDetail.operatingSystem), ResultType",
+		})
+	}
+
+	if fDevMFA, ok := failingM365Finding(in.M365, m365.AreaDeviceRegistration, "M365-ENTRA-DEVICE-JOIN-MFA"); ok {
+		score := 76
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:device-join-mfa"
+		vulnID := "vuln:m365:device-join-mfa"
+		crownID := "crown:m365:device-join-tenant"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-DEVICE-JOIN-MFA",
+			Title:           "Users can register or join devices to Entra ID without MFA",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 and Entra ID",
+			Likelihood:      fmt.Sprintf("Device registration settings in %s do not require MFA to register or join devices.", target),
+			BusinessRisk:    "An attacker with a stolen password can enrol their own device to bypass device-based controls and persist in the tenant.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Defense Evasion"},
+			MITRETechniques: []string{"T1078.004", "T1556"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A stolen staff password", Sublabel: "Without MFA", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Device join skips MFA", Sublabel: "Entra ID device settings", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 and Entra ID", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Register a rogue device with a password", Evidence: cloudSentence(fDevMFA.CurrentValue), Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1556", Label: "Obtain trusted device tokens", Evidence: fmt.Sprintf("Device registration does not require MFA in %s", target), Exploitability: 0.76},
+			},
+			Steps: []string{
+				fmt.Sprintf("Entra ID device registration settings in %s allow staff accounts to register or join devices without completing MFA.", target),
+				"An attacker uses a stolen password to enrol an attacker-controlled device into your directory.",
+				"They use the registered device identity to gain longer-lived access and weaken device-based checks.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fDevMFA, "Require MFA to register or join devices in Entra ID", "m365_ca", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(14d)\n| where OperationName in (\"Add registered users to device\", \"Add device\", \"Register device\")\n| extend Actor = tostring(InitiatedBy.user.userPrincipalName), IP = tostring(InitiatedBy.user.ipAddress)\n| project TimeGenerated, OperationName, Actor, IP, Result",
+		})
+	}
+
 	return paths
 }

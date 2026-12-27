@@ -441,6 +441,56 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-SQLMI-NETWORK"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "SQL Managed Instance", "SQL Managed Instances")
+		score := 86
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure SQL Managed Instance allows public connections", "Azure SQL Managed Instances allow public connections")
+		entryID := "entry:cloud:azure-sqlmi-public"
+		vulnID := "vuln:cloud:az-sqlmi-network"
+		crownID := "crown:cloud:azure-sqlmi-data"
+		sqlStep := "One or more Azure SQL Managed Instances expose a public data endpoint to the internet."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			sqlStep = fmt.Sprintf("The public data endpoint is turned on for %s.", names)
+		case f.WrongTotal > 0:
+			sqlStep = fmt.Sprintf("The public data endpoint is turned on for %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SQLMI-PUBLIC",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "SQL Managed Instance databases in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("The public data endpoint on %s can be reached over the internet.", names), svc),
+			BusinessRisk:    "Outsiders can probe database sign-ins directly and steal or alter data if credentials are leaked or weak.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Initial Access"},
+			MITRETechniques: []string{"T1595", "T1190"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Public data endpoint", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Public SQL Managed Instance endpoint", Sublabel: cloudNames(f, 2, "instance", "instances"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "SQL Managed Instance databases in Azure", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Reach public database endpoint", Evidence: f.Found, Exploitability: 0.88},
+				{From: vulnID, To: crownID, TechniqueID: "T1190", Label: "Probe sign-in and database service", Evidence: fmt.Sprintf("Public data endpoint enabled on %s", names), Exploitability: 0.84},
+			},
+			Steps: []string{
+				sqlStep,
+				"Anyone on the internet can reach the SQL Managed Instance data endpoint directly.",
+				"An attacker tests leaked credentials or exploits a service flaw to read or modify database records.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Turn off the public data endpoint on Azure SQL Managed Instances", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"MANAGEDINSTANCES\"\n| extend Instance = tostring(column_ifexists(\"Resource\", \"\")), Action = tostring(column_ifexists(\"action_name_s\", \"\")), ClientIP = tostring(column_ifexists(\"client_ip_s\", \"\"))\n| summarize Events=count(), Callers=dcount(ClientIP) by Instance, Action",
+		})
+	}
+
 	if f, ok := failed["AZ-DISK-PUBLIC"]; ok {
 		n := cloudCount(f)
 		names := cloudNames(f, 3, "managed disk", "managed disks")

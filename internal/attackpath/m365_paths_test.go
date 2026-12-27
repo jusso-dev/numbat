@@ -43,17 +43,21 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-SPO-ANONYMOUS-LINKS", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-ENTRA-GUEST-ADMINS", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-TRUST", Status: "fail"},
+		m365.M365Finding{CheckID: "M365-INTUNE-JAILBROKEN", Status: "fail"},
+		m365.M365Finding{CheckID: "M365-ENTRA-DEVICE-JOIN-MFA", Status: "fail"},
 	)
 	if got := Analyze(Input{M365: uncovered}); len(got.Paths) != 0 {
 		t.Fatalf("expected 0 paths for uncovered areas, got %d", len(got.Paths))
 	}
-	allAreas := []string{m365.AreaEntraPolicies, m365.AreaSharePoint, m365.AreaPrivilegedRoles, m365.AreaCrossTenant}
+	allAreas := []string{m365.AreaEntraPolicies, m365.AreaSharePoint, m365.AreaPrivilegedRoles, m365.AreaCrossTenant, m365.AreaIntune, m365.AreaDeviceRegistration}
 	nonFail := testM365PostureSnap(allAreas,
 		m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
 		m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "not_assessed"},
 		m365.M365Finding{CheckID: "M365-SPO-ANONYMOUS-LINKS", Status: "not_assessed"},
 		m365.M365Finding{CheckID: "M365-ENTRA-GUEST-ADMINS", Status: "pass"},
 		m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-TRUST", Status: "not_assessed"},
+		m365.M365Finding{CheckID: "M365-INTUNE-JAILBROKEN", Status: "not_assessed"},
+		m365.M365Finding{CheckID: "M365-ENTRA-DEVICE-JOIN-MFA", Status: "pass"},
 	)
 	if got := Analyze(Input{M365: nonFail}); len(got.Paths) != 0 {
 		t.Fatalf("expected 0 paths for pass/not_assessed findings, got %d", len(got.Paths))
@@ -106,6 +110,22 @@ func TestM365PosturePathsIndividualAndCombined(t *testing.T) {
 			areas:     []string{m365.AreaCrossTenant},
 			finding:   m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-TRUST", Status: "fail", CurrentValue: "Default cross-tenant access trusts MFA from any external organisation.", Remediation: "Clear default inbound trust settings."},
 			wantID:    "AP-CLOUD-ENTRA-CROSS-TENANT-TRUST",
+			wantSev:   "high",
+			wantEntry: "cloud_identity",
+		},
+		{
+			name:      "intune jailbroken device",
+			areas:     []string{m365.AreaIntune},
+			finding:   m365.M365Finding{CheckID: "M365-INTUNE-JAILBROKEN", Status: "fail", CurrentValue: "1 of 4 managed devices is jailbroken or rooted: IOS-ROOTED.", Remediation: "Mark jailbroken or rooted devices non-compliant and block them with Conditional Access."},
+			wantID:    "AP-CLOUD-INTUNE-JAILBROKEN",
+			wantSev:   "high",
+			wantEntry: "endpoint",
+		},
+		{
+			name:      "device join without MFA",
+			areas:     []string{m365.AreaDeviceRegistration},
+			finding:   m365.M365Finding{CheckID: "M365-ENTRA-DEVICE-JOIN-MFA", Status: "fail", CurrentValue: "MFA is not required to register or join devices.", Remediation: "Require MFA to register or join devices in Entra ID device settings."},
+			wantID:    "AP-CLOUD-ENTRA-DEVICE-JOIN-MFA",
 			wantSev:   "high",
 			wantEntry: "cloud_identity",
 		},
