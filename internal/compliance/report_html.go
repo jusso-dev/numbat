@@ -48,6 +48,11 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 		}
 		return "Not met"
 	},
+	"m365Status":         m365Status,
+	"sensorSummary":      sensorSummary,
+	"alertSummary":       alertSummary,
+	"entraPolicySummary": entraPolicySummary,
+	"weakMethodSummary":  weakMethodSummary,
 	"severity": func(s string) string {
 		if s == "" {
 			return ""
@@ -91,7 +96,100 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"limit": func(n int, u []vuln.Update) []vuln.Update { return u[:min(n, len(u))] },
 }).Parse(reportTemplate))
 
-const notKnown = "Not known"
+const (
+	notKnown    = "Not known"
+	notReported = "Not reported"
+)
+
+// m365Status words a Microsoft 365 check result. Anything but a clear pass or fail is no evidence.
+func m365Status(s string) string {
+	switch s {
+	case "pass":
+		return "Met"
+	case "fail":
+		return "Not met"
+	}
+	return "No evidence"
+}
+
+// sensorSummary is only for a tenant whose sensors were read, so a zero is a real count.
+func sensorSummary(d m365.DefenderSummary) string {
+	text := fmt.Sprintf("%d onboarded, %d impaired, %d inactive, %d unknown", d.OnboardedDevices, d.ImpairedSensors, d.InactiveSensors, d.UnknownSensors)
+	if d.UnknownOnboardingDevices > 0 {
+		text += fmt.Sprintf(", and %d with an unrecognised onboarding status", d.UnknownOnboardingDevices)
+	}
+	return text
+}
+
+func alertSummary(d m365.DefenderSummary) string {
+	text := strconv.Itoa(d.ActiveAlerts)
+	if d.UnknownSeverityAlerts > 0 {
+		text += fmt.Sprintf(", and %d more with an unknown severity", d.UnknownSeverityAlerts)
+	}
+	return text
+}
+
+// entraPolicySummary leaves out nothing it was not told. A field Microsoft did not return is not reported, and never safe.
+func entraPolicySummary(p m365.EntraPolicySummary) string {
+	apps := notReported
+	if p.AllowedToCreateApps != nil {
+		apps = map[bool]string{true: "users can register apps", false: "users cannot register apps"}[*p.AllowedToCreateApps]
+	}
+	consent := notReported
+	if p.PermissionGrantPoliciesKnown {
+		consent = userConsentWording(p.PermissionGrantPoliciesAssigned)
+	}
+	role := notReported
+	if id := strings.TrimSpace(p.GuestUserRoleID); id != "" {
+		role = map[string]string{
+			"2af84b1e-32c8-42b7-82bc-daa82404023b": "restricted guest",
+			"10dae51f-b6af-4016-8d66-8c2a99b929b3": "guest user",
+			"a0b1b346-4d3e-4e8b-98f8-753987be4970": "same as members",
+		}[strings.ToLower(id)]
+		if role == "" {
+			role = "unrecognised role"
+		}
+	}
+	invites := notReported
+	if v := strings.TrimSpace(p.AllowInvitesFrom); v != "" {
+		invites = v
+	}
+	return fmt.Sprintf("App registration: %s. User consent: %s. Guest role: %s. Guest invitations: %s.", apps, consent, role, invites)
+}
+
+func userConsentWording(policies []string) string {
+	if len(policies) == 0 {
+		return "disabled"
+	}
+	limited := true
+	for _, raw := range policies {
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "managepermissiongrantsforself.microsoft-user-default-legacy":
+			return "legacy policy allows it"
+		case "managepermissiongrantsforself.microsoft-user-default-low", "managepermissiongrantsforself.microsoft-user-default-recommended":
+			continue
+		default:
+			limited = false
+		}
+	}
+	if limited {
+		return "limited to low-impact permissions"
+	}
+	return "custom policy, not assessed"
+}
+
+func weakMethodSummary(a m365.AuthMethodsSummary) string {
+	state := func(b *bool) string {
+		if b == nil {
+			return notReported
+		}
+		if *b {
+			return "on for all users"
+		}
+		return "not on for all users"
+	}
+	return fmt.Sprintf("SMS: %s. Voice: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers))
+}
 
 func knownAs(d *store.Device, section, value string) string {
 	if !d.Knows(section) {

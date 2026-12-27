@@ -294,8 +294,130 @@ func TestEvidencePackChecksOut(t *testing.T) {
 			t.Errorf("the README does not mention %s", name)
 		}
 	}
+	checks, ok := files["11-m365-checks.csv"]
+	if !ok || !strings.HasPrefix(string(checks), "check_id,category,severity,status,title,found,remediation") {
+		t.Fatalf("the pack has no Microsoft 365 checks: %s", checks)
+	}
+	snap, err := e.m365.Latest(context.Background())
+	if err != nil || len(snap.Findings) == 0 {
+		t.Fatalf("no Microsoft 365 findings to look for: %v", err)
+	}
+	for _, f := range snap.Findings {
+		if !strings.Contains(string(checks), f.CheckID) {
+			t.Errorf("11-m365-checks.csv has no %s", f.CheckID)
+		}
+	}
 	if !strings.Contains(string(files["04-endpoints.csv"]), "SYD-EXEC-LT04") || !strings.Contains(string(files["02-controls.csv"]), "ISM-1690") || !strings.Contains(string(files["08-audit-log-certificate.md"]), "VALID. All ") || !strings.Contains(string(files["10-cloud-settings.csv"]), "sccspublicforms") {
 		t.Error("the pack is missing evidence")
+	}
+}
+
+func TestM365ChecksCSV(t *testing.T) {
+	raw, err := renderM365ChecksCSV(nil)
+	if err != nil || len(raw) < 100 || !strings.Contains(string(raw), "not connected, or has not been read yet") {
+		t.Errorf("%v\n%s", err, raw)
+	}
+	raw, err = renderM365ChecksCSV(&m365.Snapshot{Coverage: map[string]m365.AreaStatus{m365.AreaDefender: {Status: m365.AreaNoPermission, Detail: "Permission missing."}}})
+	if err != nil || len(raw) < 100 {
+		t.Errorf("%v\n%s", err, raw)
+	}
+	for _, area := range m365.AllAreas {
+		if !strings.Contains(string(raw), strings.ToUpper(strings.ReplaceAll(area, "_", "-"))) {
+			t.Errorf("no row for %s", area)
+		}
+	}
+	if !strings.Contains(string(raw), "no_permission,defender,Permission missing.") || strings.Contains(string(raw), ",ok,") {
+		t.Errorf("an area that was not read is shown as read:\n%s", raw)
+	}
+	raw, err = renderM365ChecksCSV(&m365.Snapshot{Findings: []m365.M365Finding{{CheckID: "M365-X", Domain: "Entra ID", Severity: "high", Status: "fail", Title: "=HYPERLINK(\"x\")", CurrentValue: "+cmd", Remediation: "@sum"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"'=HYPERLINK", "'+cmd", "'@sum"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("no %q in:\n%s", want, raw)
+		}
+	}
+}
+
+func coveredAreas(areas ...string) map[string]m365.AreaStatus {
+	cov := map[string]m365.AreaStatus{}
+	for _, a := range areas {
+		cov[a] = m365.AreaStatus{Status: m365.AreaOK}
+	}
+	return cov
+}
+
+func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
+	e, _ := reportRig(t)
+	yes, no := true, false
+	b, _ := render(t, e, everySection)
+	b.M365 = &m365.Snapshot{
+		Coverage:    coveredAreas(m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaAuthMethods),
+		Defender:    m365.DefenderSummary{DeviceSecureScore: 61, OnboardedDevices: 12, ImpairedSensors: 2, InactiveSensors: 1, UnknownSensors: 3, ActiveAlerts: 4, UnknownSeverityAlerts: 2},
+		EntraPolicy: m365.EntraPolicySummary{AllowedToCreateApps: &no, PermissionGrantPoliciesKnown: true, GuestUserRoleID: "2af84b1e-32c8-42b7-82bc-daa82404023b", AllowInvitesFrom: "adminsAndGuestInviters"},
+		AuthMethods: m365.AuthMethodsSummary{SMSEnabledAllUsers: &yes, VoiceEnabledAllUsers: &no},
+		Findings: []m365.M365Finding{
+			{CheckID: "M365-PASS", Title: "Passing check", Status: "pass", CurrentValue: "Fine.", Remediation: "Nothing."},
+			{CheckID: "M365-FAIL", Title: "Failing check", Status: "fail", CurrentValue: "Broken.", Remediation: "Fix it."},
+			{CheckID: "M365-UNREAD", Title: "Unread check", Status: "not_assessed", CurrentValue: "Unread.", Remediation: "Sync."},
+		},
+	}
+	b.Audience = "technical"
+	page, err := RenderReportHTML(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"<td>Defender Secure Score for Devices</td><td>61</td>",
+		"<td>12 onboarded, 2 impaired, 1 inactive, 3 unknown</td>",
+		"<td>4, and 2 more with an unknown severity</td>",
+		"App registration: users cannot register apps. User consent: disabled. Guest role: restricted guest. Guest invitations: adminsAndGuestInviters.",
+		"SMS: on for all users. Voice: not on for all users.",
+		"<h3>Microsoft 365 checks</h3>",
+		`<td class="id">M365-PASS</td><td>Passing check</td><td class="id">Met</td>`,
+		`<td class="id">M365-FAIL</td><td>Failing check</td><td class="id">Not met</td>`,
+		`<td class="id">M365-UNREAD</td><td>Unread check</td><td class="id">No evidence</td>`,
+	} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("the technical report has no %q", want)
+		}
+	}
+
+	// Fields that Microsoft did not return are not reported, and never shown as safe.
+	b.M365.EntraPolicy = m365.EntraPolicySummary{}
+	b.M365.AuthMethods = m365.AuthMethodsSummary{}
+	page, _ = RenderReportHTML(b)
+	for _, want := range []string{"App registration: Not reported. User consent: Not reported. Guest role: Not reported. Guest invitations: Not reported.", "SMS: Not reported. Voice: Not reported."} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("the technical report has no %q", want)
+		}
+	}
+
+	// What was not read is not checked, never 0 and never fine.
+	b.M365.Coverage = coveredAreas()
+	page, _ = RenderReportHTML(b)
+	for _, row := range []string{"Defender sensors", "Active High and Critical Defender alerts", "Entra ID tenant policies", "Weak sign-in methods"} {
+		if !strings.Contains(string(page), "<td>"+row+"</td><td>Not checked</td>") {
+			t.Errorf("%s should be not checked", row)
+		}
+	}
+	if strings.Contains(string(page), "Defender Secure Score for Devices") {
+		t.Error("an unread device secure score was shown")
+	}
+
+	// None of it is in the report for the board, which stays short.
+	b.M365.Coverage = coveredAreas(m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaAuthMethods)
+	b.Audience = "board"
+	page, _ = RenderReportHTML(b)
+	for _, absent := range []string{"Defender Secure Score for Devices", "Defender sensors", "Defender alerts", "Entra ID tenant policies", "Weak sign-in methods", "Microsoft 365 checks", "M365-PASS"} {
+		if strings.Contains(string(page), absent) {
+			t.Errorf("the board report has %q", absent)
+		}
+	}
+	text := regexp.MustCompile(`(?s)<style>.*?</style>|<[^>]+>`).ReplaceAllString(string(page), " ")
+	if words := len(strings.Fields(text)); words > 1500 {
+		t.Errorf("the board report has %d words", words)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/jusso-dev/numbat/internal/attackpath"
 	"github.com/jusso-dev/numbat/internal/audit"
+	"github.com/jusso-dev/numbat/internal/m365"
 	"github.com/jusso-dev/numbat/internal/store"
 	"github.com/jusso-dev/numbat/internal/vuln"
 	"github.com/jusso-dev/numbat/internal/when"
@@ -36,6 +37,7 @@ Made on %s by %s
 08-audit-log-certificate.md What checking the audit log found
 09-asd-essentials.csv       Every action in ASD Essentials, in every domain, with its rating and the reason
 10-cloud-settings.csv       Every setting that was checked in Azure, Azure DevOps, Jira and Confluence
+11-m365-checks.csv        Every Microsoft 365, Entra ID and Defender check, with its result and what to do
 MANIFEST.sha256             The checksum of each file
 
 To check that no file has been changed, run this in the folder:
@@ -83,7 +85,8 @@ func (e *Engine) BuildEvidencePack(ctx context.Context, generatedBy string, opts
 	ratings, err7 := RenderEssentialsCSV(view, bundle.OrganisationName)
 	services, err8 := e.cloud.Connected(ctx)
 	settings, err9 := RenderCloudCSV(services)
-	for _, err := range []error{err1, err2, err3, err4, err5, err7, err8, err9} {
+	m365Checks, err10 := renderM365ChecksCSV(bundle.M365)
+	for _, err := range []error{err1, err2, err3, err4, err5, err7, err8, err9, err10} {
 		if err != nil {
 			return nil, err
 		}
@@ -104,6 +107,7 @@ func (e *Engine) BuildEvidencePack(ctx context.Context, generatedBy string, opts
 		{"08-audit-log-certificate.md", audit.RenderIntegrityCertificate(bundle.OrganisationName, verified, summary)},
 		{"09-asd-essentials.csv", ratings},
 		{"10-cloud-settings.csv", settings},
+		{"11-m365-checks.csv", m365Checks},
 	}
 
 	var manifest strings.Builder
@@ -129,6 +133,37 @@ func (e *Engine) BuildEvidencePack(ctx context.Context, generatedBy string, opts
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// renderM365ChecksCSV lists each Microsoft 365 check. With no findings it lists what each area could read, so that
+// a missing snapshot or an unread area is never mistaken for a clean result.
+func renderM365ChecksCSV(snap *m365.Snapshot) ([]byte, error) {
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	_ = w.Write([]string{"check_id", "category", "severity", "status", "title", "found", "remediation"})
+	switch {
+	case snap == nil:
+		_ = w.Write([]string{"M365-NOT-READ", "Microsoft 365", "", "not_assessed", "Microsoft 365 checks", "Microsoft 365 is not connected, or has not been read yet, so nothing was checked.", "Connect Microsoft 365 and read it again."})
+	case len(snap.Findings) == 0:
+		for _, area := range m365.AllAreas {
+			c := snap.Coverage[area]
+			status := c.Status
+			if status == "" {
+				status = "not_assessed"
+			}
+			found := c.Detail
+			if found == "" {
+				found = "No checks were recorded for this area."
+			}
+			_ = w.Write([]string{"M365-COVERAGE-" + strings.ToUpper(strings.ReplaceAll(area, "_", "-")), "Coverage", "", sanitizeComplianceCSV(status), sanitizeComplianceCSV(strings.ReplaceAll(area, "_", " ")), sanitizeComplianceCSV(found), ""})
+		}
+	default:
+		for _, f := range snap.Findings {
+			_ = w.Write([]string{sanitizeComplianceCSV(f.CheckID), sanitizeComplianceCSV(f.Domain), sanitizeComplianceCSV(f.Severity), sanitizeComplianceCSV(f.Status), sanitizeComplianceCSV(f.Title), sanitizeComplianceCSV(f.CurrentValue), sanitizeComplianceCSV(f.Remediation)})
+		}
+	}
+	w.Flush()
+	return buf.Bytes(), w.Error()
 }
 
 func renderEndpointsCSV(devices []store.Device) ([]byte, error) {

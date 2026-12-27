@@ -194,8 +194,22 @@
     <tr><td>Microsoft Secure Score</td><td>{{if .Covers "secure_score"}}{{.SecureScorePct}}%{{else}}Not checked{{end}}</td></tr>
     <tr><td>Registered for MFA</td><td>{{if .Covers "mfa_registration"}}{{.EntraMFA.MFACoveragePct}}% of people, and {{.EntraMFA.PhishingResistantPct}}% with a method that resists phishing{{else}}Not checked{{end}}</td></tr>
     <tr><td>Meet your Intune rules</td><td>{{if .Covers "intune"}}{{.Intune.CompliantCount}} of {{.Intune.TotalDevices}} devices{{else}}Not checked{{end}}</td></tr>
-    </tbody>
+    {{if not $.Board}}{{if and (.Covers "defender") (gt .Defender.DeviceSecureScore 0)}}<tr><td>Defender Secure Score for Devices</td><td>{{.Defender.DeviceSecureScore}}</td></tr>
+    {{end}}<tr><td>Defender sensors</td><td>{{if .Covers "defender_sensors"}}{{sensorSummary .Defender}}{{else}}Not checked{{end}}</td></tr>
+    <tr><td>Active High and Critical Defender alerts</td><td>{{if .Covers "defender_alerts"}}{{alertSummary .Defender}}{{else}}Not checked{{end}}</td></tr>
+    <tr><td>Entra ID tenant policies</td><td>{{if .Covers "entra_policies"}}{{entraPolicySummary .EntraPolicy}}{{else}}Not checked{{end}}</td></tr>
+    <tr><td>Weak sign-in methods</td><td>{{if .Covers "authentication_methods"}}{{weakMethodSummary .AuthMethods}}{{else}}Not checked{{end}}</td></tr>
+    {{end}}</tbody>
   </table>
+  {{if not $.Board}}{{if .Findings}}
+  <h3>Microsoft 365 checks</h3>
+  <table>
+    <thead><tr><th>Check ID</th><th class="asks">What was checked</th><th>Result</th><th class="shows">What was found</th><th class="asks">What to do</th></tr></thead>
+    <tbody>
+    {{range .Findings}}<tr><td class="id">{{.CheckID}}</td><td>{{.Title}}</td><td class="id">{{m365Status .Status}}</td><td>{{.CurrentValue}}</td><td>{{.Remediation}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{end}}{{end}}
   {{end}}
 
   {{with .Cloud}}
