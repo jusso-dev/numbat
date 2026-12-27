@@ -526,6 +526,7 @@ func buildDemoSnapshot() *Snapshot {
 	voiceAllUsers := false
 	authCtxOn := true
 	spoResharing := true
+	spoInvitedMatch := true
 	spoLegacyAuth := false
 	spoIdleEnabled := true
 	spoSyncRestricted := true
@@ -676,6 +677,7 @@ func buildDemoSnapshot() *Snapshot {
 		SharePoint: SharePointSummary{
 			SharingCapability:              "externalUserAndGuestSharing",
 			ResharingByExternalUsers:       &spoResharing,
+			RequireAcceptingUserMatch:      &spoInvitedMatch,
 			LegacyAuthProtocolsEnabled:     &spoLegacyAuth,
 			IdleSessionSignOutEnabled:      &spoIdleEnabled,
 			IdleSessionWarnAfterSeconds:    300,

@@ -49,6 +49,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 		return "Not met"
 	},
 	"m365Status":                m365Status,
+	"intuneHealthSummary":       intuneHealthSummary,
 	"sensorSummary":             sensorSummary,
 	"alertSummary":              alertSummary,
 	"entraPolicySummary":        entraPolicySummary,
@@ -115,6 +116,21 @@ func m365Status(s string) string {
 		return "Not met"
 	}
 	return "No evidence"
+}
+
+// intuneHealthSummary reports encryption and check-in freshness for Intune-managed devices.
+func intuneHealthSummary(in m365.IntuneComplianceSummary) string {
+	if in.TotalDevices == 0 {
+		return "No managed devices returned."
+	}
+	text := fmt.Sprintf("%d managed, %d encrypted, %d unencrypted, %d stale (>30 days)", in.TotalDevices, in.EncryptedCount, in.UnencryptedCount, in.StaleDevicesCount)
+	if in.UnknownEncryptionCount > 0 {
+		text += fmt.Sprintf(", %d encryption not reported", in.UnknownEncryptionCount)
+	}
+	if in.UnknownSyncCount > 0 {
+		text += fmt.Sprintf(", %d sync time not reported", in.UnknownSyncCount)
+	}
+	return text + "."
 }
 
 // sensorSummary is only for a tenant whose sensors were read, so a zero is a real count.
@@ -407,7 +423,8 @@ func sharePointSummary(p m365.SharePointSummary) string {
 		}
 	}
 	syncApp := boolWord(p.UnmanagedSyncAppRestricted, "blocked", "allowed")
-	return fmt.Sprintf("External sharing: %s. Guest resharing: %s. Legacy auth: %s. Idle sign-out: %s. Unmanaged sync: %s.", sharing, reshare, legacy, idle, syncApp)
+	match := boolWord(p.RequireAcceptingUserMatch, "required", "not required")
+	return fmt.Sprintf("External sharing: %s. Guest resharing: %s. Legacy auth: %s. Idle sign-out: %s. Unmanaged sync: %s. Guest invite match: %s.", sharing, reshare, legacy, idle, syncApp, match)
 }
 
 func knownAs(d *store.Device, section, value string) string {

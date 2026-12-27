@@ -353,7 +353,8 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	yes, no := true, false
 	b, _ := render(t, e, everySection)
 	b.M365 = &m365.Snapshot{
-		Coverage:           coveredAreas(m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint),
+		Coverage:           coveredAreas(m365.AreaIntune, m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint),
+		Intune:             m365.IntuneComplianceSummary{TotalDevices: 10, CompliantCount: 7, NonCompliantCount: 3, EncryptedCount: 6, UnencryptedCount: 2, UnknownEncryptionCount: 2, StaleDevicesCount: 1, UnknownSyncCount: 1},
 		Defender:           m365.DefenderSummary{DeviceSecureScore: 61, OnboardedDevices: 12, ImpairedSensors: 2, InactiveSensors: 1, UnknownSensors: 3, ActiveAlerts: 4, UnknownSeverityAlerts: 2},
 		EntraPolicy:        m365.EntraPolicySummary{AllowedToCreateApps: &no, AllowedToCreateTenants: &no, AllowedToCreateSecurityGroups: &no, BlockMsolPowerShell: &yes, AllowedToReadBitlockerKeysForOwnedDevice: &no, AllowEmailVerifiedUsersToJoinOrganization: &no, AllowedToSignUpEmailBasedSubscriptions: &no, PermissionGrantPoliciesKnown: true, GuestUserRoleID: "2af84b1e-32c8-42b7-82bc-daa82404023b", AllowInvitesFrom: "adminsAndGuestInviters"},
 		AdminConsent:       m365.AdminConsentSummary{IsEnabled: &yes, ReviewersKnown: true, ReviewerCount: 2},
@@ -361,7 +362,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		DeviceRegistration: m365.DeviceRegistrationSummary{MultiFactorAuthConfiguration: "required", LocalAdminPasswordEnabled: &yes},
 		CrossTenant:        m365.CrossTenantSummary{IsServiceDefault: &no, B2BInboundUsersAccessType: "blocked", B2BInboundAllUsersTarget: &yes, B2BDirectInboundUsersAccessType: "blocked", B2BDirectInboundAllUsersTarget: &yes, InboundTrustMFAAccepted: &no, InboundTrustCompliantDeviceAccepted: &no, InboundTrustHybridDeviceAccepted: &no},
 		AuthMethods:        m365.AuthMethodsSummary{PolicyMigrationState: "migrationComplete", SMSEnabledAllUsers: &yes, VoiceEnabledAllUsers: &no, AuthenticatorState: "enabled", AuthenticatorAppContext: &yes, AuthenticatorLocationContext: &yes},
-		SharePoint:         m365.SharePointSummary{SharingCapability: "externalUserAndGuestSharing", ResharingByExternalUsers: &yes, LegacyAuthProtocolsEnabled: &no, IdleSessionSignOutEnabled: &yes, IdleSessionSignOutAfterSeconds: 3600, UnmanagedSyncAppRestricted: &yes},
+		SharePoint:         m365.SharePointSummary{SharingCapability: "externalUserAndGuestSharing", ResharingByExternalUsers: &yes, RequireAcceptingUserMatch: &yes, LegacyAuthProtocolsEnabled: &no, IdleSessionSignOutEnabled: &yes, IdleSessionSignOutAfterSeconds: 3600, UnmanagedSyncAppRestricted: &yes},
 		Findings: []m365.M365Finding{
 			{CheckID: "M365-PASS", Title: "Passing check", Status: "pass", CurrentValue: "Fine.", Remediation: "Nothing."},
 			{CheckID: "M365-FAIL", Title: "Failing check", Status: "fail", CurrentValue: "Broken.", Remediation: "Fix it."},
@@ -374,6 +375,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
+		"<td>Intune device health</td><td>10 managed, 6 encrypted, 2 unencrypted, 1 stale (&gt;30 days), 2 encryption not reported, 1 sync time not reported.</td>",
 		"<td>Defender Secure Score for Devices</td><td>61</td>",
 		"<td>12 onboarded, 2 impaired, 1 inactive, 3 unknown</td>",
 		"<td>4, and 2 more with an unknown severity</td>",
@@ -383,7 +385,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		"<td>Device registration and LAPS</td><td>MFA to join devices: required. Entra LAPS: enabled.</td>",
 		"SMS: on for all users. Voice: not on for all users. Unified policy migration: complete. Authenticator context: enabled for all users.",
 		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: blocked for unlisted external organisations. Inbound direct connect: blocked for unlisted external organisations. Inbound trust: not trusted for unlisted external organisations.</td>",
-		"External sharing: anonymous links allowed. Guest resharing: allowed. Legacy auth: blocked. Idle sign-out: enabled (1 hour). Unmanaged sync: blocked.",
+		"External sharing: anonymous links allowed. Guest resharing: allowed. Legacy auth: blocked. Idle sign-out: enabled (1 hour). Unmanaged sync: blocked. Guest invite match: required.",
 		"<h3>Microsoft 365 checks</h3>",
 		`<td class="id">M365-PASS</td><td>Passing check</td><td class="id">Met</td>`,
 		`<td class="id">M365-FAIL</td><td>Failing check</td><td class="id">Not met</td>`,
@@ -410,7 +412,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		"<td>Device registration and LAPS</td><td>MFA to join devices: Not reported. Entra LAPS: Not reported.</td>",
 		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: Not reported. Inbound direct connect: Not reported. Inbound trust: Not reported.</td>",
 		"SMS: Not reported. Voice: Not reported. Unified policy migration: Not reported. Authenticator context: Not reported.",
-		"External sharing: Unrecognised (customMode). Guest resharing: Not reported. Legacy auth: Not reported. Idle sign-out: Not reported. Unmanaged sync: Not reported.",
+		"External sharing: Unrecognised (customMode). Guest resharing: Not reported. Legacy auth: Not reported. Idle sign-out: Not reported. Unmanaged sync: Not reported. Guest invite match: Not reported.",
 	} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("the technical report has no %q", want)
@@ -427,7 +429,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	// What was not read is not checked, never 0 and never fine.
 	b.M365.Coverage = coveredAreas()
 	page, _ = RenderReportHTML(b)
-	for _, row := range []string{"Defender sensors", "Active High and Critical Defender alerts", "Entra ID tenant policies", "Admin consent workflow", "App credential policy", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive"} {
+	for _, row := range []string{"Intune device health", "Defender sensors", "Active High and Critical Defender alerts", "Entra ID tenant policies", "Admin consent workflow", "App credential policy", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive"} {
 		if !strings.Contains(string(page), "<td>"+row+"</td><td>Not checked</td>") {
 			t.Errorf("%s should be not checked", row)
 		}
@@ -437,10 +439,10 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	}
 
 	// None of it is in the report for the board, which stays short.
-	b.M365.Coverage = coveredAreas(m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint)
+	b.M365.Coverage = coveredAreas(m365.AreaIntune, m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint)
 	b.Audience = "board"
 	page, _ = RenderReportHTML(b)
-	for _, absent := range []string{"Defender Secure Score for Devices", "Defender sensors", "Defender alerts", "Entra ID tenant policies", "Admin consent workflow", "App credential policy", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive", "Microsoft 365 checks", "M365-PASS"} {
+	for _, absent := range []string{"Intune device health", "Defender Secure Score for Devices", "Defender sensors", "Defender alerts", "Entra ID tenant policies", "Admin consent workflow", "App credential policy", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive", "Microsoft 365 checks", "M365-PASS"} {
 		if strings.Contains(string(page), absent) {
 			t.Errorf("the board report has %q", absent)
 		}

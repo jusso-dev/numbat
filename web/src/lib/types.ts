@@ -726,6 +726,7 @@ export interface M365Snapshot {
   sharepoint?: {
     sharing_capability?: string
     resharing_by_external_users?: boolean
+    require_accepting_user_match?: boolean
     legacy_auth_protocols_enabled?: boolean
     idle_session_sign_out_enabled?: boolean
     idle_session_warn_after_seconds?: number

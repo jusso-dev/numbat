@@ -91,6 +91,7 @@ type AuthMethodsSummary struct {
 type SharePointSummary struct {
 	SharingCapability              string `json:"sharing_capability,omitempty"`
 	ResharingByExternalUsers       *bool  `json:"resharing_by_external_users,omitempty"`
+	RequireAcceptingUserMatch      *bool  `json:"require_accepting_user_match,omitempty"`
 	LegacyAuthProtocolsEnabled     *bool  `json:"legacy_auth_protocols_enabled,omitempty"`
 	IdleSessionSignOutEnabled      *bool  `json:"idle_session_sign_out_enabled,omitempty"`
 	IdleSessionWarnAfterSeconds    int    `json:"idle_session_warn_after_seconds,omitempty"`
@@ -169,6 +170,7 @@ func (g graph) sharePointSettings(ctx context.Context, snap *Snapshot) error {
 	var resp struct {
 		SharingCapability          string `json:"sharingCapability"`
 		ResharingByExternalUsers   *bool  `json:"isResharingByExternalUsersEnabled"`
+		RequireAcceptingUserMatch  *bool  `json:"isRequireAcceptingUserToMatchInvitedUserEnabled"`
 		LegacyAuthProtocolsEnabled *bool  `json:"isLegacyAuthProtocolsEnabled"`
 		IdleSessionSignOut         *struct {
 			IsEnabled             *bool `json:"isEnabled"`
@@ -183,6 +185,7 @@ func (g graph) sharePointSettings(ctx context.Context, snap *Snapshot) error {
 	sum := SharePointSummary{
 		SharingCapability:          strings.TrimSpace(resp.SharingCapability),
 		ResharingByExternalUsers:   resp.ResharingByExternalUsers,
+		RequireAcceptingUserMatch:  resp.RequireAcceptingUserMatch,
 		LegacyAuthProtocolsEnabled: resp.LegacyAuthProtocolsEnabled,
 		UnmanagedSyncAppRestricted: resp.UnmanagedSyncAppRestricted,
 	}
@@ -1353,6 +1356,28 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaSharePoint, "fail", "External users and guests can reshare files and folders they do not own.", spoReshare)
 	default:
 		addWithState(AreaSharePoint, "pass", "External users and guests cannot reshare items they do not own.", spoReshare)
+	}
+
+	spoMatch := M365Finding{
+		CheckID:     "M365-SPO-INVITED-USER-MATCH",
+		Domain:      "SharePoint & OneDrive",
+		Severity:    "medium",
+		Title:       "Require guests to sign in with the exact invited account",
+		Remediation: "In the SharePoint admin centre, under Policies > Sharing > More external sharing settings, turn on Guests must sign in using the same account to which sharing invitations are sent.",
+		Frameworks:  []string{"CIS M365 7.2.5"},
+	}
+	switch {
+	case s.Coverage[AreaSharePoint].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaSharePoint, spoMatch))
+	case s.SharePoint.RequireAcceptingUserMatch == nil:
+		spoMatch.Status = "not_assessed"
+		spoMatch.CurrentValue = "Microsoft Graph did not return isRequireAcceptingUserToMatchInvitedUserEnabled in the SharePoint tenant settings."
+		spoMatch.Remediation = "Verify the app has SharePointTenantSettings.Read.All with admin consent, then sync again."
+		findings = append(findings, spoMatch)
+	case *s.SharePoint.RequireAcceptingUserMatch:
+		addWithState(AreaSharePoint, "pass", "Guests must sign in with the exact account that received the sharing invitation.", spoMatch)
+	default:
+		addWithState(AreaSharePoint, "fail", "Sharing invitations can be redeemed by a different account than the one invited.", spoMatch)
 	}
 
 	spoLegacy := M365Finding{

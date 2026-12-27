@@ -1103,4 +1103,37 @@ describe('M365Page', () => {
     expect(within(screen.getByRole('row', { name: /Not synced in over 30 days/ })).getByText('1')).toHaveClass('text-critical')
     expect(within(screen.getByRole('row', { name: /Sync time not reported/ })).getByText('2')).toHaveClass('text-warning')
   })
+
+  it('shows Required when SharePoint guest invitation account match is enabled', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, sharepoint_settings: ok },
+      sharepoint: { require_accepting_user_match: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'SharePoint' }))
+    expect(within(screen.getByRole('row', { name: /Guest invitation account match/ })).getByText('Required')).not.toHaveClass('text-critical')
+  })
+
+  it('shows Not required when SharePoint guest invitation account match is disabled', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, sharepoint_settings: ok },
+      sharepoint: { require_accepting_user_match: false },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'SharePoint' }))
+    expect(within(screen.getByRole('row', { name: /Guest invitation account match/ })).getByText('Not required')).toHaveClass('text-critical')
+  })
+
+  it('shows Not reported when SharePoint guest invitation account match is missing', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, sharepoint_settings: ok },
+      sharepoint: {},
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'SharePoint' }))
+    expect(within(screen.getByRole('row', { name: /Guest invitation account match/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
 })

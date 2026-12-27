@@ -548,15 +548,15 @@ func TestAppSecretAgeHygiene(t *testing.T) {
 func TestSharePointSettingsChecks(t *testing.T) {
 	const spoPath = graph1 + "admin/sharepoint/settings"
 
-	t.Run("hardened settings pass all five checks", func(t *testing.T) {
+	t.Run("hardened settings pass all six checks", func(t *testing.T) {
 		for _, capVal := range []string{"disabled", "existingExternalUserSharingOnly", "externalUserSharingOnly"} {
 			snap := syncTenant(t, map[string]string{
-				spoPath: `{"sharingCapability":"` + capVal + `","isResharingByExternalUsersEnabled":false,"isLegacyAuthProtocolsEnabled":false,"idleSessionSignOut":{"isEnabled":true,"warnAfterInSeconds":300,"signOutAfterInSeconds":3600},"isUnmanagedSyncAppForTenantRestricted":true}`,
+				spoPath: `{"sharingCapability":"` + capVal + `","isResharingByExternalUsersEnabled":false,"isRequireAcceptingUserToMatchInvitedUserEnabled":true,"isLegacyAuthProtocolsEnabled":false,"idleSessionSignOut":{"isEnabled":true,"warnAfterInSeconds":300,"signOutAfterInSeconds":3600},"isUnmanagedSyncAppForTenantRestricted":true}`,
 			}, nil)
 			if !snap.Covers(AreaSharePoint) {
 				t.Fatalf("cap %s: expected %s ok, got %+v", capVal, AreaSharePoint, snap.Coverage[AreaSharePoint])
 			}
-			for _, id := range []string{"M365-SPO-ANONYMOUS-LINKS", "M365-SPO-GUEST-RESHARING", "M365-SPO-LEGACY-AUTH", "M365-SPO-IDLE-SIGNOUT", "M365-SPO-UNMANAGED-SYNC"} {
+			for _, id := range []string{"M365-SPO-ANONYMOUS-LINKS", "M365-SPO-GUEST-RESHARING", "M365-SPO-INVITED-USER-MATCH", "M365-SPO-LEGACY-AUTH", "M365-SPO-IDLE-SIGNOUT", "M365-SPO-UNMANAGED-SYNC"} {
 				if f := finding(snap, id); f.Status != "pass" {
 					t.Errorf("cap %s / %s: got %s (%s), want pass", capVal, id, f.Status, f.CurrentValue)
 				}
@@ -564,11 +564,11 @@ func TestSharePointSettingsChecks(t *testing.T) {
 		}
 	})
 
-	t.Run("permissive settings fail all five checks", func(t *testing.T) {
+	t.Run("permissive settings fail all six checks", func(t *testing.T) {
 		snap := syncTenant(t, map[string]string{
-			spoPath: `{"sharingCapability":"externalUserAndGuestSharing","isResharingByExternalUsersEnabled":true,"isLegacyAuthProtocolsEnabled":true,"idleSessionSignOut":{"isEnabled":false},"isUnmanagedSyncAppForTenantRestricted":false}`,
+			spoPath: `{"sharingCapability":"externalUserAndGuestSharing","isResharingByExternalUsersEnabled":true,"isRequireAcceptingUserToMatchInvitedUserEnabled":false,"isLegacyAuthProtocolsEnabled":true,"idleSessionSignOut":{"isEnabled":false},"isUnmanagedSyncAppForTenantRestricted":false}`,
 		}, nil)
-		for _, id := range []string{"M365-SPO-ANONYMOUS-LINKS", "M365-SPO-GUEST-RESHARING", "M365-SPO-LEGACY-AUTH", "M365-SPO-IDLE-SIGNOUT", "M365-SPO-UNMANAGED-SYNC"} {
+		for _, id := range []string{"M365-SPO-ANONYMOUS-LINKS", "M365-SPO-GUEST-RESHARING", "M365-SPO-INVITED-USER-MATCH", "M365-SPO-LEGACY-AUTH", "M365-SPO-IDLE-SIGNOUT", "M365-SPO-UNMANAGED-SYNC"} {
 			if f := finding(snap, id); f.Status != "fail" {
 				t.Errorf("%s: got %s (%s), want fail", id, f.Status, f.CurrentValue)
 			}
@@ -593,10 +593,10 @@ func TestSharePointSettingsChecks(t *testing.T) {
 	t.Run("missing, null and unrecognised values become not_assessed", func(t *testing.T) {
 		for name, body := range map[string]string{
 			"empty object":       `{}`,
-			"unrecognised value": `{"sharingCapability":"futureUnknownMode","isResharingByExternalUsersEnabled":null,"isLegacyAuthProtocolsEnabled":null,"idleSessionSignOut":null,"isUnmanagedSyncAppForTenantRestricted":null}`,
+			"unrecognised value": `{"sharingCapability":"futureUnknownMode","isResharingByExternalUsersEnabled":null,"isRequireAcceptingUserToMatchInvitedUserEnabled":null,"isLegacyAuthProtocolsEnabled":null,"idleSessionSignOut":null,"isUnmanagedSyncAppForTenantRestricted":null}`,
 		} {
 			snap := syncTenant(t, map[string]string{spoPath: body}, nil)
-			for _, id := range []string{"M365-SPO-ANONYMOUS-LINKS", "M365-SPO-GUEST-RESHARING", "M365-SPO-LEGACY-AUTH", "M365-SPO-IDLE-SIGNOUT", "M365-SPO-UNMANAGED-SYNC"} {
+			for _, id := range []string{"M365-SPO-ANONYMOUS-LINKS", "M365-SPO-GUEST-RESHARING", "M365-SPO-INVITED-USER-MATCH", "M365-SPO-LEGACY-AUTH", "M365-SPO-IDLE-SIGNOUT", "M365-SPO-UNMANAGED-SYNC"} {
 				if f := finding(snap, id); f.Status != "not_assessed" {
 					t.Errorf("%s / %s: got %s (%s), want not_assessed", name, id, f.Status, f.CurrentValue)
 				}
@@ -609,7 +609,7 @@ func TestSharePointSettingsChecks(t *testing.T) {
 		if snap.Coverage[AreaSharePoint].Status != AreaNoPermission {
 			t.Fatalf("expected no_permission, got %+v", snap.Coverage[AreaSharePoint])
 		}
-		for _, id := range []string{"M365-SPO-ANONYMOUS-LINKS", "M365-SPO-GUEST-RESHARING", "M365-SPO-LEGACY-AUTH", "M365-SPO-IDLE-SIGNOUT", "M365-SPO-UNMANAGED-SYNC"} {
+		for _, id := range []string{"M365-SPO-ANONYMOUS-LINKS", "M365-SPO-GUEST-RESHARING", "M365-SPO-INVITED-USER-MATCH", "M365-SPO-LEGACY-AUTH", "M365-SPO-IDLE-SIGNOUT", "M365-SPO-UNMANAGED-SYNC"} {
 			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "SharePointTenantSettings.Read.All") {
 				t.Errorf("%s: got %+v, want not_assessed citing SharePointTenantSettings.Read.All", id, f)
 			}
@@ -913,6 +913,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-APP-SECRET-AGE":      "fail",
 		"M365-SPO-ANONYMOUS-LINKS":       "fail",
 		"M365-SPO-GUEST-RESHARING":       "fail",
+		"M365-SPO-INVITED-USER-MATCH":    "pass",
 		"M365-SPO-LEGACY-AUTH":           "pass",
 		"M365-SPO-IDLE-SIGNOUT":          "pass",
 		"M365-SPO-UNMANAGED-SYNC":        "pass",
@@ -931,8 +932,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 15 || total != 40 {
-		t.Errorf("demo counts: got %d of %d failing, want 15 of 40", failed, total)
+	if failed != 15 || total != 41 {
+		t.Errorf("demo counts: got %d of %d failing, want 15 of 41", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)

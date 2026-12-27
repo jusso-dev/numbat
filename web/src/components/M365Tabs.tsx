@@ -1042,6 +1042,12 @@ function renderUnmanagedSyncApp(restricted: boolean | undefined): ReactNode {
   return notReported
 }
 
+function renderInvitedUserMatch(required: boolean | undefined): ReactNode {
+  if (required === true) return 'Required'
+  if (required === false) return <span className={bad}>Not required</span>
+  return notReported
+}
+
 /** SharePoint and OneDrive external sharing, guest resharing, and legacy authentication controls. */
 export function SharePoint({ snap }: { snap: M365Snapshot }) {
   const spo = snap.sharepoint
@@ -1062,6 +1068,10 @@ export function SharePoint({ snap }: { snap: M365Snapshot }) {
             <tr>
               <td className="text-ink">Guests can reshare items they do not own</td>
               <td data-label="Current state">{renderBlockedOrAllowed(spo?.resharing_by_external_users, 'Allowed', 'Blocked')}</td>
+            </tr>
+            <tr>
+              <td className="text-ink">Guest invitation account match</td>
+              <td data-label="Current state">{renderInvitedUserMatch(spo?.require_accepting_user_match)}</td>
             </tr>
             <tr>
               <td className="text-ink">Legacy authentication protocols</td>
