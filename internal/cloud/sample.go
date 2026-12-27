@@ -2,7 +2,8 @@ package cloud
 
 import "time"
 
-func yes(b bool) *bool { return &b }
+func yes(b bool) *bool  { return &b }
+func intPtr(n int) *int { return &n }
 
 // sampleAzure is the Azure of the sample organisation. The same checks judge it.
 func sampleAzure(now time.Time) *Snapshot {
@@ -78,6 +79,8 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Synapse workspaces":          {{Name: "syn-civic-analytics", Group: "rg-data", Subscription: prod, Network: "Disabled", EntraOnly: yes(true)}},
 			"SignalR services":            {{Name: "sigr-civic-live", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"Batch accounts":              {{Name: "batchcivicjobs", Group: "rg-shared", Subscription: prod, Network: "Disabled", AuthModes: []string{"AAD"}}},
+			"Log Analytics workspaces":    {{Name: "law-civic-prod", Group: "rg-ops", Subscription: prod, RetentionDays: intPtr(180), DisableLocalAuth: yes(true)}},
+			"IoT hubs":                    {{Name: "iothub-civic-sensors", Group: "rg-iot", Subscription: prod, DisableLocalAuth: yes(true), TLS: "1.2", Network: "Disabled"}},
 			"role assignments": {
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "1", Kind: "User"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "2", Kind: "User"},
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "3", Kind: "Group"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "4", Kind: "User"},

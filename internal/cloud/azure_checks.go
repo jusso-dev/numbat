@@ -201,6 +201,23 @@ var (
 		Why: "Local SQL passwords bypass Entra ID MFA, Conditional Access and central access reviews.",
 		Fix: "Enable Microsoft Entra-only authentication on the Synapse workspace.", Learn: "https://learn.microsoft.com/azure/synapse-analytics/sql/active-directory-authentication"}
 
+	logsRetention = Check{ID: "AZ-LOGS-RETENTION", Service: Azure, Area: "Monitoring", Severity: "medium", Title: "Log Analytics workspaces retain logs for at least 90 days", Problem: "Log Analytics workspaces retain logs for less than 90 days",
+		Why: "Security investigations often uncover intrusions weeks or months after initial access, so shorter retention leaves blind spots.",
+		Fix: "Set retentionInDays to at least 90 days on the Log Analytics workspace (or archive longer-term copies to immutable storage).", Learn: "https://learn.microsoft.com/azure/azure-monitor/logs/data-retention-configure"}
+	logsAuth = Check{ID: "AZ-LOGS-AUTH", Service: Azure, Area: "Monitoring", Severity: "medium", Title: "Log Analytics workspaces disable local authentication", Problem: "Log Analytics workspaces allow local key authentication",
+		Why: "Shared workspace keys bypass Entra ID sign-in, MFA and role-based access control until rotated.",
+		Fix: "Move ingestion and query clients to Entra ID authentication, then set features.disableLocalAuth to true on the workspace.", Learn: "https://learn.microsoft.com/azure/azure-monitor/logs/azure-ad-authentication"}
+
+	iotHubAuth = Check{ID: "AZ-IOTHUB-AUTH", Service: Azure, Area: "IoT", Severity: "medium", Title: "IoT hubs disable local SAS key authentication", Problem: "IoT hubs allow local SAS key authentication",
+		Why: "Hub-level shared access keys bypass Entra ID sign-in, MFA and central role reviews until rotated.",
+		Fix: "Move service callers to Entra ID roles or managed identities, then set disableLocalAuth to true on the IoT hub.", Learn: "https://learn.microsoft.com/azure/iot-hub/iot-hub-dev-guide-azure-ad-rbac"}
+	iotHubTLS = Check{ID: "AZ-IOTHUB-TLS", Service: Azure, Area: "IoT", Severity: "medium", Title: "IoT hubs require TLS 1.2 or newer", Problem: "IoT hubs allow older TLS versions",
+		Why: "TLS 1.0 and 1.1 have known weaknesses and allow outdated encryption for device and service traffic.",
+		Fix: "Set minTlsVersion to 1.2 on the IoT hub.", Learn: "https://learn.microsoft.com/azure/iot-hub/iot-hub-tls-support"}
+	iotHubNetwork = Check{ID: "AZ-IOTHUB-NETWORK", Service: Azure, Area: "IoT", Severity: "medium", Title: "IoT hubs have no public address", Problem: "IoT hubs allow public network access",
+		Why: "Public endpoints expose device and registry management APIs to callers from anywhere on the internet.",
+		Fix: "Connect devices and services through private endpoints on the IoT hub, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/iot-hub/iot-hub-private-endpoint"}
+
 	fewOwners = Check{ID: "AZ-ACCESS-OWNERS", Service: Azure, Area: "Access", Severity: "high", Title: "No more than three owners for each subscription", Problem: "Subscriptions have more than three owners",
 		Why: "An owner can delete everything and let others in. Each one is another account to phish.",
 		Fix: "Give people the role that they need. Use Privileged Identity Management for the few who are owners now and then.", Learn: "https://learn.microsoft.com/azure/role-based-access-control/best-practices"}

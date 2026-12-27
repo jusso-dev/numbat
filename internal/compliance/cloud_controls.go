@@ -308,9 +308,9 @@ func azurePerimeterAndPublicData(f *facts) assessment {
 
 func cloudEncryptionInTransit(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-APPGW-TLS", "AZ-STORAGE-HTTPS", "AZ-STORAGE-TLS", "AZ-SQL-TLS", "AZ-REDIS-SSL", "AZ-REDIS-TLS", "AZ-MESSAGING-TLS", "AZ-CONTAINERAPP-HTTPS", "AZ-WEB-HTTPS", "AZ-WEB-TLS", "AZ-WEB-FTPS"},
+		[]string{"AZ-APPGW-TLS", "AZ-STORAGE-HTTPS", "AZ-STORAGE-TLS", "AZ-SQL-TLS", "AZ-REDIS-SSL", "AZ-REDIS-TLS", "AZ-MESSAGING-TLS", "AZ-CONTAINERAPP-HTTPS", "AZ-WEB-HTTPS", "AZ-WEB-TLS", "AZ-WEB-FTPS", "AZ-IOTHUB-TLS"},
 		"encryption in transit",
-		"Azure: Application Gateways, storage accounts, SQL servers, Redis caches, messaging namespaces, container apps and web apps require encrypted HTTPS, FTPS or SSL connections with TLS 1.2 or newer.",
+		"Azure: Application Gateways, storage accounts, SQL servers, Redis caches, messaging namespaces, container apps, web apps and IoT hubs require encrypted HTTPS, FTPS or SSL connections with TLS 1.2 or newer.",
 	)
 }
 

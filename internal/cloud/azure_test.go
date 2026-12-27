@@ -838,3 +838,37 @@ func TestAzureSynapseSignalRAndBatchChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureLogAnalyticsAndIoTHubChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.operationalinsights/workspaces"] = strings.Join([]string{
+		`{"name":"law-ok","subscription":"s1","retentionDays":90,"disableLocalAuth":true}`,
+		`{"name":"law-bad","subscription":"s1","retentionDays":30,"disableLocalAuth":false}`,
+		`{"name":"law-zero","subscription":"s1","retentionDays":0}`,
+		`{"name":"law-blank","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.devices/iothubs"] = strings.Join([]string{
+		`{"name":"iot-ok","subscription":"s1","disableLocalAuth":true,"tls":"1.2","network":"Disabled"}`,
+		`{"name":"iot-bad","subscription":"s1","disableLocalAuth":false,"tls":"1.0","network":"Enabled"}`,
+		`{"name":"iot-blank","subscription":"s1","tls":"Custom","network":"Unknown"}`,
+	}, ",")
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, wrongName, unsureName string
+		wantUnsure                int
+	}{
+		{logsRetention.ID, "law-bad", "law-blank", 2},
+		{logsAuth.ID, "law-bad", "law-blank", 2},
+		{iotHubAuth.ID, "iot-bad", "iot-blank", 1},
+		{iotHubTLS.ID, "iot-bad", "iot-blank", 1},
+		{iotHubNetwork.ID, "iot-bad", "iot-blank", 1},
+	} {
+		got := result(t, snap, tc.id)
+		if got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != tc.wrongName || got.UnsureTotal != tc.wantUnsure || got.Unsure[0].Name != tc.unsureName {
+			t.Errorf("%s: unexpected finding %+v", tc.id, got)
+		}
+	}
+}

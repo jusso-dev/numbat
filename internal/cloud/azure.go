@@ -78,6 +78,10 @@ var azureAreas = []azureArea{
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
 	{"Batch accounts", "resources | where type =~ 'microsoft.batch/batchaccounts' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), authModes = properties.allowedAuthenticationModes"},
+	{"Log Analytics workspaces", "resources | where type =~ 'microsoft.operationalinsights/workspaces' | project " + thisResource +
+		", retentionDays = toint(properties.retentionInDays), disableLocalAuth = properties.features.disableLocalAuth"},
+	{"IoT hubs", "resources | where type =~ 'microsoft.devices/iothubs' | project " + thisResource +
+		", disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minTlsVersion), network = tostring(properties.publicNetworkAccess)"},
 	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
 		" | where role in ('" + ownerRole + "', '" + accessAdminRole + "') | project id, name, role, scope = tolower(tostring(properties.scope)), who = tostring(properties.principalId), kind = tostring(properties.principalType)"},
 	{"Defender plans", "securityresources | where type =~ 'microsoft.security/pricings' | project id, name, subscription = subscriptionId, tier = tostring(properties.pricingTier)"},
@@ -108,6 +112,7 @@ type azureRow struct {
 	Entra            *bool    `json:"entra"`
 	EntraOnly        *bool    `json:"entraOnly"`
 	AuthModes        []string `json:"authModes"`
+	RetentionDays    *int     `json:"retentionDays"`
 	DisableLocalAuth *bool    `json:"disableLocalAuth"`
 	Anonymous        *bool    `json:"anonymous"`
 	Admin            *bool    `json:"admin"`
@@ -759,6 +764,27 @@ func (d *azureData) findings() []Finding {
 			return good, d.at(r, "")
 		}),
 		look(batchNetwork, "Batch account", "Batch accounts", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(logsRetention, "Log Analytics workspace", "Log Analytics workspaces", func(r azureRow) (verdict, Resource) {
+			if r.RetentionDays == nil || *r.RetentionDays <= 0 {
+				return unsure, d.at(r, "Log retention period was not returned")
+			}
+			if *r.RetentionDays < 90 {
+				return wrong, d.at(r, fmt.Sprintf("Retention is %d days (under 90 days)", *r.RetentionDays))
+			}
+			return good, d.at(r, "")
+		}),
+		look(logsAuth, "Log Analytics workspace", "Log Analytics workspaces", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Workspace local authentication is enabled")
+		}),
+		look(iotHubAuth, "IoT hub", "IoT hubs", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local SAS key authentication is enabled")
+		}),
+		look(iotHubTLS, "IoT hub", "IoT hubs", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1"}, r)
+		}),
+		look(iotHubNetwork, "IoT hub", "IoT hubs", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
 	}

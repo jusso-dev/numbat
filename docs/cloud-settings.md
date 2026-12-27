@@ -29,6 +29,8 @@ Numbat checks:
 | Automation | Automation accounts disable local authentication and have no public address |
 | AI services | AI services accounts and AI Search services disable local API keys and restrict network access, and Machine Learning workspaces have no public address |
 | Data | Data Factories and Synapse workspaces have no public address, and Synapse workspaces only accept sign-ins from Entra ID |
+| Monitoring | Log Analytics workspaces retain logs for at least 90 days and disable local key authentication |
+| IoT | IoT hubs disable local SAS key authentication, require TLS 1.2 or newer and have no public address |
 | Access | No more than three owners for each subscription, and no app among them |
 | Defender for Cloud | The plan is on for the servers, storage, key vaults, SQL servers, PostgreSQL and MySQL servers, Cosmos DB accounts, web apps and containers (registries and AKS) that you run. Other plans are not checked |
 
@@ -91,6 +93,6 @@ Connected cloud checks and deepened Entra ID and Defender for Endpoint checks ma
 
 - **CIS Controls and Benchmarks**: `CIS-M365-5.1.2` (app registration, user consent, tenant creation, BitLocker recovery key access and admin consent workflow), `CIS-M365-5.1.4.2` (MFA required to register or join devices), `CIS-M365-5.1.6` (guest access, invitations, default cross-tenant B2B collaboration, direct connect and inbound MFA/device trust, and no guest directory role holders), `CIS-M365-5.2.3` (SMS and Voice MFA, unified authentication methods policy migration and Microsoft Authenticator push context), `CIS-M365-7.2` (SharePoint and OneDrive sharing, legacy authentication, idle session sign-out and unmanaged device sync), `CIS-AZURE-1` (network perimeter, unprotected public interfaces, Application Gateway WAF, public storage, anonymous container registries, open AKS API servers, public managed disks and web apps with remote debugging), and `CIS-AZURE-2` (Key Vault soft delete, purge protection, Azure RBAC and network restrictions)
 - **ISO/IEC 27001:2022**: `A.5.23` (cloud services posture), `A.8.13` (Recovery Services vault soft delete and backup immutability), and `A.8.16` (Defender sensor health and active High or Critical alerts)
-- **NIST CSF 2.0**: `PR.DS-02` (Azure Application Gateways, storage, SQL, Redis, Service Bus, Event Hubs, Container Apps and web app HTTPS/FTPS/SSL and TLS 1.2 or newer), `PR.DS-11` (Recovery Services vault soft delete and backup immutability), and `DE.CM-09` (Defender sensor health and active High or Critical alerts)
+- **NIST CSF 2.0**: `PR.DS-02` (Azure Application Gateways, storage, SQL, Redis, Service Bus, Event Hubs, Container Apps, web app and IoT hub HTTPS/FTPS/SSL and TLS 1.2 or newer), `PR.DS-11` (Recovery Services vault soft delete and backup immutability), and `DE.CM-09` (Defender sensor health and active High or Critical alerts)
 
 The Defender XDR and Microsoft Sentinel hunting pack holds 12 queries, including `KQL-ENTRA-APP-CONSENT` and `KQL-ENTRA-CREDS-ROLES` over Entra ID `AuditLogs`, `KQL-DEFENDER-SENSOR-HEALTH` over `DeviceInfo`, and `KQL-ENTRA-CROSS-TENANT-ACCESS` over `SigninLogs`. Evidence packs include `10-cloud-settings.csv` and `11-m365-checks.csv` alongside the technical HTML report.
