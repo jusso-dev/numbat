@@ -701,6 +701,8 @@ export interface M365Snapshot {
     is_service_default?: boolean
     b2b_inbound_users_access_type?: string
     b2b_inbound_all_users_target?: boolean
+    b2b_direct_inbound_users_access_type?: string
+    b2b_direct_inbound_all_users_target?: boolean
   }
   sharepoint?: {
     sharing_capability?: string

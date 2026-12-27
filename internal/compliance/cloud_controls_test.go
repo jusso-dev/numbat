@@ -135,6 +135,7 @@ func TestSingleM365ControlsFailClosed(t *testing.T) {
 		check func(*facts) assessment
 	}{
 		{name: "weak mfa methods", area: m365.AreaAuthMethods, id: "M365-ENTRA-WEAK-MFA-METHODS", check: entraNoWeakMFAMethods},
+		{name: "device join mfa", area: m365.AreaDeviceRegistration, id: "M365-ENTRA-DEVICE-JOIN-MFA", check: entraDeviceJoinMFA},
 	}
 	for _, sp := range specs {
 		t.Run(sp.name, func(t *testing.T) {
@@ -220,18 +221,32 @@ func TestEntraGuestRestrictionsFailClosed(t *testing.T) {
 		{name: "cross-tenant unread", snap: testM365Snap([]string{m365.AreaEntraPolicies},
 			m365.M365Finding{CheckID: "M365-ENTRA-GUEST-ACCESS", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-B2B", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-DIRECT", Status: "pass"},
 		), want: StatusNotAssessed},
 		{name: "cross-tenant fails overrides guest pass", snap: testM365Snap(both,
 			m365.M365Finding{CheckID: "M365-ENTRA-GUEST-ACCESS", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-B2B", Status: "fail", CurrentValue: "Default inbound B2B allowed."},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-DIRECT", Status: "pass"},
+		), want: StatusFail},
+		{name: "direct connect fails overrides others pass", snap: testM365Snap(both,
+			m365.M365Finding{CheckID: "M365-ENTRA-GUEST-ACCESS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-B2B", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-DIRECT", Status: "fail", CurrentValue: "Default inbound B2B direct connect allowed."},
 		), want: StatusFail},
 		{name: "cross-tenant not_assessed", snap: testM365Snap(both,
 			m365.M365Finding{CheckID: "M365-ENTRA-GUEST-ACCESS", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-B2B", Status: "not_assessed", CurrentValue: "Missing target."},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-DIRECT", Status: "pass"},
 		), want: StatusNotAssessed},
-		{name: "both pass", snap: testM365Snap(both,
+		{name: "direct connect not_assessed", snap: testM365Snap(both,
 			m365.M365Finding{CheckID: "M365-ENTRA-GUEST-ACCESS", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-B2B", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-DIRECT", Status: "not_assessed", CurrentValue: "Missing target."},
+		), want: StatusNotAssessed},
+		{name: "all three pass", snap: testM365Snap(both,
+			m365.M365Finding{CheckID: "M365-ENTRA-GUEST-ACCESS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-B2B", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-DIRECT", Status: "pass"},
 		), want: StatusPass},
 	}
 	for _, tc := range cases {
@@ -624,9 +639,9 @@ func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
 		ids      []string
 	}{
 		"cis-benchmarks": {
-			total:    15,
-			coverage: "Numbat checks 8 of 153 safeguards, 6 M365 and 1 Azure check",
-			ids:      []string{"CIS-M365-5.1.2", "CIS-M365-5.1.6", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1"},
+			total:    16,
+			coverage: "Numbat checks 8 of 153 safeguards, 7 M365 and 1 Azure check",
+			ids:      []string{"CIS-M365-5.1.2", "CIS-M365-5.1.4.2", "CIS-M365-5.1.6", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1"},
 		},
 		"iso-27001": {
 			total:    10,

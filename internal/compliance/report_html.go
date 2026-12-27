@@ -257,22 +257,29 @@ func weakMethodSummary(a m365.AuthMethodsSummary) string {
 	return fmt.Sprintf("SMS: %s. Voice: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers))
 }
 
-func crossTenantSummary(c m365.CrossTenantSummary) string {
-	access := strings.ToLower(strings.TrimSpace(c.B2BInboundUsersAccessType))
+func crossTenantSettingWording(accessType string, allUsersTarget *bool, isServiceDefault *bool, defaultText string) string {
+	raw := strings.TrimSpace(accessType)
+	access := strings.ToLower(raw)
 	switch {
-	case access == "" && c.IsServiceDefault != nil && *c.IsServiceDefault:
-		return "allowed for all external organisations (Microsoft service default)"
-	case access == "blocked" && c.B2BInboundAllUsersTarget != nil && *c.B2BInboundAllUsersTarget:
+	case access == "" && isServiceDefault != nil && *isServiceDefault:
+		return defaultText
+	case access == "blocked" && allUsersTarget != nil && *allUsersTarget:
 		return "blocked for unlisted external organisations"
-	case access == "allowed" && c.B2BInboundAllUsersTarget != nil && *c.B2BInboundAllUsersTarget:
+	case access == "allowed" && allUsersTarget != nil && *allUsersTarget:
 		return "allowed for all external organisations"
-	case (access == "blocked" || access == "allowed") && c.B2BInboundAllUsersTarget != nil && !*c.B2BInboundAllUsersTarget:
+	case (access == "blocked" || access == "allowed") && allUsersTarget != nil && !*allUsersTarget:
 		return "Scoped (not tenant-wide)"
 	case access != "" && access != "blocked" && access != "allowed":
-		return "Unrecognised (" + strings.TrimSpace(c.B2BInboundUsersAccessType) + ")"
+		return "Unrecognised (" + raw + ")"
 	default:
 		return notReported
 	}
+}
+
+func crossTenantSummary(c m365.CrossTenantSummary) string {
+	collab := crossTenantSettingWording(c.B2BInboundUsersAccessType, c.B2BInboundAllUsersTarget, c.IsServiceDefault, "allowed for all external organisations (Microsoft service default)")
+	direct := crossTenantSettingWording(c.B2BDirectInboundUsersAccessType, c.B2BDirectInboundAllUsersTarget, c.IsServiceDefault, "blocked for all external organisations (Microsoft service default)")
+	return fmt.Sprintf("Inbound collaboration: %s. Inbound direct connect: %s.", collab, direct)
 }
 
 func sharePointSummary(p m365.SharePointSummary) string {

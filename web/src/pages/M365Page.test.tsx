@@ -510,6 +510,72 @@ describe('M365Page', () => {
     expect(within(screen.getByRole('row', { name: /Default inbound B2B collaboration/ })).getByText('Scoped (not tenant-wide)')).toHaveClass('text-warning')
   })
 
+  it('shows B2B direct connect blocked when targeting AllUsers', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: { is_service_default: false, b2b_direct_inbound_users_access_type: 'blocked', b2b_direct_inbound_all_users_target: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound B2B direct connect/ })).getByText('Blocked for unlisted external organisations')).not.toHaveClass('text-critical')
+  })
+
+  it('flags B2B direct connect when allowed for AllUsers', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: { is_service_default: false, b2b_direct_inbound_users_access_type: 'allowed', b2b_direct_inbound_all_users_target: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound B2B direct connect/ })).getByText('Allowed for all external organisations')).toHaveClass('text-critical')
+  })
+
+  it('shows B2B direct connect blocked under Microsoft service default', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: { is_service_default: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound B2B collaboration/ })).getByText(/Microsoft service default/)).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Default inbound B2B direct connect/ })).getByText(/Blocked for all external organisations \(Microsoft service default\)/)).not.toHaveClass('text-critical')
+  })
+
+  it('shows Scoped (not tenant-wide) when B2B direct connect does not target AllUsers', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: { is_service_default: false, b2b_direct_inbound_users_access_type: 'allowed', b2b_direct_inbound_all_users_target: false },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound B2B direct connect/ })).getByText('Scoped (not tenant-wide)')).toHaveClass('text-warning')
+  })
+
+  it('shows Unrecognised for unknown B2B direct connect access values', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: { b2b_direct_inbound_users_access_type: 'customDirect', b2b_direct_inbound_all_users_target: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound B2B direct connect/ })).getByText('Unrecognised (customDirect)')).toHaveClass('text-warning')
+  })
+
+  it('shows Not reported when B2B direct connect fields are missing', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound B2B direct connect/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
+
   it('shows Admin consent workflow enabled with reviewer scopes', async () => {
     const snap = snapshot()
     show({

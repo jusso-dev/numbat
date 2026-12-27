@@ -555,44 +555,56 @@ func TestCrossTenantAccessDefaultChecks(t *testing.T) {
 
 	t.Run("blocked for AllUsers passes", func(t *testing.T) {
 		snap := syncTenant(t, map[string]string{
-			ctPath: `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
+			ctPath: `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
 		}, nil)
 		if !snap.Covers(AreaCrossTenant) {
 			t.Fatalf("expected %s ok, got %+v", AreaCrossTenant, snap.Coverage[AreaCrossTenant])
 		}
 		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B"); f.Status != "pass" {
-			t.Fatalf("got %s (%s), want pass", f.Status, f.CurrentValue)
+			t.Fatalf("B2B collab got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-DIRECT"); f.Status != "pass" {
+			t.Fatalf("B2B direct got %s (%s), want pass", f.Status, f.CurrentValue)
 		}
 	})
 
 	t.Run("allowed for AllUsers fails", func(t *testing.T) {
 		snap := syncTenant(t, map[string]string{
-			ctPath: `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"allowed","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
+			ctPath: `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"allowed","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"allowed","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
 		}, nil)
 		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B"); f.Status != "fail" {
-			t.Fatalf("got %s (%s), want fail", f.Status, f.CurrentValue)
+			t.Fatalf("B2B collab got %s (%s), want fail", f.Status, f.CurrentValue)
+		}
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-DIRECT"); f.Status != "fail" {
+			t.Fatalf("B2B direct got %s (%s), want fail", f.Status, f.CurrentValue)
 		}
 	})
 
-	t.Run("service default with empty block fails", func(t *testing.T) {
+	t.Run("service default fails B2B collaboration and passes B2B direct connect", func(t *testing.T) {
 		snap := syncTenant(t, map[string]string{
 			ctPath: `{"isServiceDefault":true}`,
 		}, nil)
 		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B"); f.Status != "fail" {
-			t.Fatalf("got %s (%s), want fail", f.Status, f.CurrentValue)
+			t.Fatalf("B2B collab got %s (%s), want fail", f.Status, f.CurrentValue)
+		}
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-DIRECT"); f.Status != "pass" {
+			t.Fatalf("B2B direct got %s (%s), want pass", f.Status, f.CurrentValue)
 		}
 	})
 
 	t.Run("scoped target, missing, and unrecognised values become not_assessed", func(t *testing.T) {
 		for name, body := range map[string]string{
 			"empty object":       `{}`,
-			"scoped non-alluser": `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"group-1","targetType":"group"}]}}}`,
-			"missing targets":    `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked"}}}`,
-			"unrecognised type":  `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"unknown","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
+			"scoped non-alluser": `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"group-1","targetType":"group"}]}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"group-1","targetType":"group"}]}}}`,
+			"missing targets":    `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked"}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"blocked"}}}`,
+			"unrecognised type":  `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"unknown","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"unknown","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
 		} {
 			snap := syncTenant(t, map[string]string{ctPath: body}, nil)
 			if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B"); f.Status != "not_assessed" {
-				t.Errorf("%s: got %s (%s), want not_assessed", name, f.Status, f.CurrentValue)
+				t.Errorf("%s collab: got %s (%s), want not_assessed", name, f.Status, f.CurrentValue)
+			}
+			if f := finding(snap, "M365-ENTRA-CROSS-TENANT-DIRECT"); f.Status != "not_assessed" {
+				t.Errorf("%s direct: got %s (%s), want not_assessed", name, f.Status, f.CurrentValue)
 			}
 		}
 	})
@@ -602,8 +614,10 @@ func TestCrossTenantAccessDefaultChecks(t *testing.T) {
 		if snap.Coverage[AreaCrossTenant].Status != AreaNoPermission {
 			t.Fatalf("expected no_permission, got %+v", snap.Coverage[AreaCrossTenant])
 		}
-		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
-			t.Fatalf("got %+v, want not_assessed citing Policy.Read.All", f)
+		for _, id := range []string{"M365-ENTRA-CROSS-TENANT-B2B", "M365-ENTRA-CROSS-TENANT-DIRECT"} {
+			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
+				t.Fatalf("%s: got %+v, want not_assessed citing Policy.Read.All", id, f)
+			}
 		}
 	})
 }
@@ -825,7 +839,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-SPO-ANONYMOUS-LINKS":    "fail",
 		"M365-SPO-GUEST-RESHARING":    "fail",
 		"M365-SPO-LEGACY-AUTH":        "pass",
-		"M365-ENTRA-CROSS-TENANT-B2B": "pass",
+		"M365-ENTRA-CROSS-TENANT-B2B":    "pass",
+		"M365-ENTRA-CROSS-TENANT-DIRECT": "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -836,8 +851,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 14 || total != 26 {
-		t.Errorf("demo counts: got %d of %d failing, want 14 of 26", failed, total)
+	if failed != 14 || total != 27 {
+		t.Errorf("demo counts: got %d of %d failing, want 14 of 27", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)

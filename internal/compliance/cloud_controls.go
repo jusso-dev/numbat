@@ -132,7 +132,14 @@ func entraGuestRestrictions(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-GUEST-ACCESS", label: "Guest access restrictions"},
 		{area: m365.AreaCrossTenant, checkID: "M365-ENTRA-CROSS-TENANT-B2B", label: "Default inbound cross-tenant B2B collaboration"},
-	}, "Microsoft Entra ID: guest accounts use the restricted guest role, invitations are limited to administrators and guest inviters or turned off, and default inbound B2B collaboration is blocked.")
+		{area: m365.AreaCrossTenant, checkID: "M365-ENTRA-CROSS-TENANT-DIRECT", label: "Default inbound cross-tenant B2B direct connect"},
+	}, "Microsoft Entra ID: guest accounts use the restricted guest role, invitations are limited to administrators and guest inviters or turned off, and default inbound B2B collaboration and direct connect are blocked.")
+}
+
+func entraDeviceJoinMFA(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaDeviceRegistration, checkID: "M365-ENTRA-DEVICE-JOIN-MFA", label: "MFA required to register or join devices"},
+	}, "Microsoft Entra ID: MFA is required when registering or joining devices.")
 }
 
 func entraNoWeakMFAMethods(f *facts) assessment {

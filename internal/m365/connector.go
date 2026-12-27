@@ -643,9 +643,11 @@ func buildDemoSnapshot() *Snapshot {
 			WeakMethodsAllUsers:    []string{"Sms"},
 		},
 		CrossTenant: CrossTenantSummary{
-			IsServiceDefault:          &ctServiceDefault,
-			B2BInboundUsersAccessType: "blocked",
-			B2BInboundAllUsersTarget:  &ctAllUsers,
+			IsServiceDefault:                &ctServiceDefault,
+			B2BInboundUsersAccessType:       "blocked",
+			B2BInboundAllUsersTarget:        &ctAllUsers,
+			B2BDirectInboundUsersAccessType: "blocked",
+			B2BDirectInboundAllUsersTarget:  &ctAllUsers,
 		},
 		SharePoint: SharePointSummary{
 			SharingCapability:          "externalUserAndGuestSharing",

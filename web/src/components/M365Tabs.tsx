@@ -179,6 +179,27 @@ function renderCrossTenantAccess(ct: M365Snapshot['cross_tenant']): ReactNode {
   return notReported
 }
 
+function renderCrossTenantDirectConnect(ct: M365Snapshot['cross_tenant']): ReactNode {
+  const access = ct?.b2b_direct_inbound_users_access_type?.trim()
+  const lower = access?.toLowerCase() ?? ''
+  if (!lower && ct?.is_service_default === true) {
+    return 'Blocked for all external organisations (Microsoft service default)'
+  }
+  if (lower === 'blocked' && ct?.b2b_direct_inbound_all_users_target === true) {
+    return 'Blocked for unlisted external organisations'
+  }
+  if (lower === 'allowed' && ct?.b2b_direct_inbound_all_users_target === true) {
+    return <span className={bad}>Allowed for all external organisations</span>
+  }
+  if ((lower === 'blocked' || lower === 'allowed') && ct?.b2b_direct_inbound_all_users_target === false) {
+    return <span className={warn}>Scoped (not tenant-wide)</span>
+  }
+  if (lower && lower !== 'blocked' && lower !== 'allowed') {
+    return <span className={warn}>Unrecognised ({access})</span>
+  }
+  return notReported
+}
+
 function renderWeakMethodState(enabled: boolean | undefined, excludedGroups: number | undefined): ReactNode {
   if (enabled === true) {
     const excluded = excludedGroups ?? 0
@@ -429,6 +450,10 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Default inbound B2B collaboration</td>
                   <td data-label="Current state">{renderCrossTenantAccess(snap.cross_tenant)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Default inbound B2B direct connect</td>
+                  <td data-label="Current state">{renderCrossTenantDirectConnect(snap.cross_tenant)}</td>
                 </tr>
               </Table>
             )}
