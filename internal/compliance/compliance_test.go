@@ -63,7 +63,7 @@ func TestComplianceFrameworksAttackPathsAndUltimateCyberReport(t *testing.T) {
 	}
 
 	kqlPack, err := ce.BuildKQLHuntingPack(ctx)
-	if err != nil || len(kqlPack) != 8 {
+	if err != nil || len(kqlPack) != 10 {
 		t.Fatalf("BuildKQLHuntingPack failed: len=%d err=%v", len(kqlPack), err)
 	}
 	if !strings.Contains(kqlPack[0].KQL, "CVE-2025-3248") || !strings.Contains(kqlPack[1].KQL, "cbr-app-lnx01") {
@@ -75,8 +75,11 @@ func TestComplianceFrameworksAttackPathsAndUltimateCyberReport(t *testing.T) {
 		!strings.Contains(kqlText, "UserAccountAddedToLocalGroup") ||
 		!strings.Contains(kqlText, "KQL-ENTRA-AITM-SESSION") ||
 		!strings.Contains(kqlText, "KQL-RANSOMWARE-CFA-ASR") ||
+		!strings.Contains(kqlText, "AuditLogs") ||
+		!strings.Contains(kqlText, "KQL-ENTRA-APP-CONSENT") ||
+		!strings.Contains(kqlText, "KQL-ENTRA-CREDS-ROLES") ||
 		strings.Contains(kqlText, "\u2014") {
-		t.Fatalf("RenderKQLPackText missing expected Vector 13/17/18/21/22 hunts or contained em dash")
+		t.Fatalf("RenderKQLPackText missing expected hunting queries or contained em dash")
 	}
 
 	// Verify per-framework assessor CSV export filtering.

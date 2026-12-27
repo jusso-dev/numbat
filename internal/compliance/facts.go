@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jusso-dev/numbat/internal/audit"
+	"github.com/jusso-dev/numbat/internal/cloud"
 	"github.com/jusso-dev/numbat/internal/m365"
 	"github.com/jusso-dev/numbat/internal/osinfo"
 	"github.com/jusso-dev/numbat/internal/store"
@@ -60,16 +61,17 @@ type facts struct {
 	feedUpdated time.Time
 	scans       []store.ScanRun
 	m365        *m365.Snapshot
+	cloud       []cloud.Service
 	health      *vuln.EstateHealth
 	audit       *audit.VerificationResult
 }
 
-func (e *Engine) gatherFacts(ctx context.Context, devices []device, findings []store.VulnFinding, scans []store.ScanRun, health *vuln.EstateHealth, snap *m365.Snapshot, av *audit.VerificationResult) (*facts, error) {
+func (e *Engine) gatherFacts(ctx context.Context, devices []device, findings []store.VulnFinding, scans []store.ScanRun, health *vuln.EstateHealth, snap *m365.Snapshot, cloudServices []cloud.Service, av *audit.VerificationResult) (*facts, error) {
 	advisories, err := e.store.CountCVEAdvisories(ctx)
 	if err != nil {
 		return nil, err
 	}
-	f := &facts{accepted: map[string]int{}, now: time.Now().UTC(), devices: devices, advisories: advisories, scans: scans, m365: snap, health: health, audit: av}
+	f := &facts{accepted: map[string]int{}, now: time.Now().UTC(), devices: devices, advisories: advisories, scans: scans, m365: snap, cloud: cloudServices, health: health, audit: av}
 	if raw, ok, _ := e.store.GetSetting(ctx, "cve_feed_last_sync"); ok {
 		f.feedUpdated = parseDate(raw)
 	}

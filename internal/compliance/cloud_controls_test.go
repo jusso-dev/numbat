@@ -1,0 +1,436 @@
+package compliance
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/jusso-dev/numbat/internal/audit"
+	"github.com/jusso-dev/numbat/internal/cloud"
+	"github.com/jusso-dev/numbat/internal/m365"
+	"github.com/jusso-dev/numbat/internal/store"
+	"github.com/jusso-dev/numbat/internal/vuln"
+)
+
+func testM365Snap(areas []string, findings ...m365.M365Finding) *m365.Snapshot {
+	cov := make(map[string]m365.AreaStatus, len(areas))
+	for _, a := range areas {
+		cov[a] = m365.AreaStatus{Status: m365.AreaOK}
+	}
+	return &m365.Snapshot{Coverage: cov, Findings: findings}
+}
+
+func testCloudFinding(id, severity, status string) cloud.Finding {
+	return cloud.Finding{
+		Check: cloud.Check{
+			ID:       id,
+			Severity: severity,
+			Title:    id + " is properly configured",
+			Problem:  id + " failed",
+			Fix:      "Fix " + id + ".",
+		},
+		Status: status,
+		Found:  id + " status is " + status + ".",
+	}
+}
+
+func testAzureService(connected bool, problem string, findings ...cloud.Finding) cloud.Service {
+	svc := cloud.Service{
+		ID:        cloud.Azure,
+		Name:      "Azure",
+		Connected: connected,
+		Problem:   problem,
+	}
+	if findings != nil {
+		svc.Snapshot = &cloud.Snapshot{Service: cloud.Azure, Findings: findings}
+	}
+	return svc
+}
+
+func TestEntraAppConsentAndRegFailClosed(t *testing.T) {
+	cases := []struct {
+		name string
+		snap *m365.Snapshot
+		want Status
+	}{
+		{name: "nil snapshot", snap: nil, want: StatusNotAssessed},
+		{name: "area not covered even with pass findings", snap: testM365Snap(nil,
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "area not covered even with fail findings", snap: testM365Snap(nil,
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "fail"},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "fail"},
+		), want: StatusNotAssessed},
+		{name: "both missing", snap: testM365Snap([]string{m365.AreaEntraPolicies}), want: StatusNotAssessed},
+		{name: "one pass one missing", snap: testM365Snap([]string{m365.AreaEntraPolicies},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "one pass one not_assessed", snap: testM365Snap([]string{m365.AreaEntraPolicies},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "not_assessed", CurrentValue: "Custom policy assigned."},
+		), want: StatusNotAssessed},
+		{name: "one pass one unknown status", snap: testM365Snap([]string{m365.AreaEntraPolicies},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "unexpected"},
+		), want: StatusNotAssessed},
+		{name: "app reg fails other passes", snap: testM365Snap([]string{m365.AreaEntraPolicies},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "fail", CurrentValue: "Users can register apps.", Remediation: "Disable app registration."},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+		), want: StatusFail},
+		{name: "consent fails other not_assessed", snap: testM365Snap([]string{m365.AreaEntraPolicies},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "not_assessed", CurrentValue: "Missing field."},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "fail", CurrentValue: "Legacy consent enabled."},
+		), want: StatusFail},
+		{name: "duplicate check id keeps fail over pass", snap: testM365Snap([]string{m365.AreaEntraPolicies},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "fail", CurrentValue: "Users can register apps."},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+		), want: StatusFail},
+		{name: "both pass", snap: testM365Snap([]string{m365.AreaEntraPolicies},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+		), want: StatusPass},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := entraAppConsentAndReg(&facts{m365: tc.snap})
+			if got.Status != tc.want {
+				t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
+			}
+		})
+	}
+}
+
+func TestSingleM365ControlsFailClosed(t *testing.T) {
+	specs := []struct {
+		name  string
+		area  string
+		id    string
+		check func(*facts) assessment
+	}{
+		{name: "guest restrictions", area: m365.AreaEntraPolicies, id: "M365-ENTRA-GUEST-ACCESS", check: entraGuestRestrictions},
+		{name: "weak mfa methods", area: m365.AreaAuthMethods, id: "M365-ENTRA-WEAK-MFA-METHODS", check: entraNoWeakMFAMethods},
+	}
+	for _, sp := range specs {
+		t.Run(sp.name, func(t *testing.T) {
+			cases := []struct {
+				name string
+				snap *m365.Snapshot
+				want Status
+			}{
+				{name: "nil snapshot", snap: nil, want: StatusNotAssessed},
+				{name: "area not covered", snap: testM365Snap(nil, m365.M365Finding{CheckID: sp.id, Status: "pass"}), want: StatusNotAssessed},
+				{name: "missing finding", snap: testM365Snap([]string{sp.area}), want: StatusNotAssessed},
+				{name: "not_assessed finding", snap: testM365Snap([]string{sp.area}, m365.M365Finding{CheckID: sp.id, Status: "not_assessed", CurrentValue: "Unknown."}), want: StatusNotAssessed},
+				{name: "unknown status", snap: testM365Snap([]string{sp.area}, m365.M365Finding{CheckID: sp.id, Status: ""}), want: StatusNotAssessed},
+				{name: "fail", snap: testM365Snap([]string{sp.area}, m365.M365Finding{CheckID: sp.id, Status: "fail", CurrentValue: "Too permissive."}), want: StatusFail},
+				{name: "pass", snap: testM365Snap([]string{sp.area}, m365.M365Finding{CheckID: sp.id, Status: "pass"}), want: StatusPass},
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					got := sp.check(&facts{m365: tc.snap})
+					if got.Status != tc.want {
+						t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestDefenderSensorsAndAlertsFailClosed(t *testing.T) {
+	bothAreas := []string{m365.AreaDefenderSensors, m365.AreaDefenderAlerts}
+	cases := []struct {
+		name string
+		snap *m365.Snapshot
+		want Status
+	}{
+		{name: "nil snapshot", snap: nil, want: StatusNotAssessed},
+		{name: "both areas unread", snap: testM365Snap(nil), want: StatusNotAssessed},
+		{name: "sensors pass alerts unread", snap: testM365Snap([]string{m365.AreaDefenderSensors},
+			m365.M365Finding{CheckID: "M365-DEFENDER-SENSORS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-ALERTS", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "sensors pass alerts missing", snap: testM365Snap(bothAreas,
+			m365.M365Finding{CheckID: "M365-DEFENDER-SENSORS", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "sensors pass alerts not_assessed", snap: testM365Snap(bothAreas,
+			m365.M365Finding{CheckID: "M365-DEFENDER-SENSORS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-ALERTS", Status: "not_assessed", CurrentValue: "Unknown alert severity."},
+		), want: StatusNotAssessed},
+		{name: "sensors unread alerts fail", snap: testM365Snap([]string{m365.AreaDefenderAlerts},
+			m365.M365Finding{CheckID: "M365-DEFENDER-ALERTS", Status: "fail", CurrentValue: "2 High alerts open."},
+		), want: StatusFail},
+		{name: "sensors fail alerts pass", snap: testM365Snap(bothAreas,
+			m365.M365Finding{CheckID: "M365-DEFENDER-SENSORS", Status: "fail", CurrentValue: "1 sensor impaired."},
+			m365.M365Finding{CheckID: "M365-DEFENDER-ALERTS", Status: "pass"},
+		), want: StatusFail},
+		{name: "sensors not_assessed alerts fail", snap: testM365Snap(bothAreas,
+			m365.M365Finding{CheckID: "M365-DEFENDER-SENSORS", Status: "not_assessed", CurrentValue: "Unknown health."},
+			m365.M365Finding{CheckID: "M365-DEFENDER-ALERTS", Status: "fail", CurrentValue: "1 Critical alert open."},
+		), want: StatusFail},
+		{name: "both pass", snap: testM365Snap(bothAreas,
+			m365.M365Finding{CheckID: "M365-DEFENDER-SENSORS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-ALERTS", Status: "pass"},
+		), want: StatusPass},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := defenderSensorsAndAlerts(&facts{m365: tc.snap})
+			if got.Status != tc.want {
+				t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
+			}
+		})
+	}
+}
+
+func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
+	allPass := []cloud.Finding{
+		testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Pass),
+		testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Pass),
+		testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Pass),
+		testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Pass),
+	}
+	cases := []struct {
+		name     string
+		services []cloud.Service
+		want     Status
+	}{
+		{name: "empty cloud list", services: nil, want: StatusNotAssessed},
+		{name: "azure disconnected with snapshot", services: []cloud.Service{testAzureService(false, "", allPass...)}, want: StatusNotAssessed},
+		{name: "azure connected with nil snapshot", services: []cloud.Service{testAzureService(true, "token expired")}, want: StatusNotAssessed},
+		{name: "missing one finding", services: []cloud.Service{testAzureService(true, "", allPass[:3]...)}, want: StatusNotAssessed},
+		{name: "one not_assessed when others pass", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Pass),
+			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Pass),
+			testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.NotKnown),
+			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Pass),
+		)}, want: StatusNotAssessed},
+		{name: "one fails others pass", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Pass),
+			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Fail),
+			testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Pass),
+			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Pass),
+		)}, want: StatusFail},
+		{name: "one fails one not_assessed", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Fail),
+			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.NotKnown),
+			testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Pass),
+			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Pass),
+		)}, want: StatusFail},
+		{name: "all not_applicable", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Nothing),
+			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Nothing),
+			testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Nothing),
+			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Nothing),
+		)}, want: StatusNotAssessed},
+		{name: "one pass three not_applicable", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Pass),
+			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Nothing),
+			testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Nothing),
+			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Nothing),
+		)}, want: StatusPass},
+		{name: "all four pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := azurePerimeterAndPublicData(&facts{cloud: tc.services})
+			if got.Status != tc.want {
+				t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
+			}
+		})
+	}
+}
+
+func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
+	cases := []struct {
+		name     string
+		services []cloud.Service
+		want     Status
+	}{
+		{name: "not connected", services: nil, want: StatusNotAssessed},
+		{name: "nil snapshot", services: []cloud.Service{testAzureService(true, "")}, want: StatusNotAssessed},
+		{name: "missing web https", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
+		)}, want: StatusNotAssessed},
+		{name: "one not_assessed", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
+			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.NotKnown),
+		)}, want: StatusNotAssessed},
+		{name: "both not_applicable", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Nothing),
+			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Nothing),
+		)}, want: StatusNotAssessed},
+		{name: "one fail", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
+			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Fail),
+		)}, want: StatusFail},
+		{name: "one pass one not_applicable", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
+			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Nothing),
+		)}, want: StatusPass},
+		{name: "both pass", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
+			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Pass),
+		)}, want: StatusPass},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := cloudEncryptionInTransit(&facts{cloud: tc.services})
+			if got.Status != tc.want {
+				t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
+			}
+		})
+	}
+}
+
+func TestCloudServicesPostureFailClosed(t *testing.T) {
+	cases := []struct {
+		name         string
+		services     []cloud.Service
+		want         Status
+		wantContains string
+	}{
+		{name: "empty cloud list", services: nil, want: StatusNotAssessed},
+		{name: "disconnected failing snapshot ignored", services: []cloud.Service{
+			testAzureService(false, "", testCloudFinding("AZ-STORAGE-PUBLIC", "critical", cloud.Fail)),
+		}, want: StatusNotAssessed},
+		{name: "connected with nil snapshot only", services: []cloud.Service{
+			{ID: cloud.Azure, Name: "Azure", Connected: true},
+			{ID: cloud.DevOps, Name: "Azure DevOps", Connected: true},
+		}, want: StatusNotAssessed, wantContains: "Azure, Azure DevOps"},
+		{name: "unknown service id ignored", services: []cloud.Service{
+			{ID: "other", Name: "Other", Connected: true, Snapshot: &cloud.Snapshot{Findings: []cloud.Finding{testCloudFinding("X-1", "critical", cloud.Fail)}}},
+		}, want: StatusNotAssessed},
+		{name: "empty snapshot no high or critical", services: []cloud.Service{
+			{ID: cloud.Azure, Name: "Azure", Connected: true, Snapshot: &cloud.Snapshot{Service: cloud.Azure}},
+		}, want: StatusNotAssessed},
+		{name: "all high or critical not_applicable", services: []cloud.Service{
+			testAzureService(true, "", testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Nothing)),
+		}, want: StatusNotAssessed},
+		{name: "medium fail ignored when high passes", services: []cloud.Service{
+			testAzureService(true, "",
+				testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Pass),
+				testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Fail),
+			),
+		}, want: StatusPass},
+		{name: "high fail overrides other not_assessed", services: []cloud.Service{
+			testAzureService(true, "", testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.NotKnown)),
+			{ID: cloud.Atlassian, Name: "Jira and Confluence", Connected: true, Snapshot: &cloud.Snapshot{
+				Service:  cloud.Atlassian,
+				Findings: []cloud.Finding{testCloudFinding("AT-CONFLUENCE-SPACES", "critical", cloud.Fail)},
+			}},
+		}, want: StatusFail},
+		{name: "no fail with high not_assessed", services: []cloud.Service{
+			testAzureService(true, "", testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Pass)),
+			{ID: cloud.DevOps, Name: "Azure DevOps", Connected: true, Snapshot: &cloud.Snapshot{
+				Service:  cloud.DevOps,
+				Findings: []cloud.Finding{testCloudFinding("DO-REPO-REVIEW", "high", cloud.NotKnown)},
+			}},
+		}, want: StatusNotAssessed},
+		{name: "all three connected services pass", services: []cloud.Service{
+			testAzureService(true, "", testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Pass)),
+			{ID: cloud.DevOps, Name: "Azure DevOps", Connected: true, Snapshot: &cloud.Snapshot{
+				Service:  cloud.DevOps,
+				Findings: []cloud.Finding{testCloudFinding("DO-PROJECT-PUBLIC", "critical", cloud.Pass)},
+			}},
+			{ID: cloud.Atlassian, Name: "Jira and Confluence", Connected: true, Snapshot: &cloud.Snapshot{
+				Service:  cloud.Atlassian,
+				Findings: []cloud.Finding{testCloudFinding("AT-JIRA-PROJECTS", "critical", cloud.Pass)},
+			}},
+		}, want: StatusPass},
+		{name: "unread sibling noted on pass", services: []cloud.Service{
+			testAzureService(true, "", testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Pass)),
+			{ID: cloud.DevOps, Name: "Azure DevOps", Connected: true},
+		}, want: StatusPass, wantContains: "Not read yet: Azure DevOps."},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := cloudServicesPosture(&facts{cloud: tc.services})
+			if got.Status != tc.want {
+				t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
+			}
+			if tc.wantContains != "" && !strings.Contains(got.Evidence, tc.wantContains) {
+				t.Fatalf("evidence %q missing %q", got.Evidence, tc.wantContains)
+			}
+		})
+	}
+}
+
+func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	e := NewEngine(st, vuln.NewEngine(st), m365.NewConnector(st, m365.GraphConfig{}), audit.NewLogger(st.DB()))
+	// Nil cloud connector must remain safe and fail closed to not_assessed.
+	posture, err := e.Evaluate(ctx)
+	if err != nil {
+		t.Fatalf("Evaluate with nil cloud connector: %v", err)
+	}
+	if len(posture.Frameworks) != 6 {
+		t.Fatalf("expected 6 frameworks, got %d", len(posture.Frameworks))
+	}
+	wantByFW := map[string]struct {
+		total    int
+		coverage string
+		ids      []string
+	}{
+		"cis-benchmarks": {
+			total:    14,
+			coverage: "Numbat checks 8 of 153 safeguards, 5 M365 and 1 Azure check",
+			ids:      []string{"CIS-M365-5.1.2", "CIS-M365-5.1.6", "CIS-M365-5.2.3", "CIS-AZURE-1"},
+		},
+		"iso-27001": {
+			total:    10,
+			coverage: "Numbat checks 10 of 93 Annex A controls",
+			ids:      []string{"A.5.23", "A.8.16"},
+		},
+		"nist-csf": {
+			total:    9,
+			coverage: "Numbat checks 9 of 106 outcomes",
+			ids:      []string{"DE.CM-09", "PR.DS-02"},
+		},
+	}
+	byID := map[string]FrameworkScore{}
+	for _, fw := range posture.Frameworks {
+		byID[fw.FrameworkID] = fw
+		if strings.Contains(fw.Coverage, "\u2014") || strings.Contains(fw.Summary, "\u2014") {
+			t.Errorf("%s contains em dash", fw.FrameworkID)
+		}
+		for _, c := range fw.Controls {
+			if strings.Contains(c.Title, "\u2014") || strings.Contains(c.Evidence, "\u2014") || strings.Contains(c.Remediation, "\u2014") {
+				t.Errorf("%s/%s contains em dash", fw.FrameworkID, c.ControlID)
+			}
+		}
+	}
+	for fwID, want := range wantByFW {
+		fw, ok := byID[fwID]
+		if !ok {
+			t.Fatalf("missing framework %s", fwID)
+		}
+		if fw.Total != want.total {
+			t.Errorf("%s total = %d, want %d", fwID, fw.Total, want.total)
+		}
+		if fw.Coverage != want.coverage {
+			t.Errorf("%s coverage = %q, want %q", fwID, fw.Coverage, want.coverage)
+		}
+		controls := map[string]ControlEvidence{}
+		for _, c := range fw.Controls {
+			controls[c.ControlID] = c
+		}
+		for _, cid := range want.ids {
+			c, ok := controls[cid]
+			if !ok {
+				t.Errorf("%s missing control %s", fwID, cid)
+				continue
+			}
+			if c.Status != StatusNotAssessed {
+				t.Errorf("%s/%s with nothing connected = %q, want not_assessed", fwID, cid, c.Status)
+			}
+		}
+	}
+}

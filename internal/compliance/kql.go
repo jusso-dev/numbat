@@ -207,6 +207,24 @@ union isfuzzy=true DeviceProcessEvents, DeviceEvents
 | project Timestamp, DeviceName, ActionType, InitiatingProcessFileName, FileName, ProcessCommandLine
 | order by Timestamp desc`, quoteList(ransomwareGapHosts))
 
+	q9 := `// Numbat: New app registrations, app consent and guest invitations
+// Looks for people adding apps, consenting to app access, or inviting external users in Entra ID.
+let WatchedActions = dynamic(["Consent to application", "Add application", "Add app role assignment to service principal", "Invite external user"]);
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName in~ (WatchedActions)
+| project TimeGenerated, OperationName, Result, InitiatedBy, TargetResources
+| order by TimeGenerated desc`
+
+	q10 := `// Numbat: New app credentials and directory role grants
+// Looks for secrets or certificates added to apps, and accounts added to Entra ID roles.
+let WatchedActions = dynamic(["Add service principal credentials", "Update application - Certificates and secrets management", "Add member to role"]);
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName in~ (WatchedActions)
+| project TimeGenerated, OperationName, Result, InitiatedBy, TargetResources
+| order by TimeGenerated desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -263,6 +281,20 @@ union isfuzzy=true DeviceProcessEvents, DeviceEvents
 			Target:      "Defender XDR",
 			Description: "Office starting other programs, and blocked changes to protected folders.",
 			KQL:         q8,
+		},
+		{
+			ID:          "KQL-ENTRA-APP-CONSENT",
+			Title:       "New app registrations, app consent and guest invitations",
+			Target:      "Microsoft Sentinel",
+			Description: "People adding apps, consenting to app access, or inviting external users over the last 30 days.",
+			KQL:         q9,
+		},
+		{
+			ID:          "KQL-ENTRA-CREDS-ROLES",
+			Title:       "New app credentials and directory role grants",
+			Target:      "Microsoft Sentinel",
+			Description: "Secrets or certificates added to apps, and accounts added to Entra ID roles over the last 30 days.",
+			KQL:         q10,
 		},
 	}, nil
 }

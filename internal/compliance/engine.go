@@ -133,7 +133,7 @@ func (e *Engine) evaluate(ctx context.Context) (*PostureSummary, *attackpath.Ana
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	f, err := e.gatherFacts(ctx, devices, append(accepted, vulns...), scans, health, m365Snap, auditVerify)
+	f, err := e.gatherFacts(ctx, devices, append(accepted, vulns...), scans, health, m365Snap, cloudServices, auditVerify)
 	if err != nil {
 		return nil, nil, nil, err
 	}

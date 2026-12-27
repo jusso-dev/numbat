@@ -1039,14 +1039,14 @@ func TestBulkDeviceGovernanceEndpoint(t *testing.T) {
 		t.Fatalf("expected 2 deduplicated assignments, got %d", bulkAsgnResp.UpdatedCount)
 	}
 
-	// Verify downloadable 8-query Defender XDR & Sentinel .kql hunting pack export.
+	// Verify downloadable 10-query Defender XDR & Sentinel .kql hunting pack export.
 	r = doAPI(t, http.MethodGet, ts.URL+"/api/v1/compliance/kql?format=kql", viewerTok, nil)
 	if r.StatusCode != http.StatusOK || !strings.Contains(r.Header.Get("Content-Disposition"), "numbat-hunting-queries.kql") {
 		t.Fatalf("GET /api/v1/compliance/kql?format=kql failed: status=%d cd=%s", r.StatusCode, r.Header.Get("Content-Disposition"))
 	}
 	kqlBytes, _ := io.ReadAll(r.Body)
 	r.Body.Close()
-	if !strings.Contains(string(kqlBytes), "Queries: 8") || !strings.Contains(string(kqlBytes), "AADServicePrincipalSignInLogs") || !strings.Contains(string(kqlBytes), "KQL-ENTRA-AITM-SESSION") {
+	if !strings.Contains(string(kqlBytes), "Queries: 10") || !strings.Contains(string(kqlBytes), "AADServicePrincipalSignInLogs") || !strings.Contains(string(kqlBytes), "KQL-ENTRA-AITM-SESSION") || !strings.Contains(string(kqlBytes), "KQL-ENTRA-CREDS-ROLES") {
 		t.Fatalf("unexpected KQL pack download content: %s", string(kqlBytes))
 	}
 

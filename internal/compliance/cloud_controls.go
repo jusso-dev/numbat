@@ -1,0 +1,369 @@
+package compliance
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/jusso-dev/numbat/internal/cloud"
+	"github.com/jusso-dev/numbat/internal/m365"
+)
+
+type m365CheckSpec struct {
+	area    string
+	checkID string
+	label   string
+}
+
+func uniqueStrings(items []string) []string {
+	seen := make(map[string]bool, len(items))
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		if it == "" || seen[it] {
+			continue
+		}
+		seen[it] = true
+		out = append(out, it)
+	}
+	return out
+}
+
+func ensurePeriod(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if strings.HasSuffix(s, ".") || strings.HasSuffix(s, "!") || strings.HasSuffix(s, "?") {
+		return s
+	}
+	return s + "."
+}
+
+func m365Finding(snap *m365.Snapshot, id string) (m365.M365Finding, bool) {
+	if snap == nil {
+		return m365.M365Finding{}, false
+	}
+	var match m365.M365Finding
+	found := false
+	// Keep the worst outcome if a snapshot holds duplicate check IDs.
+	rank := map[string]int{"pass": 0, "not_assessed": 1, "fail": 2}
+	statusRank := func(s string) int {
+		if r, ok := rank[s]; ok {
+			return r
+		}
+		return rank["not_assessed"]
+	}
+	for _, fd := range snap.Findings {
+		if fd.CheckID != id {
+			continue
+		}
+		if !found || statusRank(fd.Status) > statusRank(match.Status) {
+			match = fd
+			found = true
+		}
+	}
+	return match, found
+}
+
+func checkM365Findings(f *facts, specs []m365CheckSpec, passEvidence string) assessment {
+	var failed, failActions, unknown, unknownActions []string
+	passed := 0
+	for _, sp := range specs {
+		if !f.m365.Covers(sp.area) {
+			unknown = append(unknown, ensurePeriod(f.m365Reason(sp.area)))
+			continue
+		}
+		fd, ok := m365Finding(f.m365, sp.checkID)
+		if !ok {
+			unknown = append(unknown, fmt.Sprintf("%s (%s) was not returned by Microsoft 365.", sp.label, sp.checkID))
+			continue
+		}
+		switch fd.Status {
+		case "fail":
+			msg := firstOf(strings.TrimSpace(fd.CurrentValue), strings.TrimSpace(fd.Title), sp.label+" failed.")
+			failed = append(failed, ensurePeriod(msg))
+			if act := strings.TrimSpace(fd.Remediation); act != "" {
+				failActions = append(failActions, ensurePeriod(act))
+			}
+		case "pass":
+			passed++
+		default:
+			msg := firstOf(strings.TrimSpace(fd.CurrentValue), sp.label+" could not be assessed.")
+			unknown = append(unknown, ensurePeriod(msg))
+			if act := strings.TrimSpace(fd.Remediation); act != "" {
+				unknownActions = append(unknownActions, ensurePeriod(act))
+			}
+		}
+	}
+	if len(failed) > 0 {
+		ev := strings.Join(uniqueStrings(failed), " ")
+		if u := uniqueStrings(unknown); len(u) > 0 {
+			ev += " " + strings.Join(u, " ")
+		}
+		return assessment{
+			Status:   StatusFail,
+			Evidence: ev,
+			Action:   strings.Join(uniqueStrings(failActions), " "),
+		}
+	}
+	if len(unknown) > 0 || passed < len(specs) {
+		ev := strings.Join(uniqueStrings(unknown), " ")
+		if ev == "" {
+			ev = "Microsoft 365 did not return enough evidence to assess this control."
+		}
+		return assessment{
+			Status:   StatusNotAssessed,
+			Evidence: ev,
+			Action:   strings.Join(uniqueStrings(unknownActions), " "),
+		}
+	}
+	return assessment{Status: StatusPass, Evidence: passEvidence}
+}
+
+func entraAppConsentAndReg(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-USER-APP-REG", label: "Standard user app registration"},
+		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-USER-CONSENT", label: "User consent for unverified apps"},
+	}, "Microsoft Entra ID: standard users cannot register applications, and user consent is disabled or restricted to verified low-impact permissions.")
+}
+
+func entraGuestRestrictions(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-GUEST-ACCESS", label: "Guest access restrictions"},
+	}, "Microsoft Entra ID: guest accounts use the restricted guest role and invitations are limited to administrators and guest inviters, or turned off.")
+}
+
+func entraNoWeakMFAMethods(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-WEAK-MFA-METHODS", label: "Weak MFA methods (SMS and Voice)"},
+	}, "Microsoft Entra ID: SMS and Voice MFA are not enabled for all users.")
+}
+
+func defenderSensorsAndAlerts(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaDefenderSensors, checkID: "M365-DEFENDER-SENSORS", label: "Defender sensor health"},
+		{area: m365.AreaDefenderAlerts, checkID: "M365-DEFENDER-ALERTS", label: "Active High and Critical Defender alerts"},
+	}, "Microsoft Defender for Endpoint: all onboarded devices have active sensors, and no unresolved High or Critical alerts are active.")
+}
+
+func connectedCloudService(f *facts, id string) (*cloud.Service, bool) {
+	for i := range f.cloud {
+		if f.cloud[i].ID == id && f.cloud[i].Connected {
+			return &f.cloud[i], true
+		}
+	}
+	return nil, false
+}
+
+func cloudFinding(snap *cloud.Snapshot, id string) (cloud.Finding, bool) {
+	if snap == nil {
+		return cloud.Finding{}, false
+	}
+	var match cloud.Finding
+	found := false
+	rank := map[string]int{cloud.Nothing: 0, cloud.Pass: 1, cloud.NotKnown: 2, cloud.Fail: 3}
+	statusRank := func(s string) int {
+		if r, ok := rank[s]; ok {
+			return r
+		}
+		return rank[cloud.NotKnown]
+	}
+	for _, fd := range snap.Findings {
+		if fd.ID != id {
+			continue
+		}
+		if !found || statusRank(fd.Status) > statusRank(match.Status) {
+			match = fd
+			found = true
+		}
+	}
+	return match, found
+}
+
+func formatCloudFinding(servicePrefix string, fd cloud.Finding) string {
+	label := firstOf(strings.TrimSpace(fd.Title), strings.TrimSpace(fd.Problem), fd.ID)
+	if fd.Status == cloud.Fail {
+		label = firstOf(strings.TrimSpace(fd.Problem), strings.TrimSpace(fd.Title), fd.ID)
+	}
+	msg := label
+	if servicePrefix != "" {
+		msg = servicePrefix + ": " + msg
+	}
+	if detail := strings.TrimSpace(fd.Found); detail != "" {
+		msg = ensurePeriod(msg) + " " + ensurePeriod(detail)
+	} else {
+		msg = ensurePeriod(msg)
+	}
+	if list := fd.Names(3); list != "" {
+		msg = strings.TrimSuffix(msg, ".") + " (" + list + ")."
+	}
+	return ensurePeriod(msg)
+}
+
+func formatCloudUnknown(servicePrefix string, fd cloud.Finding) string {
+	msg := firstOf(strings.TrimSpace(fd.Found), fmt.Sprintf("%s could not be assessed.", fd.ID))
+	if servicePrefix != "" {
+		msg = servicePrefix + " " + fd.ID + ": " + msg
+	} else {
+		msg = fd.ID + ": " + msg
+	}
+	if list := fd.Names(3); list != "" {
+		msg = strings.TrimSuffix(ensurePeriod(msg), ".") + " (" + list + ")."
+	}
+	return ensurePeriod(msg)
+}
+
+func checkAzureFindings(f *facts, ids []string, topic, passEvidence string) assessment {
+	svc, ok := connectedCloudService(f, cloud.Azure)
+	if !ok {
+		return notAssessed("Azure is not connected.")
+	}
+	if svc.Snapshot == nil {
+		ev := "Azure is connected, but has not been read yet."
+		if p := strings.TrimSpace(svc.Problem); p != "" {
+			ev += " " + ensurePeriod(p)
+		}
+		return notAssessed(ev)
+	}
+	var failed, failActions, unknown []string
+	passed, notApplicable := 0, 0
+	for _, id := range ids {
+		fd, exists := cloudFinding(svc.Snapshot, id)
+		if !exists {
+			unknown = append(unknown, fmt.Sprintf("Azure check %s was not returned.", id))
+			continue
+		}
+		switch fd.Status {
+		case cloud.Fail:
+			failed = append(failed, formatCloudFinding("Azure", fd))
+			if act := strings.TrimSpace(fd.Fix); act != "" {
+				failActions = append(failActions, ensurePeriod(act))
+			}
+		case cloud.Pass:
+			passed++
+		case cloud.Nothing:
+			notApplicable++
+		default:
+			unknown = append(unknown, formatCloudUnknown("Azure", fd))
+		}
+	}
+	if len(failed) > 0 {
+		ev := strings.Join(uniqueStrings(failed), " ")
+		if u := uniqueStrings(unknown); len(u) > 0 {
+			ev += " " + strings.Join(u, " ")
+		}
+		return assessment{
+			Status:   StatusFail,
+			Evidence: ev,
+			Action:   strings.Join(uniqueStrings(failActions), " "),
+		}
+	}
+	if len(unknown) > 0 {
+		return notAssessed(strings.Join(uniqueStrings(unknown), " "))
+	}
+	if passed == 0 {
+		return notAssessed(fmt.Sprintf("Azure has no applicable resources for %s.", topic))
+	}
+	if notApplicable > 0 {
+		return assessment{
+			Status:   StatusPass,
+			Evidence: fmt.Sprintf("%s (%s passed, %d not applicable).", strings.TrimSuffix(passEvidence, "."), plural(passed, "check", "checks"), notApplicable),
+		}
+	}
+	return assessment{Status: StatusPass, Evidence: passEvidence}
+}
+
+func azurePerimeterAndPublicData(f *facts) assessment {
+	return checkAzureFindings(f,
+		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS"},
+		"Azure perimeter and public data",
+		"Azure: no open remote access or database rules, anonymous storage access, or anonymous container registry pulls were found.",
+	)
+}
+
+func cloudEncryptionInTransit(f *facts) assessment {
+	return checkAzureFindings(f,
+		[]string{"AZ-STORAGE-HTTPS", "AZ-WEB-HTTPS"},
+		"encryption in transit",
+		"Azure: storage accounts and web apps require encrypted HTTPS connections.",
+	)
+}
+
+func isKnownCloudService(id string) bool {
+	return id == cloud.Azure || id == cloud.DevOps || id == cloud.Atlassian
+}
+
+func cloudServicesPosture(f *facts) assessment {
+	var withSnap []cloud.Service
+	var unreadNames []string
+	for _, s := range f.cloud {
+		if !s.Connected || !isKnownCloudService(s.ID) {
+			continue
+		}
+		if s.Snapshot == nil {
+			unreadNames = append(unreadNames, firstOf(strings.TrimSpace(s.Name), s.ID))
+			continue
+		}
+		withSnap = append(withSnap, s)
+	}
+	slices.Sort(unreadNames)
+	if len(withSnap) == 0 {
+		if len(unreadNames) > 0 {
+			return notAssessed(fmt.Sprintf("Connected cloud services have not been read yet: %s.", strings.Join(unreadNames, ", ")))
+		}
+		return notAssessed("No cloud service is connected.")
+	}
+	slices.SortStableFunc(withSnap, func(a, b cloud.Service) int {
+		return strings.Compare(firstOf(strings.TrimSpace(a.Name), a.ID), firstOf(strings.TrimSpace(b.Name), b.ID))
+	})
+	var serviceNames, failed, failActions, unknown []string
+	passed, notApplicable := 0, 0
+	for _, s := range withSnap {
+		label := firstOf(strings.TrimSpace(s.Name), s.ID)
+		serviceNames = append(serviceNames, label)
+		for _, fd := range s.Snapshot.Findings {
+			sev := strings.ToLower(strings.TrimSpace(fd.Severity))
+			if sev != "critical" && sev != "high" {
+				continue
+			}
+			switch fd.Status {
+			case cloud.Fail:
+				failed = append(failed, formatCloudFinding(label, fd))
+				if act := strings.TrimSpace(fd.Fix); act != "" {
+					failActions = append(failActions, ensurePeriod(act))
+				}
+			case cloud.Pass:
+				passed++
+			case cloud.Nothing:
+				notApplicable++
+			default:
+				unknown = append(unknown, formatCloudUnknown(label, fd))
+			}
+		}
+	}
+	if len(failed) > 0 {
+		ev := strings.Join(uniqueStrings(failed), " ")
+		if u := uniqueStrings(unknown); len(u) > 0 {
+			ev += " " + strings.Join(u, " ")
+		}
+		return assessment{
+			Status:   StatusFail,
+			Evidence: ev,
+			Action:   strings.Join(uniqueStrings(failActions), " "),
+		}
+	}
+	if len(unknown) > 0 {
+		return notAssessed(strings.Join(uniqueStrings(unknown), " "))
+	}
+	if passed == 0 {
+		return notAssessed(fmt.Sprintf("No critical or high cloud checks had applicable resources across %s.", strings.Join(serviceNames, ", ")))
+	}
+	ev := fmt.Sprintf("No critical or high findings failed across %s (%s passed).", strings.Join(serviceNames, ", "), plural(passed, "check", "checks"))
+	if notApplicable > 0 {
+		ev = fmt.Sprintf("No critical or high findings failed across %s (%s passed, %d not applicable).", strings.Join(serviceNames, ", "), plural(passed, "check", "checks"), notApplicable)
+	}
+	if len(unreadNames) > 0 {
+		ev += fmt.Sprintf(" Not read yet: %s.", strings.Join(unreadNames, ", "))
+	}
+	return assessment{Status: StatusPass, Evidence: ev}
+}
