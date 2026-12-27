@@ -62,6 +62,10 @@ func comments(enabled, blocking, deleted bool, scope string) string {
 	return fmt.Sprintf(`{"isEnabled":%v,"isBlocking":%v,"isDeleted":%v,"type":{"id":"%s"},"settings":{"scope":[%s]}}`, enabled, blocking, deleted, commentPolicy, scope)
 }
 
+func buildPolicy(enabled, blocking, deleted bool, defID int, scope string) string {
+	return fmt.Sprintf(`{"isEnabled":%v,"isBlocking":%v,"isDeleted":%v,"type":{"id":"%s"},"settings":{"buildDefinitionId":%d,"scope":[%s]}}`, enabled, blocking, deleted, buildValidationPolicy, defID, scope)
+}
+
 func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 	const settings, policies, endpoints, variables, allowed = "~build/generalsettings", "~policy/configurations", "~serviceendpoint/endpoints", "~distributedtask/variablegroups", "~pipelines/pipelinepermissions/endpoint/e1"
 	list := func(items ...string) string { return `{"value":[` + strings.Join(items, ",") + `]}` }
@@ -95,6 +99,16 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 		"comments wrong branch fails":  {policies, list(reviewers(main, ""), comments(true, true, false, `{"refName":"refs/heads/release","matchKind":"Exact","repositoryId":"r1"}`)), devopsComments.ID, Fail},
 		"comments no reviewers":        {policies, list(comments(true, true, false, main)), devopsComments.ID, Nothing},
 		"comments unreadable":          {policies, "403", devopsComments.ID, NotKnown},
+		"build blocking passes":        {policies, list(buildPolicy(true, true, false, 12, main)), devopsBuild.ID, Pass},
+		"build default branch passes":  {policies, list(buildPolicy(true, true, false, 12, `{"refName":null,"matchKind":"DefaultBranch","repositoryId":null}`)), devopsBuild.ID, Pass},
+		"build prefix passes":          {policies, list(buildPolicy(true, true, false, 12, `{"refName":"refs/heads/","matchKind":"Prefix","repositoryId":"r1"}`)), devopsBuild.ID, Pass},
+		"build missing fails":          {"", "", devopsBuild.ID, Fail},
+		"build non-blocking fails":     {policies, list(buildPolicy(true, false, false, 12, main)), devopsBuild.ID, Fail},
+		"build disabled fails":         {policies, list(buildPolicy(false, true, false, 12, main)), devopsBuild.ID, Fail},
+		"build deleted fails":          {policies, list(buildPolicy(true, true, true, 12, main)), devopsBuild.ID, Fail},
+		"build wrong branch fails":     {policies, list(buildPolicy(true, true, false, 12, `{"refName":"refs/heads/release","matchKind":"Exact","repositoryId":"r1"}`)), devopsBuild.ID, Fail},
+		"build zero definition fails":  {policies, list(buildPolicy(true, true, false, 0, main)), devopsBuild.ID, Fail},
+		"build unreadable":             {policies, "403", devopsBuild.ID, NotKnown},
 		"no policy":                    {policies, list(), devopsReview.ID, Fail},
 		"for all repositories":         {policies, list(reviewers(`{"refName":"refs/heads/main","matchKind":"Exact","repositoryId":null}`, "")), devopsReview.ID, Pass},
 		"for default branches":         {policies, list(reviewers(`{"refName":null,"matchKind":"DefaultBranch","repositoryId":null}`, "")), devopsReview.ID, Pass},

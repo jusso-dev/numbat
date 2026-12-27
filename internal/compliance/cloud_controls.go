@@ -292,17 +292,17 @@ func checkAzureFindings(f *facts, ids []string, topic, passEvidence string) asse
 
 func azurePerimeterAndPublicData(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC", "AZ-WEB-REMOTE-DEBUG"},
+		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-APPGW-WAF", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC", "AZ-WEB-REMOTE-DEBUG"},
 		"Azure perimeter and public data",
-		"Azure: no open remote access or database rules, unprotected public interfaces, anonymous storage access, anonymous container registry pulls, open AKS API servers, public managed disks or web apps with remote debugging were found.",
+		"Azure: no open remote access or database rules, unprotected public interfaces, Application Gateways without blocking WAF rules, anonymous storage access, anonymous container registry pulls, open AKS API servers, public managed disks or web apps with remote debugging were found.",
 	)
 }
 
 func cloudEncryptionInTransit(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-STORAGE-HTTPS", "AZ-STORAGE-TLS", "AZ-SQL-TLS", "AZ-REDIS-SSL", "AZ-REDIS-TLS", "AZ-MESSAGING-TLS", "AZ-CONTAINERAPP-HTTPS", "AZ-WEB-HTTPS", "AZ-WEB-TLS", "AZ-WEB-FTPS"},
+		[]string{"AZ-APPGW-TLS", "AZ-STORAGE-HTTPS", "AZ-STORAGE-TLS", "AZ-SQL-TLS", "AZ-REDIS-SSL", "AZ-REDIS-TLS", "AZ-MESSAGING-TLS", "AZ-CONTAINERAPP-HTTPS", "AZ-WEB-HTTPS", "AZ-WEB-TLS", "AZ-WEB-FTPS"},
 		"encryption in transit",
-		"Azure: storage accounts, SQL servers, Redis caches, messaging namespaces, container apps and web apps require encrypted HTTPS, FTPS or SSL connections with TLS 1.2 or newer.",
+		"Azure: Application Gateways, storage accounts, SQL servers, Redis caches, messaging namespaces, container apps and web apps require encrypted HTTPS, FTPS or SSL connections with TLS 1.2 or newer.",
 	)
 }
 

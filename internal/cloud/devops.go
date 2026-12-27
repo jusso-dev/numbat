@@ -35,6 +35,9 @@ var (
 	devopsComments = Check{ID: "DO-REPO-COMMENTS", Service: DevOps, Area: "Code", Severity: "low", Title: "Pull request comments must be resolved before merging", Problem: "Pull requests can be merged with unresolved comments",
 		Why: "Security or correctness feedback raised by a reviewer can be ignored and merged straight into the default branch.",
 		Fix: "In the branch policies of the default branch, turn on Check for comment resolution and make it required.", Learn: "https://learn.microsoft.com/azure/devops/repos/git/branch-policies#check-for-comment-resolution"}
+	devopsBuild = Check{ID: "DO-REPO-BUILD", Service: DevOps, Area: "Code", Severity: "medium", Title: "Pull requests pass a build check before merging", Problem: "Pull requests can be merged without a build validation policy",
+		Why: "Without a required build check, broken or untested code can reach the default branch before automated checks run.",
+		Fix: "In the branch policies of the default branch, add a required Build validation policy pointing to an automated build pipeline.", Learn: "https://learn.microsoft.com/azure/devops/repos/git/branch-policies#build-validation"}
 	devopsConnections = Check{ID: "DO-CONNECTION-OPEN", Service: DevOps, Area: "Connections", Severity: "high", Title: "A pipeline has to be allowed to use a service connection", Problem: "Any pipeline can use a service connection",
 		Why: "Whoever can add a pipeline can then reach whatever the connection opens, such as your Azure subscription.",
 		Fix: "In the service connection, under Security, restrict the permission. Then allow the pipelines that need it.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/library/service-endpoints"}
@@ -60,8 +63,9 @@ var (
 
 // Branch policy type IDs are the same in every Azure DevOps organisation.
 const (
-	reviewersPolicy = "fa4e907d-c16b-4a4c-9dfa-4906e5d171dd"
-	commentPolicy   = "c6a1889d-b943-4856-b76f-9e46bb6b0df2"
+	reviewersPolicy       = "fa4e907d-c16b-4a4c-9dfa-4906e5d171dd"
+	commentPolicy         = "c6a1889d-b943-4856-b76f-9e46bb6b0df2"
+	buildValidationPolicy = "0609b952-1397-4640-95ec-e00a01b2c241"
 )
 
 // DevOpsConfig is an organisation in Azure DevOps. Numbat signs in to it with the same app as to Azure.
@@ -111,6 +115,7 @@ type devopsRepository struct {
 	resetVotes         *bool
 	resetUnknown       bool
 	commentsResolved   bool
+	buildValidated     bool
 	ID                 string `json:"id"`
 	Name               string `json:"name"`
 	Default            string `json:"defaultBranch"`
@@ -139,11 +144,12 @@ type devopsPolicy struct {
 		ID string `json:"id"`
 	} `json:"type"`
 	Settings struct {
-		Approvers  int   `json:"minimumApproverCount"`
-		OwnCounts  bool  `json:"creatorVoteCounts"`
-		NoLastPush bool  `json:"blockLastPusherVote"`
-		ResetVotes *bool `json:"resetOnSourcePush"`
-		Scope      []struct {
+		Approvers         int   `json:"minimumApproverCount"`
+		OwnCounts         bool  `json:"creatorVoteCounts"`
+		NoLastPush        bool  `json:"blockLastPusherVote"`
+		ResetVotes        *bool `json:"resetOnSourcePush"`
+		BuildDefinitionID int   `json:"buildDefinitionId"`
+		Scope             []struct {
 			Ref        string  `json:"refName"`
 			Match      string  `json:"matchKind"`
 			Repository *string `json:"repositoryId"`
@@ -185,6 +191,11 @@ func (p *devopsPolicy) protects(r *devopsRepository) bool {
 // requiresResolvedComments reports whether a blocking policy requires pull request comments to be resolved on the default branch.
 func (p *devopsPolicy) requiresResolvedComments(r *devopsRepository) bool {
 	return p.Enabled && p.Blocking && !p.Deleted && strings.EqualFold(p.Type.ID, commentPolicy) && p.coversBranch(r)
+}
+
+// requiresBuildValidation reports whether a blocking policy requires a build pipeline to pass before merging to the default branch.
+func (p *devopsPolicy) requiresBuildValidation(r *devopsRepository) bool {
+	return p.Enabled && p.Blocking && !p.Deleted && strings.EqualFold(p.Type.ID, buildValidationPolicy) && p.Settings.BuildDefinitionID > 0 && p.coversBranch(r)
 }
 
 // secretName is what people call a variable that should be secret.
@@ -281,6 +292,9 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 					x := &policies[i]
 					if x.requiresResolvedComments(&r) {
 						r.commentsResolved = true
+					}
+					if x.requiresBuildValidation(&r) {
+						r.buildValidated = true
 					}
 					if x.protects(&r) {
 						r.reviewed, r.separate = true, r.separate || x.Settings.NoLastPush || x.Settings.Approvers > 1
@@ -396,6 +410,10 @@ func (d *devopsData) findings() []Finding {
 		partly(judge(devopsComments, "repository with reviewers", "repositories with reviewers", slices.DeleteFunc(slices.Clone(d.repositories), func(r devopsRepository) bool { return !r.reviewed }), nil,
 			func(r devopsRepository) (verdict, Resource) {
 				return map[bool]verdict{true: good, false: wrong}[r.commentsResolved], r.at()
+			}), d.failed["repositories"]),
+		partly(judge(devopsBuild, "repository that the app can see", "repositories that the app can see", d.repositories, nil,
+			func(r devopsRepository) (verdict, Resource) {
+				return map[bool]verdict{true: good, false: wrong}[r.buildValidated], r.at()
 			}), d.failed["repositories"]),
 		partly(judge(devopsConnections, "service connection that the app can see", "service connections that the app can see", d.connections, nil, func(c devopsConnection) (verdict, Resource) {
 			at := Resource{ID: c.ID, Name: c.Name, Where: c.project, Note: c.Type}

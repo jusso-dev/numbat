@@ -541,6 +541,106 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-BACKUP-SOFTDELETE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "backup vault", "backup vaults")
+		score := 82
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure backup vault has soft delete turned off", "Azure backup vaults have soft delete turned off")
+		entryID := "entry:cloud:azure-backup-delete"
+		vulnID := "vuln:cloud:az-backup-softdelete"
+		crownID := "crown:cloud:azure-backups"
+		backupStep := "Soft delete is turned off on one or more Azure Recovery Services vaults."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			backupStep = fmt.Sprintf("Soft delete is turned off on %s.", names)
+		case f.WrongTotal > 0:
+			backupStep = fmt.Sprintf("Soft delete is turned off on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-BACKUP-DELETE",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Azure backup recovery points",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Soft delete is turned off on %s, so deleted recovery points cannot be brought back.", names), svc),
+			BusinessRisk:    "An attacker who gains vault access can destroy backups straight away and prevent recovery from ransomware.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Impact"},
+			MITRETechniques: []string{"T1078.004", "T1486"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A stolen Azure account", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Backup soft delete turned off", Sublabel: cloudNames(f, 2, "vault", "vaults"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Azure backup recovery points", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in with backup management rights", Evidence: f.Found, Exploitability: 0.84},
+				{From: vulnID, To: crownID, TechniqueID: "T1486", Label: "Delete backups permanently before encryption", Evidence: fmt.Sprintf("Soft delete is off on %s", names), Exploitability: 0.85},
+			},
+			Steps: []string{
+				backupStep,
+				"An attacker signs in with an account that can manage backups or delete vault items.",
+				"Because soft delete is off, they permanently remove recovery points so files cannot be restored after ransomware.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Turn on soft delete on Azure Recovery Services vaults", "cloud_config", "E8-RB / ISM-1511"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(14d)\n| where ResourceType =~ \"VAULTS\"\n| extend Action = tostring(column_ifexists(\"OperationName\", \"\")), Result = tostring(column_ifexists(\"ResultType\", \"\")), Caller = tostring(column_ifexists(\"callerIpAddress_s\", \"\"))\n| where Action has_any (\"Delete\", \"Disable\", \"SoftDelete\")\n| summarize Calls=count(), Callers=dcount(Caller) by Action, Result",
+		})
+	}
+
+	if f, ok := failed["AZ-APPGW-WAF"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "application gateway", "application gateways")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Application Gateway lacks blocking firewall rules", "Azure Application Gateways lack blocking firewall rules")
+		entryID := "entry:cloud:azure-appgw-waf"
+		vulnID := "vuln:cloud:az-appgw-waf"
+		crownID := "crown:cloud:azure-appgw-apps"
+		wafStep := "One or more Azure Application Gateways do not run a Web Application Firewall in Prevention mode."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			wafStep = fmt.Sprintf("The Web Application Firewall on %s is missing, disabled or only logging.", names)
+		case f.WrongTotal > 0:
+			wafStep = fmt.Sprintf("The Web Application Firewall on %s in Azure is missing, disabled or only logging.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-APPGW-WAF",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Web applications behind Azure Application Gateway",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Traffic through %s is not blocked by a Web Application Firewall in Prevention mode.", names), svc),
+			BusinessRisk:    "Common web attacks pass straight through to backend applications without being stopped.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Initial Access"},
+			MITRETechniques: []string{"T1595", "T1190"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Web Application Firewall not blocking", Sublabel: cloudNames(f, 2, "gateway", "gateways"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Web applications behind Azure Application Gateway", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Send probes for common web flaws", Evidence: f.Found, Exploitability: 0.84},
+				{From: vulnID, To: crownID, TechniqueID: "T1190", Label: "Reach backend applications unfiltered", Evidence: fmt.Sprintf("Unfiltered traffic through %s", names), Exploitability: 0.80},
+			},
+			Steps: []string{
+				wafStep,
+				"An attacker sends common web attack requests to the public Application Gateway address.",
+				"Because Prevention mode is not active, those requests reach backend applications unfiltered.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Turn on Web Application Firewall in Prevention mode on Azure Application Gateways", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"APPLICATIONGATEWAYS\" and Category =~ \"ApplicationGatewayFirewallLog\"\n| extend Rule = tostring(column_ifexists(\"ruleId_s\", \"\")), Action = tostring(column_ifexists(\"action_s\", \"\")), Caller = tostring(column_ifexists(\"clientIp_s\", \"\"))\n| where Action =~ \"Matched\"\n| summarize Matches=count(), Callers=dcount(Caller) by Rule, Action",
+		})
+	}
+
 	if f, ok := failed["AZ-ACCESS-APPS"]; ok {
 		n := cloudCount(f)
 		subs := cloudNames(f, 3, "subscription", "subscriptions")

@@ -71,6 +71,8 @@ func allEightCloudServices() []cloud.Service {
 			failFinding("AZ-AKS-API-ACCESS", "AKS API servers are open to the internet", "Restrict AKS API server access.", "aks-open-01"),
 			failFinding("AZ-DISK-PUBLIC", "Managed disks allow public network access", "Turn off public access on the disk.", "vm-data-01"),
 			failFinding("AZ-WEB-REMOTE-DEBUG", "Web apps have remote debugging turned on", "Turn off Remote debugging on the web app.", "portal-debug-01"),
+			failFinding("AZ-BACKUP-SOFTDELETE", "Recovery Services vaults have soft delete turned off", "Turn on soft delete on the vault.", "rsv-prod-01"),
+			failFinding("AZ-APPGW-WAF", "Application Gateways do not block attacks with a Web Application Firewall", "Enable WAF Prevention mode on the gateway.", "agw-prod-01"),
 			failFinding("AZ-ACCESS-APPS", "An app is an owner of a subscription", "Give the app a smaller role.", "Production"),
 		),
 		makeCloudService(cloud.DevOps, "Azure DevOps",
@@ -219,6 +221,8 @@ func TestCloudAttackPathsDiscoverAllEightAndProveFixes(t *testing.T) {
 		"AP-CLOUD-AZURE-AKS-API":        "internet",
 		"AP-CLOUD-AZURE-DISK-PUBLIC":    "internet",
 		"AP-CLOUD-AZURE-WEB-DEBUG":      "internet",
+		"AP-CLOUD-AZURE-BACKUP-DELETE":  "cloud_identity",
+		"AP-CLOUD-AZURE-APPGW-WAF":      "internet",
 		"AP-CLOUD-AZURE-OWNER-APP":      "cloud_identity",
 		"AP-CLOUD-DEVOPS-PUBLIC":        "internet",
 		"AP-CLOUD-DEVOPS-PIPELINE":      "internet", // DO-PIPELINE-FORKS fails here
@@ -298,7 +302,7 @@ func TestCloudAttackPathsDiscoverAllEightAndProveFixes(t *testing.T) {
 
 func TestCloudNonFailStatusesAndDisconnectedServicesEmitNothing(t *testing.T) {
 	checkIDs := []string{
-		"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC", "AZ-WEB-REMOTE-DEBUG", "AZ-ACCESS-APPS",
+		"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC", "AZ-WEB-REMOTE-DEBUG", "AZ-BACKUP-SOFTDELETE", "AZ-APPGW-WAF", "AZ-ACCESS-APPS",
 		"DO-PROJECT-PUBLIC", "DO-REPO-REVIEW", "DO-REPO-RESET-VOTES", "DO-CONNECTION-OPEN", "DO-PIPELINE-FORKS", "DO-VARIABLES-SECRET",
 		"AT-JIRA-PROJECTS", "AT-CONFLUENCE-SPACES", "AT-JIRA-PEOPLE", "AT-JIRA-FILTERS", "AT-JIRA-DASHBOARDS", "AT-JIRA-WRITE",
 	}
