@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useCapped } from '../components/capped'
 import { Loading } from '../components/Loading'
 import { PageActions } from '../components/PageActions'
-import { button, link } from '../components/styles'
+import { button, inputStyle, link } from '../components/styles'
 import { StatusBadge } from '../components/ui'
 import { api, formatShortDate } from '../lib/api'
 import { formatNumber, plural } from '../lib/format'
@@ -15,13 +15,13 @@ const code = 'font-mono text-xs text-ink'
 const CONNECT: Record<string, ReactNode> = {
   azure: (
     <>
-      Numbat can look for open networks, public storage, too many owners and Defender plans that are off. It only reads. Give the app that you use for Microsoft 365 the Reader role in Azure, set{' '}
+      Numbat can look for open networks, public storage, disks, databases and registries, messaging and automation gaps, virtual machine security, too many owners and Defender plans that are off. It only reads. Give the app that you use for Microsoft 365 the Reader role in Azure, set{' '}
       <code className={code}>NUMBAT_AZURE=true</code>, and restart the server.
     </>
   ),
   azure_devops: (
     <>
-      Numbat can look for public projects, branches that one person can change alone, and pipelines that reach too far. Add the app that you use for Microsoft 365 to your organisation, set{' '}
+      Numbat can look for public projects, branches without reviews, stale approvals or unresolved comment checks, and pipelines that reach too far. Add the app that you use for Microsoft 365 to your organisation, set{' '}
       <code className={code}>NUMBAT_AZURE_DEVOPS_ORG</code> to its name, and restart the server.
     </>
   ),
@@ -74,6 +74,7 @@ function Row({ f }: { f: CloudFinding }) {
             <span>
               <span className="block font-medium text-ink">{f.status === 'fail' ? f.problem : f.title}</span>
               <span className="block text-ink-2">{f.found}</span>
+              {f.area && <span className="mt-0.5 block text-xs text-muted">{f.area}</span>}
             </span>
           </span>
         </summary>
@@ -96,27 +97,70 @@ function Rows({ list }: { list: CloudFinding[] }) {
 
 function Results({ service }: { service: CloudService }) {
   const snap = service.snapshot!
+  const [area, setArea] = useState('')
   const by = (status: CloudFinding['status']) => snap.findings.filter((f) => f.status === status).sort((a, b) => RANK[a.severity] - RANK[b.severity])
   const [failed, unknown, passed, nothing] = [by('fail'), by('not_assessed'), by('pass'), by('not_applicable')]
+  const areaCounts = new Map<string, number>()
+  for (const f of snap.findings) {
+    if (f.area) areaCounts.set(f.area, (areaCounts.get(f.area) ?? 0) + 1)
+  }
+  const areas = [...areaCounts.entries()].sort(([a], [b]) => a.localeCompare(b))
+  const selectedArea = area && areaCounts.has(area) ? area : ''
+  const matchArea = (f: CloudFinding) => !selectedArea || f.area === selectedArea
+  const [visibleFailed, visibleUnknown, visiblePassed, visibleNothing] = [
+    failed.filter(matchArea),
+    unknown.filter(matchArea),
+    passed.filter(matchArea),
+    nothing.filter(matchArea),
+  ]
   const [advice, more] = useCapped(snap.advice)
   const checked = failed.length + passed.length
   return (
     <div className="space-y-8 text-sm">
-      <div>
-        <h2 className={heading}>
-          {service.name}: {checked === 0 ? 'nothing could be checked' : failed.length === 0 ? `${checked} of ${checked + unknown.length} checks pass` : `${failed.length} of ${checked + unknown.length} checks need attention`}
-          {checked > 0 && unknown.length > 0 && `, and ${unknown.length} ${unknown.length === 1 ? 'is' : 'are'} not known`}
-        </h2>
-        <p className="mt-0.5 text-ink-2">
-          {snap.scope.length > 3 ? `${snap.scope.slice(0, 3).join(', ')} and ${formatNumber(snap.scope.length - 3)} more` : snap.scope.join(', ')}. Read {formatShortDate(snap.synced_at)}.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 className={heading}>
+            {service.name}: {checked === 0 ? 'nothing could be checked' : failed.length === 0 ? `${checked} of ${checked + unknown.length} checks pass` : `${failed.length} of ${checked + unknown.length} checks need attention`}
+            {checked > 0 && unknown.length > 0 && `, and ${unknown.length} ${unknown.length === 1 ? 'is' : 'are'} not known`}
+          </h2>
+          <p className="mt-0.5 text-ink-2">
+            {snap.scope.length > 3 ? `${snap.scope.slice(0, 3).join(', ')} and ${formatNumber(snap.scope.length - 3)} more` : snap.scope.join(', ')}. Read {formatShortDate(snap.synced_at)}.
+          </p>
+        </div>
+        {areas.length > 1 && (
+          <div className="flex items-center gap-2">
+            <label htmlFor={`area-filter-${service.id}`} className="text-sm font-medium text-ink-2">
+              Area
+            </label>
+            <select
+              id={`area-filter-${service.id}`}
+              value={selectedArea}
+              onChange={(e) => setArea(e.target.value)}
+              className={inputStyle}
+            >
+              <option value="">All areas</option>
+              {areas.map(([name, total]) => (
+                <option key={name} value={name}>
+                  {name} ({formatNumber(total)})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
-      {failed.length > 0 && <Rows list={failed} />}
-      {unknown.length > 0 && (
+      {selectedArea && (
+        <p className="text-ink-2">
+          {visibleFailed.length === 0 && visibleUnknown.length === 0
+            ? `No checks need attention in ${selectedArea}.`
+            : `Showing checks in ${selectedArea}.`}
+        </p>
+      )}
+      {visibleFailed.length > 0 && <Rows list={visibleFailed} />}
+      {visibleUnknown.length > 0 && (
         <section>
           <h3 className={heading}>Not known</h3>
           <p className="mb-3 mt-1 text-ink-2">These do not count as passed.</p>
-          <Rows list={unknown} />
+          <Rows list={visibleUnknown} />
         </section>
       )}
       {snap.unread?.recommendations && <p className="text-ink-2">What Defender for Cloud recommends could not be read: {snap.unread.recommendations}.</p>}
@@ -135,16 +179,17 @@ function Results({ service }: { service: CloudService }) {
           {more}
         </section>
       )}
-      {(passed.length > 0 || nothing.length > 0) && (
+      {(visiblePassed.length > 0 || visibleNothing.length > 0) && (
         <details>
           <summary className="cursor-pointer font-medium text-ink">
-            {[passed.length > 0 && plural(passed.length, 'check passes', 'checks pass'), nothing.length > 0 && plural(nothing.length, 'has nothing to look at', 'have nothing to look at')].filter(Boolean).join(', and ')}
+            {[visiblePassed.length > 0 && plural(visiblePassed.length, 'check passes', 'checks pass'), visibleNothing.length > 0 && plural(visibleNothing.length, 'has nothing to look at', 'have nothing to look at')].filter(Boolean).join(', and ')}
           </summary>
           <ul className="mt-3 panel-list">
-            {[...passed, ...nothing].map((f) => (
+            {[...visiblePassed, ...visibleNothing].map((f) => (
               <li key={f.id} className="py-2.5">
                 <p className="text-ink">{f.title}</p>
                 <p className="mt-0.5 text-ink-2">{f.found}</p>
+                {f.area && <p className="mt-0.5 text-xs text-muted">{f.area}</p>}
               </li>
             ))}
           </ul>

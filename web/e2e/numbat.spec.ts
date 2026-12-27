@@ -741,4 +741,28 @@ test.describe('Numbat', () => {
     await page.getByLabel('Format of the example').selectOption('webhook')
     await expect(page.getByText(/"source": "numbat"/i)).toBeVisible()
   })
+
+  test('checks Azure, Azure DevOps, Jira and Confluence settings and filters by area', async ({ page }) => {
+    await page.goto('/')
+    await page.getByRole('button', { name: /Claire Henderson/i }).click()
+    await openPage(page, 'Cloud settings')
+    await expect(page.getByRole('heading', { name: /^Azure:/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^Azure DevOps:/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^Jira and Confluence:/ })).toBeVisible()
+
+    const remoteFinding = page.getByTestId('cloud-finding').filter({ hasText: 'A network security group lets the internet reach remote access' })
+    await remoteFinding.locator('summary').click()
+    await expect(remoteFinding.getByText('nsg-dev-vm')).toBeVisible()
+
+    const azureArea = page.locator('#area-filter-azure')
+    await azureArea.selectOption('Storage')
+    await expect(page.getByText('Showing checks in Storage.')).toBeVisible()
+    await expect(page.getByText('Storage accounts allow anonymous access')).toBeVisible()
+    await expect(page.getByText('A network security group lets the internet reach remote access')).toBeHidden()
+    await azureArea.selectOption('')
+    await expect(page.getByText('A network security group lets the internet reach remote access')).toBeVisible()
+
+    await page.getByRole('button', { name: 'See attack paths' }).click()
+    await expect(page.getByLabel('Search paths')).toHaveValue('cloud')
+  })
 })

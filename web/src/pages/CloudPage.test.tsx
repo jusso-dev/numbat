@@ -107,4 +107,38 @@ describe('Cloud settings', () => {
     expect(await screen.findByRole('button', { name: 'Read again' })).toBeVisible()
     expect(screen.queryByRole('button', { name: 'See attack paths' })).toBeNull()
   })
+
+  it('shows area labels and hides the area filter for single-area services', async () => {
+    show([azure({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['Production'], advice: [], findings: [
+      finding({ id: 'net-1', area: 'Network', problem: 'Remote access is open' }),
+      finding({ id: 'net-2', area: 'Network', status: 'pass', title: 'Database ports closed' }),
+    ] } })])
+    const rows = await screen.findAllByTestId('cloud-finding')
+    expect(within(rows[0]).getByText('Network')).toBeVisible()
+    expect(screen.queryByLabelText('Area')).toBeNull()
+  })
+
+  it('filters cloud findings by area and restores all checks when reset', async () => {
+    show([azure({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['Production'], advice: [], findings: [
+      finding({ id: 'net-1', area: 'Network', problem: 'Remote access is open' }),
+      finding({ id: 'sto-1', area: 'Storage', problem: 'Storage allows public access' }),
+      finding({ id: 'cmp-1', area: 'Compute', status: 'pass', title: 'Managed disks are private' }),
+    ] } })])
+    const select = await screen.findByLabelText('Area')
+    expect(screen.getAllByTestId('cloud-finding')).toHaveLength(2)
+
+    fireEvent.change(select, { target: { value: 'Storage' } })
+    expect(screen.getByText('Showing checks in Storage.')).toBeVisible()
+    const storageRows = screen.getAllByTestId('cloud-finding')
+    expect(storageRows).toHaveLength(1)
+    expect(storageRows[0]).toHaveTextContent('Storage allows public access')
+    expect(screen.queryByText('Remote access is open')).toBeNull()
+
+    fireEvent.change(select, { target: { value: 'Compute' } })
+    expect(screen.getByText('No checks need attention in Compute.')).toBeVisible()
+    expect(screen.queryAllByTestId('cloud-finding')).toHaveLength(0)
+
+    fireEvent.change(select, { target: { value: '' } })
+    expect(screen.getAllByTestId('cloud-finding')).toHaveLength(2)
+  })
 })
