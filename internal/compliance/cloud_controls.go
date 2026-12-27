@@ -124,11 +124,12 @@ func entraAppConsentAndReg(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-USER-APP-REG", label: "Standard user app registration"},
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-USER-CONSENT", label: "User consent for unverified apps"},
+		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-RISKY-CONSENT", label: "User consent for risky applications"},
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-TENANT-CREATE", label: "Standard user tenant creation"},
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-SECURITY-GROUPS", label: "Standard user security group creation"},
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-BITLOCKER-KEYS", label: "Standard user BitLocker recovery key access"},
 		{area: m365.AreaAdminConsent, checkID: "M365-ENTRA-ADMIN-CONSENT", label: "Admin consent request workflow"},
-	}, "Microsoft Entra ID: standard users cannot register applications, create tenants or security groups, or read BitLocker recovery keys, user consent is disabled or restricted to verified low-impact permissions, and the admin consent workflow is enabled with reviewers.")
+	}, "Microsoft Entra ID: standard users cannot register applications, create tenants or security groups, or read BitLocker recovery keys, user consent is disabled or restricted to verified low-impact permissions (with risky app consent blocked), and the admin consent workflow is enabled with reviewers.")
 }
 
 func entraGuestRestrictions(f *facts) assessment {
@@ -190,7 +191,8 @@ func entraNoWeakMFAMethods(f *facts) assessment {
 		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-AUTH-CONTEXT", label: "Microsoft Authenticator app and location context"},
 		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-FIDO2-ENABLED", label: "FIDO2 security keys and passkeys"},
 		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-EMAIL-OTP", label: "Email one-time passcode authentication"},
-	}, "Microsoft Entra ID: SMS and Voice MFA are not enabled for all users, migration to the unified authentication methods policy is complete, Microsoft Authenticator displays app name and location context for all users, FIDO2 security keys and passkeys are enabled, and email one-time passcodes are disabled.")
+		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-REG-CAMPAIGN", label: "Microsoft Authenticator registration campaign"},
+	}, "Microsoft Entra ID: SMS and Voice MFA are not enabled for all users, migration to the unified authentication methods policy is complete, Microsoft Authenticator displays app name and location context for all users with the registration campaign enabled, FIDO2 security keys and passkeys are enabled, and email one-time passcodes are disabled.")
 }
 
 func defenderSensorsAndAlerts(f *facts) assessment {

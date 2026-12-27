@@ -54,6 +54,7 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-ENTRA-DEVICE-JOIN-MFA", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-ENTRA-JOIN-LOCAL-ADMIN", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-CA-SIGNIN-RISK", Status: "fail"},
+		m365.M365Finding{CheckID: "M365-ENTRA-RISKY-CONSENT", Status: "fail"},
 	)
 	if got := Analyze(Input{M365: uncovered}); len(got.Paths) != 0 {
 		t.Fatalf("expected 0 paths for uncovered areas, got %d", len(got.Paths))
@@ -69,6 +70,7 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-ENTRA-DEVICE-JOIN-MFA", Status: "pass"},
 		m365.M365Finding{CheckID: "M365-ENTRA-JOIN-LOCAL-ADMIN", Status: "not_assessed"},
 		m365.M365Finding{CheckID: "M365-CA-SIGNIN-RISK", Status: "not_assessed"},
+		m365.M365Finding{CheckID: "M365-ENTRA-RISKY-CONSENT", Status: "not_assessed"},
 	)
 	if got := Analyze(Input{M365: nonFail}); len(got.Paths) != 0 {
 		t.Fatalf("expected 0 paths for pass/not_assessed findings, got %d", len(got.Paths))
@@ -155,6 +157,14 @@ func TestM365PosturePathsIndividualAndCombined(t *testing.T) {
 			wantID:    "AP-CLOUD-M365-SIGNIN-RISK",
 			wantSev:   "high",
 			wantEntry: "cloud_identity",
+		},
+		{
+			name:      "risky app consent",
+			areas:     []string{m365.AreaEntraPolicies},
+			finding:   m365.M365Finding{CheckID: "M365-ENTRA-RISKY-CONSENT", Status: "fail", CurrentValue: "Users are allowed to consent to applications Microsoft flags as risky.", Remediation: "Set allowUserConsentForRiskyApps to false."},
+			wantID:    "AP-CLOUD-ENTRA-RISKY-CONSENT",
+			wantSev:   "high",
+			wantEntry: "email",
 		},
 	}
 	for _, tc := range cases {

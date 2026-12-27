@@ -741,6 +741,56 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-VMSS-TRUSTED-LAUNCH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "virtual machine scale set", "virtual machine scale sets")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure virtual machine scale set lacks Trusted Launch protections", "Azure virtual machine scale sets lack Trusted Launch protections")
+		entryID := "entry:cloud:azure-vmss-untrusted"
+		vulnID := "vuln:cloud:az-vmss-trusted-launch"
+		crownID := "crown:cloud:azure-vmss-instances"
+		vmssStep := "One or more Azure virtual machine scale sets do not enforce Trusted Launch, Secure Boot and vTPM."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			vmssStep = fmt.Sprintf("Trusted Launch, Secure Boot or vTPM is missing on %s.", names)
+		case f.WrongTotal > 0:
+			vmssStep = fmt.Sprintf("Trusted Launch, Secure Boot or vTPM is missing on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-VMSS-UNTRUSTED",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "network",
+			CrownJewel:      "Scale set instances and managed identity tokens",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Instances in %s start without verified Trusted Launch, Secure Boot and vTPM protections.", names), svc),
+			BusinessRisk:    "Bootkits or unsigned kernel changes can persist beneath security agents and steal managed identity tokens from scale set instances.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Persistence", "Credential Access"},
+			MITRETechniques: []string{"T1542.003", "T1552"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised scale set instance", Sublabel: "Without verified boot", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Trusted Launch missing on scale set", Sublabel: cloudNames(f, 2, "scale set", "scale sets"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Scale set instances and managed identity tokens", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1542.003", Label: "Modify boot chain without Secure Boot checks", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1552", Label: "Persist and steal managed identity tokens", Evidence: fmt.Sprintf("Trusted Launch missing on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				vmssStep,
+				"An attacker with local access modifies the bootloader or loads unsigned kernel code without Secure Boot blocking it.",
+				"Persistent code survives restarts beneath endpoint agents and steals managed identity tokens.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable Trusted Launch with Secure Boot and vTPM on Azure VM scale sets", "cloud_config", "ISM-1490"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"VIRTUALMACHINESCALESETS\"\n| extend ScaleSet = tostring(column_ifexists(\"Resource\", \"\")), Action = tostring(column_ifexists(\"OperationName\", \"\")), Result = tostring(column_ifexists(\"ResultType\", \"\"))\n| summarize Calls=count() by ScaleSet, Action, Result",
+		})
+	}
+
 	if f, ok := failed["AZ-DISK-PUBLIC"]; ok {
 		n := cloudCount(f)
 		names := cloudNames(f, 3, "managed disk", "managed disks")

@@ -405,5 +405,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fRisky, ok := failingM365Finding(in.M365, m365.AreaEntraPolicies, "M365-ENTRA-RISKY-CONSENT"); ok {
+		score := 80
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:risky-consent"
+		vulnID := "vuln:m365:risky-consent"
+		crownID := "crown:m365:risky-consent-data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-RISKY-CONSENT",
+			Title:           "Users can approve risky third-party apps in Microsoft Entra ID",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "email",
+			CrownJewel:      "Microsoft 365 email, files and directory access",
+			Likelihood:      fmt.Sprintf("Entra ID in %s lets standard users consent to applications that Microsoft flags as risky.", target),
+			BusinessRisk:    "A staff member tricked into approving a risky app grants persistent access to email and files without needing a password.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Persistence"},
+			MITRETechniques: []string{"T1566", "T1098"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A phishing link to a risky app", Sublabel: "App consent request", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Risky app user consent allowed", Sublabel: "Entra ID authorisation policy", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 email, files and directory access", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1566", Label: "Trick a user into opening the consent prompt", Evidence: cloudSentence(fRisky.CurrentValue), Exploitability: 0.85},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Grant persistent access to email and files", Evidence: fmt.Sprintf("User consent for risky apps is allowed in %s", target), Exploitability: 0.82},
+			},
+			Steps: []string{
+				fmt.Sprintf("Entra ID in %s allows standard users to approve apps Microsoft flags as risky.", target),
+				"An attacker sends a phishing link leading to a malicious app consent prompt.",
+				"Once approved, the app keeps delegated access to mailboxes and files even after a password change.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fRisky, "Block user consent for risky apps in Entra ID", "m365_ca", "E8-AP / ISM-1508"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(14d)\n| where OperationName in (\"Consent to application\", \"Add OAuth2PermissionGrant\")\n| extend Actor = tostring(InitiatedBy.user.userPrincipalName)\n| project TimeGenerated, OperationName, Actor, TargetResources, Result",
+		})
+	}
+
 	return paths
 }
