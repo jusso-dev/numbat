@@ -78,3 +78,13 @@ It only reads names. It does not open work items or pages.
 - **Jira documents that it answers these questions without a sign-in**, so an empty list means that nothing of the kind is public. If it refuses instead, something may be in between, and the result is not known.
 - **Confluence does not say that.** A list of spaces is proof that they are public. If it asks for a sign-in, Numbat shows the result as not known, and tells you how to look yourself.
 - If your site only accepts some networks, strangers elsewhere may see less than Numbat does.
+
+## Frameworks and hunting queries
+
+Connected cloud checks and deepened Entra ID and Defender for Endpoint checks map into:
+
+- **CIS Controls and Benchmarks**: `CIS-M365-5.1.2` (app registration and user consent), `CIS-M365-5.1.6` (guest access and invitations), `CIS-M365-5.2.3` (SMS and Voice MFA), and `CIS-AZURE-1` (network perimeter, public storage and anonymous container registries)
+- **ISO/IEC 27001:2022**: `A.5.23` (cloud services posture) and `A.8.16` (Defender sensor health and active High or Critical alerts)
+- **NIST CSF 2.0**: `PR.DS-02` (Azure storage and web app HTTPS) and `DE.CM-09` (Defender sensor health and active High or Critical alerts)
+
+The Defender XDR and Microsoft Sentinel hunting pack holds 10 queries, including `KQL-ENTRA-APP-CONSENT` and `KQL-ENTRA-CREDS-ROLES` over Entra ID `AuditLogs`. Evidence packs include `10-cloud-settings.csv` and `11-m365-checks.csv` alongside the technical HTML report.

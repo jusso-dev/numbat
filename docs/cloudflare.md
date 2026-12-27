@@ -28,7 +28,7 @@ There are two ways to run Numbat with Cloudflare. Choose based on your data resi
 5. `StateGateway` rejects any `PUT /db` whose `X-Numbat-Epoch` does not match both the gateway boot props and `NumbatServer.getActiveEpoch()` with `409 Conflict`, preventing a stale container from overwriting newer state.
 6. A cron trigger (`*/15 * * * *`) calls `wakeForSchedule()` so Numbat's 15-minute scheduler still runs cloud, Microsoft 365, feed, and audit-log sealing tasks when the console is idle.
 
-The Worker also strips any caller-supplied `X-Numbat-Client-IP` and `X-Forwarded-For` headers, populates `X-Forwarded-For` solely from Cloudflare's edge-authenticated `CF-Connecting-IP`, and enforces `NUMBAT_DEMO_MODE=false`, `NUMBAT_COOKIE_SECURE=true`, and `NUMBAT_PROXY_COUNT=1` so environment settings cannot accidentally downgrade them.
+The Worker also strips any caller-supplied `X-Numbat-Client-IP` and `X-Forwarded-For` headers, populates `X-Forwarded-For` solely from Cloudflare's edge-authenticated `CF-Connecting-IP`, and enforces `NUMBAT_DEMO_MODE=false`, `NUMBAT_COOKIE_SECURE=true`, and `NUMBAT_PROXY_COUNT=1` so environment settings cannot accidentally downgrade them. With `NUMBAT_PROXY_COUNT=1`, `numbat-server` also validates `X-Forwarded-Host` from the rightmost hop before origin checks.
 
 ### Prerequisites
 

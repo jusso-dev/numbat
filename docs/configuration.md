@@ -26,7 +26,7 @@ You will also want these:
 | `NUMBAT_SESSION_HOURS` | How long before people have to sign in again. The default is `8` |
 | `NUMBAT_SESSION_IDLE_MINUTES` | Signs people out after this long without use. The default is `60` |
 | `NUMBAT_CONFIRM_MINUTES` | How old a sign-in can be to approve or run fixes, enrol endpoints, accept risks and change settings. After that, Numbat checks with Entra ID again first. The default is `60` |
-| `NUMBAT_PROXY_COUNT` | How many reverse proxies are in front of Numbat, so that the audit log and rate limits see the real caller. Use `1` for Azure Container Apps ingress on its own. With the default of `0`, `X-Forwarded-For` is ignored |
+| `NUMBAT_PROXY_COUNT` | How many reverse proxies are in front of Numbat, so that the audit log, rate limits and origin checks see the real caller and public host. Use `1` for Azure Container Apps ingress on its own. When greater than `0`, `X-Forwarded-Host` is also read from the rightmost `NUMBAT_PROXY_COUNT` hop and strictly validated (hostname, IPv4 or bracketed IPv6 with optional port `1..65535`); proxies must overwrite or append it so callers cannot spoof it. With the default of `0`, both `X-Forwarded-For` and `X-Forwarded-Host` are ignored |
 
 ## Server
 
