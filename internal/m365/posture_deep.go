@@ -32,13 +32,16 @@ const (
 
 // EntraPolicySummary holds tenant-wide Entra ID authorisation policy settings.
 type EntraPolicySummary struct {
-	AllowedToCreateApps             *bool    `json:"allowed_to_create_apps,omitempty"`
-	AllowedToCreateTenants          *bool    `json:"allowed_to_create_tenants,omitempty"`
-	BlockMsolPowerShell             *bool    `json:"block_msol_powershell,omitempty"`
-	PermissionGrantPoliciesAssigned []string `json:"permission_grant_policies_assigned"`
-	PermissionGrantPoliciesKnown    bool     `json:"permission_grant_policies_known,omitempty"`
-	AllowInvitesFrom                string   `json:"allow_invites_from,omitempty"`
-	GuestUserRoleID                 string   `json:"guest_user_role_id,omitempty"`
+	AllowedToCreateApps                       *bool    `json:"allowed_to_create_apps,omitempty"`
+	AllowedToCreateTenants                    *bool    `json:"allowed_to_create_tenants,omitempty"`
+	BlockMsolPowerShell                       *bool    `json:"block_msol_powershell,omitempty"`
+	AllowedToReadBitlockerKeysForOwnedDevice  *bool    `json:"allowed_to_read_bitlocker_keys_for_owned_device,omitempty"`
+	AllowEmailVerifiedUsersToJoinOrganization *bool    `json:"allow_email_verified_users_to_join_organization,omitempty"`
+	AllowedToSignUpEmailBasedSubscriptions    *bool    `json:"allowed_to_sign_up_email_based_subscriptions,omitempty"`
+	PermissionGrantPoliciesAssigned           []string `json:"permission_grant_policies_assigned"`
+	PermissionGrantPoliciesKnown              bool     `json:"permission_grant_policies_known,omitempty"`
+	AllowInvitesFrom                          string   `json:"allow_invites_from,omitempty"`
+	GuestUserRoleID                           string   `json:"guest_user_role_id,omitempty"`
 }
 
 // AdminConsentSummary holds the Entra ID admin consent request workflow policy.
@@ -190,13 +193,16 @@ func formatIdleDuration(seconds int) string {
 
 func (g graph) entraAuthorizationPolicy(ctx context.Context, snap *Snapshot) error {
 	var resp struct {
-		AllowInvitesFrom           string `json:"allowInvitesFrom"`
-		GuestUserRoleID            string `json:"guestUserRoleId"`
-		BlockMsolPowerShell        *bool  `json:"blockMsolPowerShell"`
-		DefaultUserRolePermissions *struct {
-			AllowedToCreateApps             *bool     `json:"allowedToCreateApps"`
-			AllowedToCreateTenants          *bool     `json:"allowedToCreateTenants"`
-			PermissionGrantPoliciesAssigned *[]string `json:"permissionGrantPoliciesAssigned"`
+		AllowInvitesFrom                          string `json:"allowInvitesFrom"`
+		GuestUserRoleID                           string `json:"guestUserRoleId"`
+		BlockMsolPowerShell                       *bool  `json:"blockMsolPowerShell"`
+		AllowEmailVerifiedUsersToJoinOrganization *bool  `json:"allowEmailVerifiedUsersToJoinOrganization"`
+		AllowedToSignUpEmailBasedSubscriptions    *bool  `json:"allowedToSignUpEmailBasedSubscriptions"`
+		DefaultUserRolePermissions                *struct {
+			AllowedToCreateApps                      *bool     `json:"allowedToCreateApps"`
+			AllowedToCreateTenants                   *bool     `json:"allowedToCreateTenants"`
+			AllowedToReadBitlockerKeysForOwnedDevice *bool     `json:"allowedToReadBitlockerKeysForOwnedDevice"`
+			PermissionGrantPoliciesAssigned          *[]string `json:"permissionGrantPoliciesAssigned"`
 		} `json:"defaultUserRolePermissions"`
 	}
 	if err := g.get(ctx, "/v1.0/policies/authorizationPolicy", &resp); err != nil {
@@ -206,10 +212,13 @@ func (g graph) entraAuthorizationPolicy(ctx context.Context, snap *Snapshot) err
 		AllowInvitesFrom:    strings.TrimSpace(resp.AllowInvitesFrom),
 		GuestUserRoleID:     strings.TrimSpace(resp.GuestUserRoleID),
 		BlockMsolPowerShell: resp.BlockMsolPowerShell,
+		AllowEmailVerifiedUsersToJoinOrganization: resp.AllowEmailVerifiedUsersToJoinOrganization,
+		AllowedToSignUpEmailBasedSubscriptions:    resp.AllowedToSignUpEmailBasedSubscriptions,
 	}
 	if d := resp.DefaultUserRolePermissions; d != nil {
 		p.AllowedToCreateApps = d.AllowedToCreateApps
 		p.AllowedToCreateTenants = d.AllowedToCreateTenants
+		p.AllowedToReadBitlockerKeysForOwnedDevice = d.AllowedToReadBitlockerKeysForOwnedDevice
 		if d.PermissionGrantPoliciesAssigned != nil {
 			p.PermissionGrantPoliciesKnown = true
 			p.PermissionGrantPoliciesAssigned = slices.Clone(*d.PermissionGrantPoliciesAssigned)
@@ -763,6 +772,71 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaEntraPolicies, "pass", "Legacy MSOnline PowerShell module access is blocked.", msolBlock)
 	default:
 		addWithState(AreaEntraPolicies, "fail", "Legacy MSOnline PowerShell module access is allowed.", msolBlock)
+	}
+
+	// 1a-iv. Standard users reading BitLocker recovery keys for owned devices.
+	bitlockerKeys := M365Finding{
+		CheckID:     "M365-ENTRA-BITLOCKER-KEYS",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Block standard users from reading BitLocker recovery keys",
+		Remediation: "Set defaultUserRolePermissions.allowedToReadBitlockerKeysForOwnedDevice to false in the Entra ID authorisation policy so only authorised administrators can retrieve BitLocker recovery keys.",
+		Frameworks:  []string{"CIS M365 5.1.2.4"},
+	}
+	switch {
+	case s.Coverage[AreaEntraPolicies].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaEntraPolicies, bitlockerKeys))
+	case s.EntraPolicy.AllowedToReadBitlockerKeysForOwnedDevice == nil:
+		bitlockerKeys.Status = "not_assessed"
+		bitlockerKeys.CurrentValue = "Microsoft Graph did not return allowedToReadBitlockerKeysForOwnedDevice in the authorisation policy."
+		bitlockerKeys.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, bitlockerKeys)
+	case !*s.EntraPolicy.AllowedToReadBitlockerKeysForOwnedDevice:
+		addWithState(AreaEntraPolicies, "pass", "Standard users cannot retrieve BitLocker recovery keys for owned devices.", bitlockerKeys)
+	default:
+		addWithState(AreaEntraPolicies, "fail", "Standard users can retrieve BitLocker recovery keys for owned devices.", bitlockerKeys)
+	}
+
+	// 1a-v. Unmanaged email-verified tenant join and viral email-based subscriptions.
+	selfService := M365Finding{
+		CheckID:     "M365-ENTRA-SELF-SERVICE-SIGNUP",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Block unmanaged email-verified tenant join and viral subscriptions",
+		Remediation: "Set allowEmailVerifiedUsersToJoinOrganization and allowedToSignUpEmailBasedSubscriptions to false in the Entra ID authorisation policy.",
+		Frameworks:  []string{"CIS M365"},
+	}
+	if s.Coverage[AreaEntraPolicies].Status != AreaOK {
+		findings = append(findings, notAssessed(AreaEntraPolicies, selfService))
+	} else {
+		join := s.EntraPolicy.AllowEmailVerifiedUsersToJoinOrganization
+		subs := s.EntraPolicy.AllowedToSignUpEmailBasedSubscriptions
+		var enabled, missing []string
+		if join == nil {
+			missing = append(missing, "allowEmailVerifiedUsersToJoinOrganization")
+		} else if *join {
+			enabled = append(enabled, "email-verified tenant join")
+		}
+		if subs == nil {
+			missing = append(missing, "allowedToSignUpEmailBasedSubscriptions")
+		} else if *subs {
+			enabled = append(enabled, "email-based viral subscriptions")
+		}
+		switch {
+		case len(enabled) > 0:
+			msg := "Unmanaged sign-up is allowed for " + AndList(enabled) + "."
+			if len(missing) > 0 {
+				msg += " Microsoft Graph did not return " + AndList(missing) + "."
+			}
+			addWithState(AreaEntraPolicies, "fail", msg, selfService)
+		case len(missing) > 0:
+			selfService.Status = "not_assessed"
+			selfService.CurrentValue = "Microsoft Graph did not return " + AndList(missing) + " in the authorisation policy."
+			selfService.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+			findings = append(findings, selfService)
+		default:
+			addWithState(AreaEntraPolicies, "pass", "Email-verified self-service tenant join and email-based viral subscriptions are blocked.", selfService)
+		}
 	}
 
 	// 1b. Standard users consenting to unverified apps.

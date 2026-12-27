@@ -895,6 +895,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-USER-APP-REG":        "pass",
 		"M365-ENTRA-TENANT-CREATE":       "pass",
 		"M365-ENTRA-MSOL-BLOCK":          "pass",
+		"M365-ENTRA-BITLOCKER-KEYS":      "pass",
+		"M365-ENTRA-SELF-SERVICE-SIGNUP": "pass",
 		"M365-ENTRA-USER-CONSENT":        "fail",
 		"M365-ENTRA-ADMIN-CONSENT":       "pass",
 		"M365-ENTRA-APP-CRED-POLICY":     "pass",
@@ -925,8 +927,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 14 || total != 34 {
-		t.Errorf("demo counts: got %d of %d failing, want 14 of 34", failed, total)
+	if failed != 14 || total != 36 {
+		t.Errorf("demo counts: got %d of %d failing, want 14 of 36", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1077,6 +1079,71 @@ func TestMicrosoftAuthenticatorContextAndGuestAdminsChecks(t *testing.T) {
 		denied := syncTenant(t, map[string]string{roleDefs: ""}, nil)
 		if f := finding(denied, "M365-ENTRA-GUEST-ADMINS"); f.Status != "not_assessed" {
 			t.Errorf("403: got %s (%s), want not_assessed", f.Status, f.CurrentValue)
+		}
+	})
+}
+
+func TestEntraBitLockerKeysAndSelfServiceSignUpChecks(t *testing.T) {
+	const authzPath = graph1 + "policies/authorizationPolicy"
+	for _, tc := range []struct {
+		name, body, wantBL, wantSS string
+		wantSSSub                  string
+	}{
+		{
+			name:   "all blocked passes",
+			body:   `{"allowEmailVerifiedUsersToJoinOrganization":false,"allowedToSignUpEmailBasedSubscriptions":false,"defaultUserRolePermissions":{"allowedToReadBitlockerKeysForOwnedDevice":false}}`,
+			wantBL: "pass", wantSS: "pass",
+		},
+		{
+			name:   "all allowed fails",
+			body:   `{"allowEmailVerifiedUsersToJoinOrganization":true,"allowedToSignUpEmailBasedSubscriptions":true,"defaultUserRolePermissions":{"allowedToReadBitlockerKeysForOwnedDevice":true}}`,
+			wantBL: "fail", wantSS: "fail",
+			wantSSSub: "email-verified tenant join and email-based viral subscriptions",
+		},
+		{
+			name:   "join allowed and subs missing fails and notes missing field",
+			body:   `{"allowEmailVerifiedUsersToJoinOrganization":true,"defaultUserRolePermissions":{"allowedToReadBitlockerKeysForOwnedDevice":false}}`,
+			wantBL: "pass", wantSS: "fail",
+			wantSSSub: "allowedToSignUpEmailBasedSubscriptions",
+		},
+		{
+			name:   "subs allowed and join false fails",
+			body:   `{"allowEmailVerifiedUsersToJoinOrganization":false,"allowedToSignUpEmailBasedSubscriptions":true,"defaultUserRolePermissions":{"allowedToReadBitlockerKeysForOwnedDevice":false}}`,
+			wantBL: "pass", wantSS: "fail",
+			wantSSSub: "email-based viral subscriptions",
+		},
+		{
+			name:   "one false one missing is not_assessed",
+			body:   `{"allowEmailVerifiedUsersToJoinOrganization":false,"defaultUserRolePermissions":{}}`,
+			wantBL: "not_assessed", wantSS: "not_assessed",
+			wantSSSub: "allowedToSignUpEmailBasedSubscriptions",
+		},
+		{
+			name:   "all missing is not_assessed",
+			body:   `{}`,
+			wantBL: "not_assessed", wantSS: "not_assessed",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{authzPath: tc.body}, nil)
+			if f := finding(snap, "M365-ENTRA-BITLOCKER-KEYS"); f.Status != tc.wantBL {
+				t.Errorf("BitLocker keys: got %s (%s), want %s", f.Status, f.CurrentValue, tc.wantBL)
+			}
+			f := finding(snap, "M365-ENTRA-SELF-SERVICE-SIGNUP")
+			if f.Status != tc.wantSS {
+				t.Errorf("self-service sign-up: got %s (%s), want %s", f.Status, f.CurrentValue, tc.wantSS)
+			}
+			if tc.wantSSSub != "" && !strings.Contains(f.CurrentValue, tc.wantSSSub) {
+				t.Errorf("self-service sign-up detail %q missing %q", f.CurrentValue, tc.wantSSSub)
+			}
+		})
+	}
+	t.Run("403 reports not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{authzPath: ""}, nil)
+		for _, id := range []string{"M365-ENTRA-BITLOCKER-KEYS", "M365-ENTRA-SELF-SERVICE-SIGNUP"} {
+			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
+				t.Errorf("%s: got %+v, want not_assessed citing Policy.Read.All", id, f)
+			}
 		}
 	})
 }

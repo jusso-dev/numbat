@@ -48,16 +48,16 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 		}
 		return "Not met"
 	},
-	"m365Status":         m365Status,
-	"sensorSummary":      sensorSummary,
-	"alertSummary":       alertSummary,
-	"entraPolicySummary":  entraPolicySummary,
-	"adminConsentSummary":  adminConsentSummary,
+	"m365Status":                m365Status,
+	"sensorSummary":             sensorSummary,
+	"alertSummary":              alertSummary,
+	"entraPolicySummary":        entraPolicySummary,
+	"adminConsentSummary":       adminConsentSummary,
 	"appManagementSummary":      appManagementSummary,
 	"deviceRegistrationSummary": deviceRegistrationSummary,
 	"crossTenantSummary":        crossTenantSummary,
-	"weakMethodSummary":  weakMethodSummary,
-	"sharePointSummary":  sharePointSummary,
+	"weakMethodSummary":         weakMethodSummary,
+	"sharePointSummary":         sharePointSummary,
 	"severity": func(s string) string {
 		if s == "" {
 			return ""
@@ -167,7 +167,19 @@ func entraPolicySummary(p m365.EntraPolicySummary) string {
 	if p.BlockMsolPowerShell != nil {
 		msol = map[bool]string{true: "blocked", false: "allowed"}[*p.BlockMsolPowerShell]
 	}
-	return fmt.Sprintf("App registration: %s. User consent: %s. Guest role: %s. Guest invitations: %s. Tenant creation: %s. MSOL PowerShell: %s.", apps, consent, role, invites, tenants, msol)
+	bitlocker := notReported
+	if p.AllowedToReadBitlockerKeysForOwnedDevice != nil {
+		bitlocker = map[bool]string{true: "allowed", false: "blocked"}[*p.AllowedToReadBitlockerKeysForOwnedDevice]
+	}
+	selfService := notReported
+	switch {
+	case (p.AllowEmailVerifiedUsersToJoinOrganization != nil && *p.AllowEmailVerifiedUsersToJoinOrganization) ||
+		(p.AllowedToSignUpEmailBasedSubscriptions != nil && *p.AllowedToSignUpEmailBasedSubscriptions):
+		selfService = "allowed"
+	case p.AllowEmailVerifiedUsersToJoinOrganization != nil && p.AllowedToSignUpEmailBasedSubscriptions != nil:
+		selfService = "blocked"
+	}
+	return fmt.Sprintf("App registration: %s. User consent: %s. Guest role: %s. Guest invitations: %s. Tenant creation: %s. MSOL PowerShell: %s. BitLocker recovery keys: %s. Self-service sign-up: %s.", apps, consent, role, invites, tenants, msol, bitlocker, selfService)
 }
 
 func userConsentWording(policies []string) string {

@@ -515,6 +515,9 @@ func buildDemoSnapshot() *Snapshot {
 	appRegAllowed := false
 	tenantCreateAllowed := false
 	msolBlocked := true
+	bitlockerKeysAllowed := false
+	emailVerifiedJoin := false
+	emailBasedSubs := false
 	adminConsentEnabled := true
 	appMgmtEnabled := true
 	deviceRegLAPS := true
@@ -617,13 +620,16 @@ func buildDemoSnapshot() *Snapshot {
 			},
 		},
 		EntraPolicy: EntraPolicySummary{
-			AllowedToCreateApps:             &appRegAllowed,
-			AllowedToCreateTenants:          &tenantCreateAllowed,
-			BlockMsolPowerShell:             &msolBlocked,
-			PermissionGrantPoliciesKnown:    true,
-			PermissionGrantPoliciesAssigned: []string{legacyUserConsentPolicy},
-			AllowInvitesFrom:                "adminsAndGuestInviters",
-			GuestUserRoleID:                 guestRoleRestrictedID,
+			AllowedToCreateApps:                       &appRegAllowed,
+			AllowedToCreateTenants:                    &tenantCreateAllowed,
+			BlockMsolPowerShell:                       &msolBlocked,
+			AllowedToReadBitlockerKeysForOwnedDevice:  &bitlockerKeysAllowed,
+			AllowEmailVerifiedUsersToJoinOrganization: &emailVerifiedJoin,
+			AllowedToSignUpEmailBasedSubscriptions:    &emailBasedSubs,
+			PermissionGrantPoliciesKnown:              true,
+			PermissionGrantPoliciesAssigned:           []string{legacyUserConsentPolicy},
+			AllowInvitesFrom:                          "adminsAndGuestInviters",
+			GuestUserRoleID:                           guestRoleRestrictedID,
 		},
 		AdminConsent: AdminConsentSummary{
 			IsEnabled:             &adminConsentEnabled,

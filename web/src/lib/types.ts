@@ -666,6 +666,9 @@ export interface M365Snapshot {
     allowed_to_create_apps?: boolean
     allowed_to_create_tenants?: boolean
     block_msol_powershell?: boolean
+    allowed_to_read_bitlocker_keys_for_owned_device?: boolean
+    allow_email_verified_users_to_join_organization?: boolean
+    allowed_to_sign_up_email_based_subscriptions?: boolean
     permission_grant_policies_assigned?: string[]
     permission_grant_policies_known?: boolean
     allow_invites_from?: string

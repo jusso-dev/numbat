@@ -80,6 +80,25 @@ function renderBlockMsolPowerShell(blocked: boolean | undefined): ReactNode {
   return notReported
 }
 
+function renderBitlockerKeys(allowed: boolean | undefined): ReactNode {
+  if (allowed === true) return <span className={bad}>Allowed</span>
+  if (allowed === false) return 'Blocked'
+  return notReported
+}
+
+function renderSelfServiceSignUp(policy: M365Snapshot['entra_policy']): ReactNode {
+  const join = policy?.allow_email_verified_users_to_join_organization
+  const subs = policy?.allowed_to_sign_up_email_based_subscriptions
+  const allowed: string[] = []
+  if (join === true) allowed.push('email-verified join')
+  if (subs === true) allowed.push('viral subscriptions')
+  if (allowed.length > 0) {
+    return <span className={bad}>Allowed ({allowed.join(' and ')})</span>
+  }
+  if (join === false && subs === false) return 'Blocked'
+  return notReported
+}
+
 function renderAuthMigrationState(raw: string | undefined): ReactNode {
   const trimmed = raw?.trim()
   if (!trimmed) return notReported
@@ -426,6 +445,14 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Legacy MSOnline PowerShell</td>
                   <td data-label="Current state">{renderBlockMsolPowerShell(entraPolicy?.block_msol_powershell)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">BitLocker recovery keys (self-service)</td>
+                  <td data-label="Current state">{renderBitlockerKeys(entraPolicy?.allowed_to_read_bitlocker_keys_for_owned_device)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Email-verified join and viral sign-up</td>
+                  <td data-label="Current state">{renderSelfServiceSignUp(entraPolicy)}</td>
                 </tr>
                 <tr>
                   <td className="text-ink">User consent policy</td>
