@@ -705,6 +705,8 @@ export interface M365Snapshot {
     multi_factor_auth_configuration?: string
     local_admin_password_enabled?: boolean
     registering_users_local_admin?: string
+    allowed_to_join?: string
+    user_device_quota?: number
   }
   auth_methods?: {
     configured_methods_found?: number

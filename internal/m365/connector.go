@@ -599,6 +599,7 @@ func buildDemoSnapshot() *Snapshot {
 	adminConsentEnabled := true
 	appMgmtEnabled := true
 	deviceRegLAPS := true
+	deviceQuota := 10
 	smsAllUsers := true
 	voiceAllUsers := false
 	authCtxOn := true
@@ -733,6 +734,8 @@ func buildDemoSnapshot() *Snapshot {
 			MultiFactorAuthConfiguration: "required",
 			LocalAdminPasswordEnabled:    &deviceRegLAPS,
 			RegisteringUsersLocalAdmin:   "none",
+			AllowedToJoin:                "selected",
+			UserDeviceQuota:              &deviceQuota,
 		},
 		AuthMethods: AuthMethodsSummary{
 			ConfiguredMethodsFound:       4,

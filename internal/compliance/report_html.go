@@ -304,7 +304,24 @@ func deviceRegistrationSummary(d m365.DeviceRegistrationSummary) string {
 			joinAdmin = "Unrecognised (" + v + ")"
 		}
 	}
-	return fmt.Sprintf("MFA to join devices: %s. Entra LAPS: %s. Local admin on Entra join: %s.", mfa, laps, joinAdmin)
+	joinScope := notReported
+	if v := strings.TrimSpace(d.AllowedToJoin); v != "" {
+		switch v {
+		case "none":
+			joinScope = "none"
+		case "selected":
+			joinScope = "selected users or groups"
+		case "all":
+			joinScope = "all users"
+		default:
+			joinScope = "Unrecognised (" + v + ")"
+		}
+	}
+	quota := notReported
+	if d.UserDeviceQuota != nil && *d.UserDeviceQuota >= 0 {
+		quota = plural(*d.UserDeviceQuota, "device", "devices")
+	}
+	return fmt.Sprintf("MFA to join devices: %s. Entra LAPS: %s. Local admin on Entra join: %s. Entra join scope: %s. Device quota per user: %s.", mfa, laps, joinAdmin, joinScope, quota)
 }
 
 func weakMethodSummary(a m365.AuthMethodsSummary) string {

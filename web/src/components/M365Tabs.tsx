@@ -272,6 +272,23 @@ function renderJoinLocalAdmin(raw: string | undefined): ReactNode {
   return <span className={warn}>Unrecognised ({trimmed})</span>
 }
 
+function renderAllowedToJoin(raw: string | undefined): ReactNode {
+  const trimmed = raw?.trim()
+  if (!trimmed) return notReported
+  if (trimmed === 'none') return 'None'
+  if (trimmed === 'selected') return 'Selected users or groups'
+  if (trimmed === 'all') return <span className={bad}>All users</span>
+  return <span className={warn}>Unrecognised ({trimmed})</span>
+}
+
+function renderDeviceQuota(quota: number | undefined): ReactNode {
+  if (quota === undefined || quota === null || quota < 0) return notReported
+  if (quota === 0) return '0 devices (blocked)'
+  if (quota === 1) return '1 device'
+  if (quota <= 20) return `${quota} devices`
+  return <span className={bad}>{quota} devices (above 20)</span>
+}
+
 function renderCrossTenantAccess(ct: M365Snapshot['cross_tenant']): ReactNode {
   const access = ct?.b2b_inbound_users_access_type?.trim()
   const lower = access?.toLowerCase() ?? ''
@@ -697,6 +714,14 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Local admin on Entra join</td>
                   <td data-label="Current state">{renderJoinLocalAdmin(snap.device_registration?.registering_users_local_admin)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Users allowed to Entra join</td>
+                  <td data-label="Current state">{renderAllowedToJoin(snap.device_registration?.allowed_to_join)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Device quota per user</td>
+                  <td data-label="Current state">{renderDeviceQuota(snap.device_registration?.user_device_quota)}</td>
                 </tr>
               </Table>
             )}

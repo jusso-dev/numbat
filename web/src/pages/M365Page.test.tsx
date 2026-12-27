@@ -1154,6 +1154,22 @@ describe('M365Page', () => {
     expect(within(screen.getByRole('row', { name: /Local admin on Entra join/ })).getByText('All registering users')).toHaveClass('text-critical')
   })
 
+  it('shows Users allowed to Entra join and Device quota per user on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, device_registration_policy: ok },
+      device_registration: {
+        multi_factor_auth_configuration: 'required',
+        allowed_to_join: 'all',
+        user_device_quota: 50,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Users allowed to Entra join/ })).getByText('All users')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Device quota per user/ })).getByText('50 devices (above 20)')).toHaveClass('text-critical')
+  })
+
   it('shows External sharing domain restrictions on SharePoint tab', async () => {
     const snap = snapshot()
     show({

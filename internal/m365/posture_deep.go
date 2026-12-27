@@ -68,11 +68,13 @@ type AppManagementSummary struct {
 	UnclearReason           string `json:"unclear_reason,omitempty"`
 }
 
-// DeviceRegistrationSummary holds tenant-wide Entra ID device registration MFA and Windows LAPS settings.
+// DeviceRegistrationSummary holds tenant-wide Entra ID device registration MFA, join scope, quota and Windows LAPS settings.
 type DeviceRegistrationSummary struct {
 	MultiFactorAuthConfiguration string `json:"multi_factor_auth_configuration,omitempty"`
 	LocalAdminPasswordEnabled    *bool  `json:"local_admin_password_enabled,omitempty"`
 	RegisteringUsersLocalAdmin   string `json:"registering_users_local_admin,omitempty"`
+	AllowedToJoin                string `json:"allowed_to_join,omitempty"`
+	UserDeviceQuota              *int   `json:"user_device_quota,omitempty"`
 }
 
 // AuthMethodsSummary holds tenant-wide Entra ID authentication method policy findings.
@@ -444,13 +446,33 @@ func (g graph) defaultAppManagementPolicy(ctx context.Context, snap *Snapshot) e
 	return nil
 }
 
+func parseDeviceMembership(odataType string) string {
+	raw := strings.TrimPrefix(strings.TrimSpace(odataType), "#")
+	switch strings.ToLower(raw) {
+	case "":
+		return ""
+	case "microsoft.graph.nodeviceregistrationmembership":
+		return "none"
+	case "microsoft.graph.enumerateddeviceregistrationmembership":
+		return "selected"
+	case "microsoft.graph.alldeviceregistrationmembership":
+		return "all"
+	default:
+		return raw
+	}
+}
+
 func (g graph) deviceRegistrationPolicy(ctx context.Context, snap *Snapshot) error {
 	var resp struct {
 		MultiFactorAuthConfiguration string `json:"multiFactorAuthConfiguration"`
+		UserDeviceQuota              *int   `json:"userDeviceQuota"`
 		LocalAdminPassword           *struct {
 			IsEnabled *bool `json:"isEnabled"`
 		} `json:"localAdminPassword"`
 		AzureADJoin *struct {
+			AllowedToJoin *struct {
+				ODataType string `json:"@odata.type"`
+			} `json:"allowedToJoin"`
 			LocalAdmins *struct {
 				RegisteringUsers *struct {
 					ODataType string `json:"@odata.type"`
@@ -463,22 +485,17 @@ func (g graph) deviceRegistrationPolicy(ctx context.Context, snap *Snapshot) err
 	}
 	sum := DeviceRegistrationSummary{
 		MultiFactorAuthConfiguration: strings.TrimSpace(resp.MultiFactorAuthConfiguration),
+		UserDeviceQuota:              resp.UserDeviceQuota,
 	}
 	if resp.LocalAdminPassword != nil {
 		sum.LocalAdminPasswordEnabled = resp.LocalAdminPassword.IsEnabled
 	}
-	if resp.AzureADJoin != nil && resp.AzureADJoin.LocalAdmins != nil && resp.AzureADJoin.LocalAdmins.RegisteringUsers != nil {
-		raw := strings.TrimPrefix(strings.TrimSpace(resp.AzureADJoin.LocalAdmins.RegisteringUsers.ODataType), "#")
-		switch strings.ToLower(raw) {
-		case "":
-		case "microsoft.graph.nodeviceregistrationmembership":
-			sum.RegisteringUsersLocalAdmin = "none"
-		case "microsoft.graph.enumerateddeviceregistrationmembership":
-			sum.RegisteringUsersLocalAdmin = "selected"
-		case "microsoft.graph.alldeviceregistrationmembership":
-			sum.RegisteringUsersLocalAdmin = "all"
-		default:
-			sum.RegisteringUsersLocalAdmin = raw
+	if resp.AzureADJoin != nil {
+		if resp.AzureADJoin.AllowedToJoin != nil {
+			sum.AllowedToJoin = parseDeviceMembership(resp.AzureADJoin.AllowedToJoin.ODataType)
+		}
+		if resp.AzureADJoin.LocalAdmins != nil && resp.AzureADJoin.LocalAdmins.RegisteringUsers != nil {
+			sum.RegisteringUsersLocalAdmin = parseDeviceMembership(resp.AzureADJoin.LocalAdmins.RegisteringUsers.ODataType)
 		}
 	}
 	snap.DeviceRegistration = sum
@@ -1137,6 +1154,54 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		joinLocalAdmin.CurrentValue = "Microsoft Graph did not return a recognised azureADJoin.localAdmins.registeringUsers setting."
 		joinLocalAdmin.Remediation = "Verify the app has Policy.Read.DeviceConfiguration with admin consent, then sync again."
 		findings = append(findings, joinLocalAdmin)
+	}
+
+	joinScope := M365Finding{
+		CheckID:     "M365-ENTRA-JOIN-SCOPE",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Restrict which users can join devices to Entra ID",
+		Remediation: "In Microsoft Entra admin centre, under Devices > Device settings, set Users may join devices to Microsoft Entra to Selected or None.",
+		Frameworks:  []string{"CIS M365 5.1.4.1"},
+	}
+	switch {
+	case s.Coverage[AreaDeviceRegistration].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaDeviceRegistration, joinScope))
+	case s.DeviceRegistration.AllowedToJoin == "none":
+		addWithState(AreaDeviceRegistration, "pass", "Standard users cannot join devices to Entra ID.", joinScope)
+	case s.DeviceRegistration.AllowedToJoin == "selected":
+		addWithState(AreaDeviceRegistration, "pass", "Microsoft Entra join is restricted to selected users or groups.", joinScope)
+	case s.DeviceRegistration.AllowedToJoin == "all":
+		addWithState(AreaDeviceRegistration, "fail", "Every user in the tenant can join devices to Entra ID.", joinScope)
+	default:
+		joinScope.Status = "not_assessed"
+		joinScope.CurrentValue = "Microsoft Graph did not return a recognised azureADJoin.allowedToJoin setting."
+		joinScope.Remediation = "Verify the app has Policy.Read.DeviceConfiguration with admin consent, then sync again."
+		findings = append(findings, joinScope)
+	}
+
+	deviceQuota := M365Finding{
+		CheckID:     "M365-ENTRA-DEVICE-QUOTA",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Limit the maximum number of Entra ID devices per user",
+		Remediation: "In Microsoft Entra admin centre, under Devices > Device settings, set Maximum number of devices per user to 20 or fewer.",
+		Frameworks:  []string{"CIS M365 5.1.4.3"},
+	}
+	switch q := s.DeviceRegistration.UserDeviceQuota; {
+	case s.Coverage[AreaDeviceRegistration].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaDeviceRegistration, deviceQuota))
+	case q == nil || *q < 0:
+		deviceQuota.Status = "not_assessed"
+		deviceQuota.CurrentValue = "Microsoft Graph did not return a valid userDeviceQuota in the device registration policy."
+		deviceQuota.Remediation = "Verify the app has Policy.Read.DeviceConfiguration with admin consent, then sync again."
+		findings = append(findings, deviceQuota)
+	case *q == 0:
+		addWithState(AreaDeviceRegistration, "pass", "Users cannot register or join new devices in Entra ID (quota is 0).", deviceQuota)
+	case *q <= 20:
+		addWithState(AreaDeviceRegistration, "pass", fmt.Sprintf("Each user is limited to at most %s in Entra ID.", countOf(*q, "device", "devices")), deviceQuota)
+	default:
+		addWithState(AreaDeviceRegistration, "fail", fmt.Sprintf("Each user can register or join up to %d devices in Entra ID (recommended maximum is 20).", *q), deviceQuota)
 	}
 
 	// 1c. Guest user directory role and invite restrictions.

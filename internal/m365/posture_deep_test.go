@@ -905,6 +905,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-DEVICE-JOIN-MFA":     "pass",
 		"M365-ENTRA-LAPS":                "pass",
 		"M365-ENTRA-JOIN-LOCAL-ADMIN":    "pass",
+		"M365-ENTRA-JOIN-SCOPE":          "pass",
+		"M365-ENTRA-DEVICE-QUOTA":        "pass",
 		"M365-ENTRA-GUEST-ACCESS":        "pass",
 		"M365-ENTRA-WEAK-MFA-METHODS":    "fail",
 		"M365-ENTRA-AUTH-MIGRATION":      "pass",
@@ -939,8 +941,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 18 || total != 56 {
-		t.Errorf("demo counts: got %d of %d failing, want 18 of 56", failed, total)
+	if failed != 18 || total != 58 {
+		t.Errorf("demo counts: got %d of %d failing, want 18 of 58", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1570,4 +1572,40 @@ func TestEntraRiskyConsentAndRegCampaignChecks(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEntraJoinScopeAndDeviceQuotaChecks(t *testing.T) {
+	const devPath = graph1 + "policies/deviceRegistrationPolicy"
+	for _, tc := range []struct {
+		name      string
+		body      string
+		wantScope string
+		wantQuota string
+	}{
+		{"none and zero pass", `{"azureADJoin":{"allowedToJoin":{"@odata.type":"#microsoft.graph.noDeviceRegistrationMembership"}},"userDeviceQuota":0}`, "pass", "pass"},
+		{"selected and 10 pass", `{"azureADJoin":{"allowedToJoin":{"@odata.type":"microsoft.graph.enumeratedDeviceRegistrationMembership"}},"userDeviceQuota":10}`, "pass", "pass"},
+		{"selected and 20 pass", `{"azureADJoin":{"allowedToJoin":{"@odata.type":"#microsoft.graph.enumeratedDeviceRegistrationMembership"}},"userDeviceQuota":20}`, "pass", "pass"},
+		{"all and 21 fail", `{"azureADJoin":{"allowedToJoin":{"@odata.type":"#microsoft.graph.allDeviceRegistrationMembership"}},"userDeviceQuota":21}`, "fail", "fail"},
+		{"all and 50 fail", `{"azureADJoin":{"allowedToJoin":{"@odata.type":"#microsoft.graph.allDeviceRegistrationMembership"}},"userDeviceQuota":50}`, "fail", "fail"},
+		{"omitted is not_assessed", `{}`, "not_assessed", "not_assessed"},
+		{"unrecognised and negative are not_assessed", `{"azureADJoin":{"allowedToJoin":{"@odata.type":"#microsoft.graph.futureMembership"}},"userDeviceQuota":-1}`, "not_assessed", "not_assessed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{devPath: tc.body}, nil)
+			if f := finding(snap, "M365-ENTRA-JOIN-SCOPE"); f.Status != tc.wantScope {
+				t.Errorf("M365-ENTRA-JOIN-SCOPE: got %s (%s), want %s", f.Status, f.CurrentValue, tc.wantScope)
+			}
+			if f := finding(snap, "M365-ENTRA-DEVICE-QUOTA"); f.Status != tc.wantQuota {
+				t.Errorf("M365-ENTRA-DEVICE-QUOTA: got %s (%s), want %s", f.Status, f.CurrentValue, tc.wantQuota)
+			}
+		})
+	}
+	t.Run("403 returns not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{devPath: ""}, nil)
+		for _, id := range []string{"M365-ENTRA-JOIN-SCOPE", "M365-ENTRA-DEVICE-QUOTA"} {
+			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.DeviceConfiguration") {
+				t.Errorf("%s on 403: got %+v", id, f)
+			}
+		}
+	})
 }
