@@ -257,7 +257,7 @@ func otherFrameworks(f *facts) []FrameworkScore {
 	return []FrameworkScore{
 		scoreFramework("cis-benchmarks", "CIS Controls and Benchmarks", "Center for Internet Security", "Controls v8.1, Microsoft 365 and Azure Benchmarks",
 			"The CIS safeguards, Microsoft 365 recommendations and Azure checks Numbat can read.",
-			"Numbat checks 8 of 153 safeguards, 15 M365 and 2 Azure checks", build(f, []control{
+			"Numbat checks 8 of 153 safeguards, 15 M365 and 6 Azure checks", build(f, []control{
 				{"CIS-1.1", "Keep a detailed inventory of enterprise assets", srcAgent, inventory},
 				{"CIS-2.2", "Make sure authorised software is supported", srcAgent, supported},
 				{"CIS-3.6", "Encrypt data on end-user devices", srcAgent, encrypted},
@@ -283,6 +283,10 @@ func otherFrameworks(f *facts) []FrameworkScore {
 				{"CIS-M365-7.2", "Restrict SharePoint and OneDrive sharing and block legacy authentication", srcM365, sharePointSharingAndLegacyAuth},
 				{"CIS-AZURE-1", "Restrict Azure remote access, database ports, disks and anonymous data access", srcAzure, azurePerimeterAndPublicData},
 				{"CIS-AZURE-2", "Protect Azure Key Vaults with soft delete, purge protection, RBAC and network restrictions", srcAzure, azureKeyVaultSecurity},
+				{"CIS-AZURE-3", "Enable Microsoft Defender for Cloud plans, Resource Manager and CSPM", srcAzure, azureDefenderForCloud},
+				{"CIS-AZURE-4", "Limit subscription owners and block app principals from owning subscriptions", srcAzure, azureSubscriptionAccess},
+				{"CIS-AZURE-5", "Harden Linux compute SSH authentication, managed disks and AKS clusters", srcAzure, azureComputeAndAKSHardening},
+				{"CIS-AZURE-6", "Retain Log Analytics logs for at least 90 days and require Entra ID access", srcAzure, azureLoggingSecurity},
 			})),
 		scoreFramework("iso-27001", "ISO/IEC 27001:2022", "ISO / IEC", "2022 Annex A",
 			"Technical evidence for the Annex A controls Numbat can check. Certification also needs policies, people and process.",

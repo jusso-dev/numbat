@@ -355,9 +355,9 @@ func checkAzureFindings(f *facts, ids []string, topic, passEvidence string) asse
 
 func azurePerimeterAndPublicData(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-APPGW-WAF", "AZ-FRONTDOOR-WAF", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC", "AZ-WEB-REMOTE-DEBUG", "AZ-SQL-FIREWALL"},
+		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-APPGW-WAF", "AZ-FRONTDOOR-WAF", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC", "AZ-WEB-REMOTE-DEBUG", "AZ-SQL-FIREWALL", "AZ-LOGICAPP-TRIGGERS"},
 		"Azure perimeter and public data",
-		"Azure: no open remote access or database rules, broad SQL firewall rules, unprotected public interfaces, Application Gateways or Front Door WAF policies without blocking WAF rules, anonymous storage access, anonymous container registry pulls, open AKS API servers, public managed disks or web apps with remote debugging were found.",
+		"Azure: no open remote access or database rules, broad SQL firewall rules, unrestricted Logic App HTTP triggers, unprotected public interfaces, Application Gateways or Front Door WAF policies without blocking WAF rules, anonymous storage access, anonymous container registry pulls, open AKS API servers, public managed disks or web apps with remote debugging were found.",
 	)
 }
 
@@ -371,9 +371,9 @@ func cloudEncryptionInTransit(f *facts) assessment {
 
 func azureBackupProtection(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-BACKUP-SOFTDELETE", "AZ-BACKUP-IMMUTABLE", "AZ-BACKUPVAULT-SOFTDELETE", "AZ-BACKUPVAULT-IMMUTABLE"},
+		[]string{"AZ-BACKUP-SOFTDELETE", "AZ-BACKUP-IMMUTABLE", "AZ-BACKUPVAULT-SOFTDELETE", "AZ-BACKUPVAULT-IMMUTABLE", "AZ-PGMYSQL-BACKUP"},
 		"Azure backup protection",
-		"Azure: Recovery Services vaults and Backup vaults keep soft delete turned on and enable backup immutability.",
+		"Azure: Recovery Services vaults and Backup vaults keep soft delete turned on and enable backup immutability, and PostgreSQL and MySQL flexible servers retain backups for at least 14 days.",
 	)
 }
 
@@ -382,6 +382,38 @@ func azureKeyVaultSecurity(f *facts) assessment {
 		[]string{"AZ-VAULT-SOFTDELETE", "AZ-VAULT-PURGE", "AZ-VAULT-RBAC", "AZ-VAULT-NETWORK"},
 		"Azure Key Vault security",
 		"Azure: Key Vaults turn on soft delete and purge protection, use Azure RBAC for access and restrict network access.",
+	)
+}
+
+func azureDefenderForCloud(f *facts) assessment {
+	return checkAzureFindings(f,
+		[]string{"AZ-DEFENDER-PLANS", "AZ-DEFENDER-ARM", "AZ-DEFENDER-CSPM"},
+		"Microsoft Defender for Cloud",
+		"Azure: Microsoft Defender for Cloud workload plans, Defender for Resource Manager and Defender CSPM are enabled on every subscription.",
+	)
+}
+
+func azureSubscriptionAccess(f *facts) assessment {
+	return checkAzureFindings(f,
+		[]string{"AZ-ACCESS-OWNERS", "AZ-ACCESS-APPS"},
+		"Azure subscription access",
+		"Azure: subscriptions have no more than three owners and no app holds the Owner role.",
+	)
+}
+
+func azureComputeAndAKSHardening(f *facts) assessment {
+	return checkAzureFindings(f,
+		[]string{"AZ-VM-SSH-PASSWORD", "AZ-VMSS-SSH-PASSWORD", "AZ-DISK-ENTRA-AUTH", "AZ-AKS-RBAC", "AZ-AKS-AZURE-RBAC", "AZ-AKS-LOCAL-ACCOUNTS", "AZ-AKS-NET-POLICY", "AZ-AKS-AZURE-POLICY"},
+		"Azure compute and AKS hardening",
+		"Azure: Linux virtual machines and scale sets disable SSH password authentication, managed disks require Entra ID authorisation, and AKS clusters enable RBAC, Azure RBAC, network policies and the Azure Policy add-on while disabling local admin accounts.",
+	)
+}
+
+func azureLoggingSecurity(f *facts) assessment {
+	return checkAzureFindings(f,
+		[]string{"AZ-LOGS-RETENTION", "AZ-LOGS-AUTH"},
+		"Azure Log Analytics security",
+		"Azure: Log Analytics workspaces retain logs for at least 90 days and disable local key authentication.",
 	)
 }
 
