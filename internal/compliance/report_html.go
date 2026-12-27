@@ -273,7 +273,25 @@ func weakMethodSummary(a m365.AuthMethodsSummary) string {
 			migration = "Unrecognised (" + raw + ")"
 		}
 	}
-	return fmt.Sprintf("SMS: %s. Voice: %s. Unified policy migration: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers), migration)
+	authCtx := notReported
+	if st := strings.TrimSpace(a.AuthenticatorState); st != "" {
+		switch strings.ToLower(st) {
+		case "disabled":
+			authCtx = "Authenticator disabled"
+		case "enabled":
+			switch {
+			case (a.AuthenticatorAppContext != nil && !*a.AuthenticatorAppContext) || (a.AuthenticatorLocationContext != nil && !*a.AuthenticatorLocationContext):
+				authCtx = "not enforced for all users"
+			case a.AuthenticatorAppContext != nil && *a.AuthenticatorAppContext && a.AuthenticatorLocationContext != nil && *a.AuthenticatorLocationContext:
+				authCtx = "enabled for all users"
+			default:
+				authCtx = notReported
+			}
+		default:
+			authCtx = "Unrecognised (" + st + ")"
+		}
+	}
+	return fmt.Sprintf("SMS: %s. Voice: %s. Unified policy migration: %s. Authenticator context: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers), migration, authCtx)
 }
 
 func crossTenantSettingWording(accessType string, allUsersTarget *bool, isServiceDefault *bool, defaultText string) string {

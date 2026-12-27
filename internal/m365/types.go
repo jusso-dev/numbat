@@ -382,6 +382,7 @@ type PIMSummary struct {
 	PermanentGlobalAdmins    int                        `json:"permanent_global_admins"`
 	EligiblePIMAssignments   int                        `json:"eligible_pim_assignments"`
 	ActivePrivilegedAccounts int                        `json:"active_privileged_accounts"`
+	UnknownRolePrincipalUsers int                       `json:"unknown_role_principal_users,omitempty"`
 	Assignments              []PrivilegedRoleAssignment `json:"assignments"`
 }
 
@@ -392,6 +393,7 @@ type PrivilegedRoleAssignment struct {
 	Tier           string `json:"tier"`            // Tier0, Tier1
 	AssignmentType string `json:"assignment_type"` // permanent, pim_eligible, pim_active
 	IsBreakGlass   bool   `json:"is_break_glass"`
+	IsGuest        bool   `json:"is_guest,omitempty"`
 	// MaybeBreakGlass is set when some policies leave the account out, and others do not.
 	MaybeBreakGlass bool `json:"maybe_break_glass,omitempty"`
 }

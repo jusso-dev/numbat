@@ -657,6 +657,7 @@ export interface M365Snapshot {
       tier: string
       assignment_type: string
       is_break_glass: boolean
+      is_guest?: boolean
       /** Some policies leave the account out, and others do not. */
       maybe_break_glass?: boolean
     }>
@@ -699,6 +700,9 @@ export interface M365Snapshot {
     sms_excluded_groups?: number
     voice_excluded_groups?: number
     weak_methods_all_users?: string[]
+    authenticator_state?: string
+    authenticator_app_context?: boolean
+    authenticator_location_context?: boolean
   }
   cross_tenant?: {
     is_service_default?: boolean

@@ -134,7 +134,8 @@ func entraGuestRestrictions(f *facts) assessment {
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-GUEST-ACCESS", label: "Guest access restrictions"},
 		{area: m365.AreaCrossTenant, checkID: "M365-ENTRA-CROSS-TENANT-B2B", label: "Default inbound cross-tenant B2B collaboration"},
 		{area: m365.AreaCrossTenant, checkID: "M365-ENTRA-CROSS-TENANT-DIRECT", label: "Default inbound cross-tenant B2B direct connect"},
-	}, "Microsoft Entra ID: guest accounts use the restricted guest role, invitations are limited to administrators and guest inviters or turned off, and default inbound B2B collaboration and direct connect are blocked.")
+		{area: m365.AreaPrivilegedRoles, checkID: "M365-ENTRA-GUEST-ADMINS", label: "Guest accounts in Entra ID directory roles"},
+	}, "Microsoft Entra ID: guest accounts use the restricted guest role, invitations are limited to administrators and guest inviters or turned off, default inbound B2B collaboration and direct connect are blocked, and no guest holds an Entra ID directory role.")
 }
 
 func entraDeviceJoinMFA(f *facts) assessment {
@@ -147,7 +148,8 @@ func entraNoWeakMFAMethods(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-WEAK-MFA-METHODS", label: "Weak MFA methods (SMS and Voice)"},
 		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-AUTH-MIGRATION", label: "Unified authentication methods policy migration"},
-	}, "Microsoft Entra ID: SMS and Voice MFA are not enabled for all users, and migration to the unified authentication methods policy is complete.")
+		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-AUTH-CONTEXT", label: "Microsoft Authenticator app and location context"},
+	}, "Microsoft Entra ID: SMS and Voice MFA are not enabled for all users, migration to the unified authentication methods policy is complete, and Microsoft Authenticator displays app name and location context for all users.")
 }
 
 func defenderSensorsAndAlerts(f *facts) assessment {

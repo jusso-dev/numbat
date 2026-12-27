@@ -70,13 +70,16 @@ type DeviceRegistrationSummary struct {
 
 // AuthMethodsSummary holds tenant-wide Entra ID authentication method policy findings.
 type AuthMethodsSummary struct {
-	ConfiguredMethodsFound int      `json:"configured_methods_found,omitempty"`
-	PolicyMigrationState   string   `json:"policy_migration_state,omitempty"`
-	SMSEnabledAllUsers     *bool    `json:"sms_enabled_all_users,omitempty"`
-	VoiceEnabledAllUsers   *bool    `json:"voice_enabled_all_users,omitempty"`
-	SMSExcludedGroups      int      `json:"sms_excluded_groups,omitempty"`
-	VoiceExcludedGroups    int      `json:"voice_excluded_groups,omitempty"`
-	WeakMethodsAllUsers    []string `json:"weak_methods_all_users"`
+	ConfiguredMethodsFound       int      `json:"configured_methods_found,omitempty"`
+	PolicyMigrationState         string   `json:"policy_migration_state,omitempty"`
+	SMSEnabledAllUsers           *bool    `json:"sms_enabled_all_users,omitempty"`
+	VoiceEnabledAllUsers         *bool    `json:"voice_enabled_all_users,omitempty"`
+	SMSExcludedGroups            int      `json:"sms_excluded_groups,omitempty"`
+	VoiceExcludedGroups          int      `json:"voice_excluded_groups,omitempty"`
+	WeakMethodsAllUsers          []string `json:"weak_methods_all_users"`
+	AuthenticatorState           string   `json:"authenticator_state,omitempty"`
+	AuthenticatorAppContext      *bool    `json:"authenticator_app_context,omitempty"`
+	AuthenticatorLocationContext *bool    `json:"authenticator_location_context,omitempty"`
 }
 
 // SharePointSummary holds tenant-wide SharePoint and OneDrive sharing, legacy auth, idle sign-out and sync settings.
@@ -406,6 +409,41 @@ func (g graph) deviceRegistrationPolicy(ctx context.Context, snap *Snapshot) err
 	return nil
 }
 
+type authMethodFeatureConfig struct {
+	State         string `json:"state"`
+	IncludeTarget *struct {
+		ID string `json:"id"`
+	} `json:"includeTarget"`
+	ExcludeTarget *struct {
+		ID string `json:"id"`
+	} `json:"excludeTarget"`
+}
+
+func judgeAuthFeatureAllUsers(cfg *authMethodFeatureConfig) *bool {
+	if cfg == nil {
+		return nil
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.State)) {
+	case "disabled", "default":
+		off := false
+		return &off
+	case "enabled":
+		if cfg.IncludeTarget == nil || strings.TrimSpace(cfg.IncludeTarget.ID) == "" {
+			return nil
+		}
+		allIncluded := strings.EqualFold(strings.TrimSpace(cfg.IncludeTarget.ID), "all_users")
+		exclID := ""
+		if cfg.ExcludeTarget != nil {
+			exclID = strings.TrimSpace(cfg.ExcludeTarget.ID)
+		}
+		hasExclusion := exclID != "" && exclID != "00000000-0000-0000-0000-000000000000"
+		ok := allIncluded && !hasExclusion
+		return &ok
+	default:
+		return nil
+	}
+}
+
 func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error {
 	var resp struct {
 		PolicyMigrationState               string `json:"policyMigrationState"`
@@ -420,6 +458,10 @@ func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error
 				ID         string `json:"id"`
 				TargetType string `json:"targetType"`
 			} `json:"excludeTargets"`
+			FeatureSettings *struct {
+				DisplayAppInformationRequiredState      *authMethodFeatureConfig `json:"displayAppInformationRequiredState"`
+				DisplayLocationInformationRequiredState *authMethodFeatureConfig `json:"displayLocationInformationRequiredState"`
+			} `json:"featureSettings"`
 		} `json:"authenticationMethodConfigurations"`
 	}
 	if err := g.get(ctx, "/v1.0/policies/authenticationMethodsPolicy", &resp); err != nil {
@@ -431,6 +473,14 @@ func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error
 	}
 	for _, cfg := range resp.AuthenticationMethodConfigurations {
 		id := strings.ToLower(strings.TrimSpace(cfg.ID))
+		if id == "microsoftauthenticator" {
+			sum.AuthenticatorState = strings.TrimSpace(cfg.State)
+			if cfg.FeatureSettings != nil {
+				sum.AuthenticatorAppContext = judgeAuthFeatureAllUsers(cfg.FeatureSettings.DisplayAppInformationRequiredState)
+				sum.AuthenticatorLocationContext = judgeAuthFeatureAllUsers(cfg.FeatureSettings.DisplayLocationInformationRequiredState)
+			}
+			continue
+		}
 		if id != "sms" && id != "voice" {
 			continue
 		}
@@ -940,6 +990,83 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 			authMigration.CurrentValue = fmt.Sprintf("Microsoft Graph returned an unrecognised policyMigrationState value (%s).", val)
 			authMigration.Remediation = "Review authentication methods migration status in Microsoft Entra admin centre, then sync again."
 			findings = append(findings, authMigration)
+		}
+	}
+
+	// 2c. Microsoft Authenticator push notification app and location context.
+	authContext := M365Finding{
+		CheckID:     "M365-ENTRA-AUTH-CONTEXT",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Show app name and location in Microsoft Authenticator notifications",
+		Remediation: "In Microsoft Entra admin centre, under Protection > Authentication methods > Microsoft Authenticator > Configure, set Show application name and Show geographic location to Enabled for All users.",
+		Frameworks:  []string{"Essential Eight: multi-factor authentication", "CIS M365 5.2.3"},
+	}
+	switch {
+	case s.Coverage[AreaAuthMethods].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaAuthMethods, authContext))
+	case strings.TrimSpace(s.AuthMethods.AuthenticatorState) == "":
+		authContext.Status = "not_assessed"
+		authContext.CurrentValue = "Microsoft Graph did not return the Microsoft Authenticator method configuration."
+		authContext.Remediation = "Verify the app has Policy.Read.All (or Policy.Read.AuthenticationMethod) with admin consent, then sync again."
+		findings = append(findings, authContext)
+	case strings.EqualFold(strings.TrimSpace(s.AuthMethods.AuthenticatorState), "disabled"):
+		addWithState(AreaAuthMethods, "pass", "Microsoft Authenticator is disabled, so push notification context is not required.", authContext)
+	case !strings.EqualFold(strings.TrimSpace(s.AuthMethods.AuthenticatorState), "enabled"):
+		authContext.Status = "not_assessed"
+		authContext.CurrentValue = fmt.Sprintf("Microsoft Graph returned an unrecognised Microsoft Authenticator state (%s).", strings.TrimSpace(s.AuthMethods.AuthenticatorState))
+		authContext.Remediation = "Review the Microsoft Authenticator policy in Microsoft Entra admin centre, then sync again."
+		findings = append(findings, authContext)
+	case (s.AuthMethods.AuthenticatorAppContext != nil && !*s.AuthMethods.AuthenticatorAppContext) || (s.AuthMethods.AuthenticatorLocationContext != nil && !*s.AuthMethods.AuthenticatorLocationContext):
+		var missingCtx []string
+		if s.AuthMethods.AuthenticatorAppContext != nil && !*s.AuthMethods.AuthenticatorAppContext {
+			missingCtx = append(missingCtx, "application name")
+		}
+		if s.AuthMethods.AuthenticatorLocationContext != nil && !*s.AuthMethods.AuthenticatorLocationContext {
+			missingCtx = append(missingCtx, "geographic location")
+		}
+		addWithState(AreaAuthMethods, "fail", "Microsoft Authenticator does not enforce "+AndList(missingCtx)+" context for all users.", authContext)
+	case s.AuthMethods.AuthenticatorAppContext == nil || s.AuthMethods.AuthenticatorLocationContext == nil:
+		authContext.Status = "not_assessed"
+		authContext.CurrentValue = "Microsoft Graph did not return complete Microsoft Authenticator featureSettings targeting."
+		authContext.Remediation = "Verify the app has Policy.Read.All (or Policy.Read.AuthenticationMethod) with admin consent, then sync again."
+		findings = append(findings, authContext)
+	default:
+		addWithState(AreaAuthMethods, "pass", "Microsoft Authenticator shows application name and geographic location context for all users.", authContext)
+	}
+
+	// 2d. Guest accounts holding Entra ID directory roles.
+	guestAdmins := M365Finding{
+		CheckID:     "M365-ENTRA-GUEST-ADMINS",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Keep guest accounts out of Entra ID administrator roles",
+		Remediation: "Remove guest accounts from Entra ID directory roles and use dedicated cloud-only member accounts protected by phishing-resistant MFA and PIM.",
+		Frameworks:  []string{"Essential Eight: restrict administrative privileges", "CIS M365"},
+	}
+	if s.Coverage[AreaPrivilegedRoles].Status != AreaOK {
+		findings = append(findings, notAssessed(AreaPrivilegedRoles, guestAdmins))
+	} else {
+		var guests []string
+		for _, a := range s.PrivilegedIdentity.Assignments {
+			if a.IsGuest || strings.Contains(strings.ToUpper(a.PrincipalName), "#EXT#") {
+				who := strings.TrimSpace(a.PrincipalName)
+				if who == "" {
+					who = strings.TrimSpace(a.DisplayName)
+				}
+				guests = append(guests, fmt.Sprintf("%s (%s)", who, a.RoleName))
+			}
+		}
+		switch {
+		case len(guests) > 0:
+			addWithState(AreaPrivilegedRoles, "fail", fmt.Sprintf("%s assigned to guest accounts: %s.", countOf(len(guests), "directory role assignment is", "directory role assignments are"), someOf(guests, len(guests))), guestAdmins)
+		case s.PrivilegedIdentity.UnknownRolePrincipalUsers > 0:
+			guestAdmins.Status = "not_assessed"
+			guestAdmins.CurrentValue = countOf(s.PrivilegedIdentity.UnknownRolePrincipalUsers, "role holder is missing userType and userPrincipalName.", "role holders are missing userType and userPrincipalName.")
+			guestAdmins.Remediation = "Review Entra ID directory role assignments in the Microsoft Entra admin centre, then sync again."
+			findings = append(findings, guestAdmins)
+		default:
+			addWithState(AreaPrivilegedRoles, "pass", "No guest account holds a standing or eligible Entra ID directory role.", guestAdmins)
 		}
 	}
 

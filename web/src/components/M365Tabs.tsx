@@ -91,6 +91,22 @@ function renderAuthMigrationState(raw: string | undefined): ReactNode {
   return <span className={warn}>Unrecognised ({trimmed})</span>
 }
 
+function renderAuthenticatorContext(am: M365Snapshot['auth_methods']): ReactNode {
+  const trimmed = am?.authenticator_state?.trim()
+  if (!trimmed) return notReported
+  const lower = trimmed.toLowerCase()
+  if (lower === 'disabled') return 'Authenticator disabled'
+  if (lower !== 'enabled') return <span className={warn}>Unrecognised ({trimmed})</span>
+  const app = am?.authenticator_app_context
+  const loc = am?.authenticator_location_context
+  if (app === false || loc === false) {
+    const missing = [!app && app === false ? 'app name' : '', !loc && loc === false ? 'location' : ''].filter(Boolean).join(' and ')
+    return <span className={bad}>Missing {missing} context</span>
+  }
+  if (app === true && loc === true) return 'App name and location enabled'
+  return notReported
+}
+
 function renderUserConsentPolicy(policy: M365Snapshot['entra_policy']): ReactNode {
   if (!policy?.permission_grant_policies_known || !Array.isArray(policy.permission_grant_policies_assigned)) {
     return notReported
@@ -321,6 +337,7 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
               <tr key={a.principal_name + a.role_name}>
                 <td>
                   <span className="text-ink">{a.display_name}</span>
+                  {a.is_guest && <span className={bad}> (Guest account)</span>}
                   <span className="block break-all text-xs text-muted">{a.principal_name}</span>
                 </td>
                 <td data-label="Role">{a.role_name}</td>
@@ -507,6 +524,10 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Unified authentication methods policy</td>
                   <td data-label="Current state">{renderAuthMigrationState(authMethods?.policy_migration_state)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Microsoft Authenticator push context</td>
+                  <td data-label="Current state">{renderAuthenticatorContext(authMethods)}</td>
                 </tr>
               </Table>
             )}

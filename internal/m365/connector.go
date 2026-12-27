@@ -520,6 +520,7 @@ func buildDemoSnapshot() *Snapshot {
 	deviceRegLAPS := true
 	smsAllUsers := true
 	voiceAllUsers := false
+	authCtxOn := true
 	spoResharing := true
 	spoLegacyAuth := false
 	spoIdleEnabled := true
@@ -643,11 +644,14 @@ func buildDemoSnapshot() *Snapshot {
 			LocalAdminPasswordEnabled:    &deviceRegLAPS,
 		},
 		AuthMethods: AuthMethodsSummary{
-			ConfiguredMethodsFound: 4,
-			PolicyMigrationState:   "migrationComplete",
-			SMSEnabledAllUsers:     &smsAllUsers,
-			VoiceEnabledAllUsers:   &voiceAllUsers,
-			WeakMethodsAllUsers:    []string{"Sms"},
+			ConfiguredMethodsFound:       4,
+			PolicyMigrationState:         "migrationComplete",
+			SMSEnabledAllUsers:           &smsAllUsers,
+			VoiceEnabledAllUsers:         &voiceAllUsers,
+			WeakMethodsAllUsers:          []string{"Sms"},
+			AuthenticatorState:           "enabled",
+			AuthenticatorAppContext:      &authCtxOn,
+			AuthenticatorLocationContext: &authCtxOn,
 		},
 		CrossTenant: CrossTenantSummary{
 			IsServiceDefault:                &ctServiceDefault,

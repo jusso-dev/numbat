@@ -477,6 +477,7 @@ type roleAssignment struct {
 		Type              string `json:"@odata.type"`
 		DisplayName       string `json:"displayName"`
 		UserPrincipalName string `json:"userPrincipalName"`
+		UserType          string `json:"userType"`
 	} `json:"principal"`
 }
 
@@ -547,10 +548,14 @@ func (g graph) privilegedRoles(ctx context.Context, snap *Snapshot, policies *te
 		if emergency {
 			policies.emergency[a.PrincipalID] = true
 		}
+		isGuest := strings.EqualFold(strings.TrimSpace(a.Principal.UserType), "Guest") || strings.Contains(strings.ToUpper(a.Principal.UserPrincipalName), "#EXT#")
+		if !isGuest && strings.EqualFold(strings.TrimSpace(a.Principal.Type), "#microsoft.graph.user") && strings.TrimSpace(a.Principal.UserType) == "" && strings.TrimSpace(a.Principal.UserPrincipalName) == "" {
+			pim.UnknownRolePrincipalUsers++
+		}
 		pim.Assignments = append(pim.Assignments, PrivilegedRoleAssignment{
 			PrincipalName: name, DisplayName: a.Principal.DisplayName, RoleName: role.DisplayName,
 			Tier: tier, AssignmentType: kind,
-			IsBreakGlass: emergency, MaybeBreakGlass: maybe,
+			IsBreakGlass: emergency, IsGuest: isGuest, MaybeBreakGlass: maybe,
 		})
 	}
 	for _, a := range active {

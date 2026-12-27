@@ -858,4 +858,74 @@ describe('M365Page', () => {
     expect(within(screen.getByRole('row', { name: /Legacy MSOnline PowerShell/ })).getByText('Not reported')).toHaveClass('text-warning')
     expect(within(screen.getByRole('row', { name: /Unified authentication methods policy/ })).getByText('Unrecognised (unknownFutureValue)')).toHaveClass('text-warning')
   })
+
+  it('shows Authenticator push context enabled and flags guest administrators', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, authentication_methods: ok, privileged_roles: ok },
+      auth_methods: { authenticator_state: 'enabled', authenticator_app_context: true, authenticator_location_context: true },
+      privileged_identity: {
+        ...snap.privileged_identity,
+        assignments: [
+          {
+            principal_name: 'ext_partner.org#EXT#@agency.onmicrosoft.com',
+            display_name: 'External Consultant',
+            role_name: 'Security Administrator',
+            tier: 'Tier1',
+            assignment_type: 'pim_eligible',
+            is_break_glass: false,
+            is_guest: true,
+          },
+        ],
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Microsoft Authenticator push context/ })).getByText('App name and location enabled')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /External Consultant/ })).getByText('(Guest account)')).toHaveClass('text-critical')
+  })
+
+  it('flags missing Authenticator push context settings', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, authentication_methods: ok },
+      auth_methods: { authenticator_state: 'enabled', authenticator_app_context: true, authenticator_location_context: false },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Microsoft Authenticator push context/ })).getByText('Missing location context')).toHaveClass('text-critical')
+  })
+
+  it('shows Authenticator disabled, unrecognised, and not reported states cleanly', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, authentication_methods: ok },
+      auth_methods: { authenticator_state: 'disabled' },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Microsoft Authenticator push context/ })).getByText('Authenticator disabled')).not.toHaveClass('text-critical')
+  })
+
+  it('shows Unrecognised for unknown Authenticator state', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, authentication_methods: ok },
+      auth_methods: { authenticator_state: 'futureState' },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Microsoft Authenticator push context/ })).getByText('Unrecognised (futureState)')).toHaveClass('text-warning')
+  })
+
+  it('shows Not reported when Authenticator state is missing', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, authentication_methods: ok },
+      auth_methods: {},
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Microsoft Authenticator push context/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
 })

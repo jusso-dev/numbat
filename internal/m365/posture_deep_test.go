@@ -903,6 +903,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-GUEST-ACCESS":        "pass",
 		"M365-ENTRA-WEAK-MFA-METHODS":    "fail",
 		"M365-ENTRA-AUTH-MIGRATION":      "pass",
+		"M365-ENTRA-AUTH-CONTEXT":        "pass",
+		"M365-ENTRA-GUEST-ADMINS":        "pass",
 		"M365-DEFENDER-SENSORS":          "fail",
 		"M365-DEFENDER-ALERTS":           "fail",
 		"M365-ENTRA-APP-SECRET-AGE":      "fail",
@@ -923,8 +925,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 14 || total != 32 {
-		t.Errorf("demo counts: got %d of %d failing, want 14 of 32", failed, total)
+	if failed != 14 || total != 34 {
+		t.Errorf("demo counts: got %d of %d failing, want 14 of 34", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -950,4 +952,131 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			t.Errorf("notConnected %s: got %s, want not_assessed", id, f.Status)
 		}
 	}
+}
+
+func TestMicrosoftAuthenticatorContextAndGuestAdminsChecks(t *testing.T) {
+	const (
+		methodsPath = graph1 + "policies/authenticationMethodsPolicy"
+		roleDefs    = graph1 + "roleManagement/directory/roleDefinitions"
+		roleAssigns = graph1 + "roleManagement/directory/roleAssignments"
+	)
+
+	t.Run("Microsoft Authenticator push context fails closed", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, body, want string
+		}{
+			{
+				"enabled with all_users and zero-UUID exclusion passes",
+				`{"authenticationMethodConfigurations":[{"id":"MicrosoftAuthenticator","state":"enabled","featureSettings":{"displayAppInformationRequiredState":{"state":"enabled","includeTarget":{"id":"all_users"},"excludeTarget":{"id":"00000000-0000-0000-0000-000000000000"}},"displayLocationInformationRequiredState":{"state":"enabled","includeTarget":{"id":"all_users"},"excludeTarget":{"id":"00000000-0000-0000-0000-000000000000"}}}}]}`,
+				"pass",
+			},
+			{
+				"Authenticator disabled passes",
+				`{"authenticationMethodConfigurations":[{"id":"MicrosoftAuthenticator","state":"disabled"}]}`,
+				"pass",
+			},
+			{
+				"app context disabled fails",
+				`{"authenticationMethodConfigurations":[{"id":"MicrosoftAuthenticator","state":"enabled","featureSettings":{"displayAppInformationRequiredState":{"state":"disabled"},"displayLocationInformationRequiredState":{"state":"enabled","includeTarget":{"id":"all_users"}}}}]}`,
+				"fail",
+			},
+			{
+				"location context default fails",
+				`{"authenticationMethodConfigurations":[{"id":"MicrosoftAuthenticator","state":"enabled","featureSettings":{"displayAppInformationRequiredState":{"state":"enabled","includeTarget":{"id":"all_users"}},"displayLocationInformationRequiredState":{"state":"default"}}}]}`,
+				"fail",
+			},
+			{
+				"group exclusion fails",
+				`{"authenticationMethodConfigurations":[{"id":"MicrosoftAuthenticator","state":"enabled","featureSettings":{"displayAppInformationRequiredState":{"state":"enabled","includeTarget":{"id":"all_users"},"excludeTarget":{"id":"grp-1"}},"displayLocationInformationRequiredState":{"state":"enabled","includeTarget":{"id":"all_users"}}}}]}`,
+				"fail",
+			},
+			{
+				"scoped include group fails",
+				`{"authenticationMethodConfigurations":[{"id":"MicrosoftAuthenticator","state":"enabled","featureSettings":{"displayAppInformationRequiredState":{"state":"enabled","includeTarget":{"id":"grp-pilot"}},"displayLocationInformationRequiredState":{"state":"enabled","includeTarget":{"id":"all_users"}}}}]}`,
+				"fail",
+			},
+			{
+				"missing featureSettings is not_assessed",
+				`{"authenticationMethodConfigurations":[{"id":"MicrosoftAuthenticator","state":"enabled"}]}`,
+				"not_assessed",
+			},
+			{
+				"missing includeTarget is not_assessed",
+				`{"authenticationMethodConfigurations":[{"id":"MicrosoftAuthenticator","state":"enabled","featureSettings":{"displayAppInformationRequiredState":{"state":"enabled"},"displayLocationInformationRequiredState":{"state":"enabled","includeTarget":{"id":"all_users"}}}}]}`,
+				"not_assessed",
+			},
+			{
+				"unrecognised state is not_assessed",
+				`{"authenticationMethodConfigurations":[{"id":"MicrosoftAuthenticator","state":"reportOnly"}]}`,
+				"not_assessed",
+			},
+		} {
+			snap := syncTenant(t, map[string]string{methodsPath: tc.body}, nil)
+			if f := finding(snap, "M365-ENTRA-AUTH-CONTEXT"); f.Status != tc.want {
+				t.Errorf("%s: got %s (%s), want %s", tc.name, f.Status, f.CurrentValue, tc.want)
+			}
+		}
+
+		denied := syncTenant(t, map[string]string{methodsPath: ""}, nil)
+		if f := finding(denied, "M365-ENTRA-AUTH-CONTEXT"); f.Status != "not_assessed" {
+			t.Errorf("403: got %s (%s), want not_assessed", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("guest directory role holders fail closed", func(t *testing.T) {
+		defs := `{"value":[{"id":"r1","templateId":"` + globalAdminTemplateID + `","displayName":"Global Administrator"}]}`
+		roleInstances := graph1 + "roleManagement/directory/roleAssignmentScheduleInstances"
+		for _, tc := range []struct {
+			name, assigns, want string
+		}{
+			{
+				"member admin passes",
+				`{"value":[{"principalId":"u1","roleDefinitionId":"r1","principal":{"@odata.type":"#microsoft.graph.user","displayName":"Admin","userPrincipalName":"admin@example.org","userType":"Member"}}]}`,
+				"pass",
+			},
+			{
+				"service principal role holder passes",
+				`{"value":[{"principalId":"sp1","roleDefinitionId":"r1","principal":{"@odata.type":"#microsoft.graph.servicePrincipal","displayName":"Deploy App"}}]}`,
+				"pass",
+			},
+			{
+				"guest userType fails",
+				`{"value":[{"principalId":"u2","roleDefinitionId":"r1","principal":{"@odata.type":"#microsoft.graph.user","displayName":"External Admin","userPrincipalName":"ext@partner.org","userType":"Guest"}}]}`,
+				"fail",
+			},
+			{
+				"EXT userPrincipalName fails",
+				`{"value":[{"principalId":"u3","roleDefinitionId":"r1","principal":{"@odata.type":"#microsoft.graph.user","displayName":"Guest","userPrincipalName":"alice_partner.org#EXT#@agency.onmicrosoft.com"}}]}`,
+				"fail",
+			},
+			{
+				"user missing userType and userPrincipalName is not_assessed",
+				`{"value":[{"principalId":"u4","roleDefinitionId":"r1","principal":{"@odata.type":"#microsoft.graph.user","displayName":"Unknown User"}}]}`,
+				"not_assessed",
+			},
+		} {
+			snap := syncTenant(t, map[string]string{
+				roleDefs:      defs,
+				roleInstances: tc.assigns,
+			}, nil)
+			if f := finding(snap, "M365-ENTRA-GUEST-ADMINS"); f.Status != tc.want {
+				t.Errorf("%s: got %s (%s), want %s", tc.name, f.Status, f.CurrentValue, tc.want)
+			}
+		}
+
+		// When PIM schedules return 403, fallback roleAssignments must also detect guest admins.
+		fallback := syncTenant(t, map[string]string{
+			roleDefs:      defs,
+			roleInstances: "",
+			roleAssigns:   `{"value":[{"principalId":"u2","roleDefinitionId":"r1","principal":{"@odata.type":"#microsoft.graph.user","displayName":"External Admin","userPrincipalName":"ext@partner.org","userType":"Guest"}}]}`,
+		}, nil)
+		if f := finding(fallback, "M365-ENTRA-GUEST-ADMINS"); f.Status != "fail" {
+			t.Errorf("roleAssignments fallback: got %s (%s), want fail", f.Status, f.CurrentValue)
+		}
+
+		denied := syncTenant(t, map[string]string{roleDefs: ""}, nil)
+		if f := finding(denied, "M365-ENTRA-GUEST-ADMINS"); f.Status != "not_assessed" {
+			t.Errorf("403: got %s (%s), want not_assessed", f.Status, f.CurrentValue)
+		}
+	})
 }
