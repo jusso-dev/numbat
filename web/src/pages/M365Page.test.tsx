@@ -1000,4 +1000,50 @@ describe('M365Page', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
     expect(within(screen.getByRole('row', { name: /Microsoft Authenticator push context/ })).getByText('Not reported')).toHaveClass('text-warning')
   })
+
+  it('filters Microsoft 365 checks by area and severity', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      findings: [
+        { check_id: 'C1', domain: 'Entra ID', severity: 'critical', title: 'Enforce MFA', status: 'fail', current_value: 'Missing.', expected: 'Required.', remediation: 'Enable MFA.', frameworks: ['CIS M365 5.2'] },
+        { check_id: 'C2', domain: 'SharePoint & OneDrive', severity: 'high', title: 'Block anonymous links', status: 'fail', current_value: 'Open.', expected: 'Blocked.', remediation: 'Disable links.', frameworks: ['CIS M365 7.2'] },
+        { check_id: 'C3', domain: 'SharePoint & OneDrive', severity: 'medium', title: 'Idle sign-out', status: 'pass', current_value: '1 hour.', expected: '3 hours or less.', remediation: 'None.', frameworks: ['CIS M365 7.2.10'] },
+      ],
+    })
+    const areaSelect = await screen.findByLabelText('Area')
+    const sevSelect = screen.getByLabelText('Severity')
+    fireEvent.change(areaSelect, { target: { value: 'SharePoint & OneDrive' } })
+    expect(screen.getByText('Showing matching checks.')).toBeVisible()
+    expect(screen.getByText('Block anonymous links')).toBeVisible()
+    expect(screen.queryByText('Enforce MFA')).toBeNull()
+
+    fireEvent.change(sevSelect, { target: { value: 'medium' } })
+    expect(screen.getByText('No checks need attention for the current filters.')).toBeVisible()
+    expect(screen.queryAllByTestId('failed-check')).toHaveLength(0)
+    expect(screen.getByText('1 check passes')).toBeVisible()
+  })
+
+  it('searches Microsoft 365 checks by keyword and framework, and resets with Clear filters', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      findings: [
+        { check_id: 'C1', domain: 'Entra ID', severity: 'critical', title: 'Enforce MFA', status: 'fail', current_value: 'Missing.', expected: 'Required.', remediation: 'Enable MFA.', frameworks: ['CIS M365 5.2'] },
+        { check_id: 'C2', domain: 'SharePoint & OneDrive', severity: 'high', title: 'Block anonymous links', status: 'fail', current_value: 'Open.', expected: 'Blocked.', remediation: 'Disable links.', frameworks: ['CIS M365 7.2'] },
+      ],
+    })
+    const search = await screen.findByLabelText('Filter checks')
+    fireEvent.change(search, { target: { value: 'CIS M365 7.2' } })
+    expect(screen.getByText('Block anonymous links')).toBeVisible()
+    expect(screen.queryByText('Enforce MFA')).toBeNull()
+
+    fireEvent.change(search, { target: { value: 'no-such-check' } })
+    expect(screen.getByText('No checks match the current filters.')).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(search).toHaveValue('')
+    expect(screen.getByText('Enforce MFA')).toBeVisible()
+    expect(screen.getByText('Block anonymous links')).toBeVisible()
+  })
 })

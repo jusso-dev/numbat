@@ -6,7 +6,7 @@ import type { ConditionalAccessTemplate, DefenderCorrelationItem, M365Snapshot }
 import { CopyButton } from './Copyable'
 import { isCovered, NotRead } from './M365Coverage'
 import { StatusBadge } from './ui'
-import { button } from './styles'
+import { button, inputStyle, link } from './styles'
 import { scrollable } from '../lib/scrollable'
 
 
@@ -294,16 +294,113 @@ function renderWeakMethodState(enabled: boolean | undefined, excludedGroups: num
 
 /** What should be true of the tenant. What is not comes first, with what to do about it. */
 export function Checks({ snap }: { snap: M365Snapshot }) {
+  const [domain, setDomain] = useState('')
+  const [severity, setSeverity] = useState<'' | 'critical' | 'high' | 'medium' | 'low'>('')
+  const [query, setQuery] = useState('')
   const rank = { critical: 0, high: 1, medium: 2, low: 3 } as Record<string, number>
-  const failed = snap.findings.filter((f) => f.status === 'fail').sort((a, b) => rank[a.severity] - rank[b.severity])
-  const passed = snap.findings.filter((f) => f.status === 'pass')
+  const checked = snap.findings.filter((f) => f.status !== 'not_assessed')
+  const failed = checked.filter((f) => f.status === 'fail').sort((a, b) => rank[a.severity] - rank[b.severity])
+  const passed = checked.filter((f) => f.status === 'pass')
+  const domainCounts = new Map<string, number>()
+  for (const f of checked) {
+    if (f.domain) domainCounts.set(f.domain, (domainCounts.get(f.domain) ?? 0) + 1)
+  }
+  const domains = [...domainCounts.entries()].sort(([a], [b]) => a.localeCompare(b))
+  const selectedDomain = domain && domainCounts.has(domain) ? domain : ''
+  const trimmedQuery = query.trim().toLowerCase()
+  const matches = (f: M365Snapshot['findings'][number]) => {
+    if (selectedDomain && f.domain !== selectedDomain) return false
+    if (severity && f.severity !== severity) return false
+    if (!trimmedQuery) return true
+    const haystack = [f.check_id, f.domain, f.title, f.current_value, f.remediation, ...(f.frameworks ?? [])]
+    return haystack.some((v) => v?.toLowerCase().includes(trimmedQuery))
+  }
+  const visibleFailed = failed.filter(matches)
+  const visiblePassed = passed.filter(matches)
+  const hasFilter = Boolean(selectedDomain || severity || trimmedQuery)
+  const statusText =
+    visibleFailed.length + visiblePassed.length === 0
+      ? 'No checks match the current filters.'
+      : visibleFailed.length === 0
+        ? 'No checks need attention for the current filters.'
+        : 'Showing matching checks.'
   return (
     <div className="space-y-8 text-sm">
-      {failed.length === 0 ? (
+      {checked.length > 1 && (
+        <div className="flex flex-wrap items-center gap-3">
+          {domains.length > 1 && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="m365-domain-filter" className="text-sm font-medium text-ink-2">
+                Area
+              </label>
+              <select
+                id="m365-domain-filter"
+                value={selectedDomain}
+                onChange={(e) => setDomain(e.target.value)}
+                className={inputStyle}
+              >
+                <option value="">All areas</option>
+                {domains.map(([name, total]) => (
+                  <option key={name} value={name}>
+                    {name} ({formatNumber(total)})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            <label htmlFor="m365-severity-filter" className="text-sm font-medium text-ink-2">
+              Severity
+            </label>
+            <select
+              id="m365-severity-filter"
+              value={severity}
+              onChange={(e) => setSeverity(e.target.value as '' | 'critical' | 'high' | 'medium' | 'low')}
+              className={inputStyle}
+            >
+              <option value="">All severities</option>
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <label htmlFor="m365-search-filter" className="text-sm font-medium text-ink-2">
+              Filter checks
+            </label>
+            <input
+              id="m365-search-filter"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search checks or frameworks"
+              className={inputStyle}
+            />
+          </div>
+        </div>
+      )}
+      {hasFilter && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-2">
+          <p>{statusText}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setDomain('')
+              setSeverity('')
+              setQuery('')
+            }}
+            className={link}
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
+      {!hasFilter && failed.length === 0 ? (
         <p className="text-ink-2">Everything Numbat could check is as it should be.</p>
-      ) : (
+      ) : visibleFailed.length > 0 ? (
         <ul className="panel-list">
-          {failed.map((f) => (
+          {visibleFailed.map((f) => (
             <li key={f.check_id + f.title} className="grid gap-x-4 gap-y-1 py-4 sm:grid-cols-[5rem_1fr]" data-testid="failed-check">
               <div>
                 <StatusBadge tone={f.severity === 'critical' ? 'red' : f.severity === 'high' ? 'amber' : 'slate'}>
@@ -319,12 +416,12 @@ export function Checks({ snap }: { snap: M365Snapshot }) {
             </li>
           ))}
         </ul>
-      )}
-      {passed.length > 0 && (
+      ) : null}
+      {visiblePassed.length > 0 && (
         <details>
-          <summary className="cursor-pointer font-medium text-ink">{plural(passed.length, 'check passes', 'checks pass')}</summary>
+          <summary className="cursor-pointer font-medium text-ink">{plural(visiblePassed.length, 'check passes', 'checks pass')}</summary>
           <ul className="mt-3 panel-list">
-            {passed.map((f) => (
+            {visiblePassed.map((f) => (
               <li key={f.check_id + f.title} className="py-2.5">
                 <p className="text-ink">{f.title}</p>
                 <p className="mt-0.5 text-ink-2">{f.current_value}</p>
