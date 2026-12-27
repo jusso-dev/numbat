@@ -22,14 +22,17 @@ func organisation(t *testing.T, answers map[string]string) DevOpsConfig {
 		in + "distributedtask/variablegroups":                `{"value":[]}`,
 		in + "distributedtask/environments":                  `{"value":[{"id":7,"name":"Production"}]}`,
 		in + "distributedtask/queues":                        `{"value":[{"id":9,"name":"Internal","pool":{"id":10,"name":"Internal","isHosted":false}},{"id":10,"name":"Azure Pipelines","pool":{"id":20,"name":"Azure Pipelines","isHosted":true}}]}`,
+		in + "distributedtask/securefiles":                   `{"value":[{"id":"sf1","name":"signing.pfx"}]}`,
 		in + "git/repositories":                              `{"value":[{"id":"r1","name":"portal","defaultBranch":"refs/heads/main"},{"id":"r2","name":"empty"},{"id":"r3","name":"old","defaultBranch":"refs/heads/main","isDisabled":true}]}`,
 		in + "policy/configurations":                         `{"value":[` + reviewers(`{"refName":"refs/heads/main","matchKind":"Exact","repositoryId":"r1"}`, "") + `]}`,
 		in + "pipelines/pipelinepermissions/endpoint/e1":     `{"resource":{"type":"endpoint","id":"e1"},"pipelines":[{"id":6,"authorized":true}]}`,
 		in + "pipelines/pipelinepermissions/variablegroup/3": `{"resource":{"type":"variablegroup","id":"3"},"pipelines":[{"id":6,"authorized":true}]}`,
 		in + "pipelines/pipelinepermissions/environment/7":   `{"resource":{"type":"environment","id":"7"},"pipelines":[{"id":6,"authorized":true}]}`,
 		in + "pipelines/pipelinepermissions/queue/9":         `{"resource":{"type":"queue","id":"9"},"pipelines":[{"id":6,"authorized":true}]}`,
+		in + "pipelines/pipelinepermissions/securefile/sf1":  `{"resource":{"type":"securefile","id":"sf1"},"pipelines":[{"id":6,"authorized":true}]}`,
 		in + "pipelines/checks/configurations?endpoint":      `{"value":[{"id":21,"isDisabled":false,"type":{"id":"8c6f20a7-a545-4486-9777-f762fafe0d4d","name":"Approval"}}]}`,
 		in + "pipelines/checks/configurations?environment":   `{"value":[{"id":22,"isDisabled":false,"type":{"id":"8c6f20a7-a545-4486-9777-f762fafe0d4d","name":"Approval"}}]}`,
+		in + "pipelines/checks/configurations?securefile":    `{"value":[{"id":23,"isDisabled":false,"type":{"id":"8c6f20a7-a545-4486-9777-f762fafe0d4d","name":"Approval"}}]}`,
 	}
 	for k, v := range answers {
 		base[strings.Replace(k, "~", in, 1)] = v
@@ -48,7 +51,8 @@ func organisation(t *testing.T, answers map[string]string) DevOpsConfig {
 		}
 		if strings.HasSuffix(r.URL.Path, "pipelines/checks/configurations") {
 			q := r.URL.Query()
-			if (q.Get("resourceType") != "environment" && q.Get("resourceType") != "endpoint") || q.Get("resourceId") == "" || q.Get("$expand") != "settings" {
+			rt := q.Get("resourceType")
+			if (rt != "environment" && rt != "endpoint" && rt != "securefile") || q.Get("resourceId") == "" || q.Get("$expand") != "settings" {
 				t.Errorf("unexpected checks query: %s", r.URL)
 			}
 		}
@@ -87,6 +91,7 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 		settings, policies, endpoints, variables, allowed = "~build/generalsettings", "~policy/configurations", "~serviceendpoint/endpoints", "~distributedtask/variablegroups", "~pipelines/pipelinepermissions/endpoint/e1"
 		varAllowed, envs, envAllowed, envChecks           = "~pipelines/pipelinepermissions/variablegroup/3", "~distributedtask/environments", "~pipelines/pipelinepermissions/environment/7", "~pipelines/checks/configurations"
 		connChecks, queues, queueAllowed                  = "~pipelines/checks/configurations?endpoint", "~distributedtask/queues", "~pipelines/pipelinepermissions/queue/9"
+		secFiles, secFileAllowed, secFileChecks           = "~distributedtask/securefiles", "~pipelines/pipelinepermissions/securefile/sf1", "~pipelines/checks/configurations?securefile"
 	)
 	list := func(items ...string) string { return `{"value":[` + strings.Join(items, ",") + `]}` }
 	main := `{"refName":"refs/heads/main","matchKind":"Exact","repositoryId":"r1"}`
@@ -218,6 +223,20 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 		"fork approval partial false":  {path: settings, answer: `{"buildsEnabledForForks":true,"forkProtectionEnabled":true,"isCommentRequiredForPullRequest":false,"requireCommentsForNonTeamMembersOnly":false}`, check: devopsForkApproval.ID, want: NotKnown},
 		"fork approval omitted":        {path: settings, answer: `{"buildsEnabledForForks":true}`, check: devopsForkApproval.ID, want: NotKnown},
 		"fork approval unreadable":     {path: settings, answer: "403", check: devopsForkApproval.ID, want: NotKnown},
+		"secure file restricted":       {check: devopsSecureFileOpen.ID, want: Pass},
+		"secure file open":             {path: secFileAllowed, answer: `{"allPipelines":{"authorized":true}}`, check: devopsSecureFileOpen.ID, want: Fail},
+		"secure file perms unreadable": {path: secFileAllowed, answer: "403", check: devopsSecureFileOpen.ID, want: NotKnown},
+		"secure files unreadable open": {path: secFiles, answer: "403", check: devopsSecureFileOpen.ID, want: NotKnown},
+		"secure files empty open":      {path: secFiles, answer: list(), check: devopsSecureFileOpen.ID, want: Nothing},
+		"secure file check approval":   {check: devopsSecureFileChecks.ID, want: Pass},
+		"secure file check branch":     {path: secFileChecks, answer: list(`{"id":41,"isDisabled":false,"type":{"id":"` + taskCheckType + `","name":"Task Check"},"settings":{"definitionRef":{"id":"` + branchControlTaskID + `","name":"evaluatebranchprotection"}}}`), check: devopsSecureFileChecks.ID, want: Pass},
+		"secure file check template":   {path: secFileChecks, answer: list(`{"id":42,"isDisabled":false,"type":{"id":"` + extendsCheckType + `","name":"ExtendsCheck"}}`), check: devopsSecureFileChecks.ID, want: Pass},
+		"secure file check empty":      {path: secFileChecks, answer: list(), check: devopsSecureFileChecks.ID, want: Fail},
+		"secure file check disabled":   {path: secFileChecks, answer: list(`{"id":43,"isDisabled":true,"type":{"id":"` + approvalCheckType + `","name":"Approval"}}`), check: devopsSecureFileChecks.ID, want: Fail},
+		"secure file check lock only":  {path: secFileChecks, answer: list(`{"id":44,"isDisabled":false,"type":{"id":"2ef31ad6-baa0-403a-8b45-2cbc9b4e5563","name":"ExclusiveLock"}}`), check: devopsSecureFileChecks.ID, want: Fail},
+		"secure file checks unread":    {path: secFileChecks, answer: "403", check: devopsSecureFileChecks.ID, want: NotKnown},
+		"secure files unread checks":   {path: secFiles, answer: "403", check: devopsSecureFileChecks.ID, want: NotKnown},
+		"secure files empty checks":    {path: secFiles, answer: list(), check: devopsSecureFileChecks.ID, want: Nothing},
 	} {
 		overrides := map[string]string{c.path: c.answer}
 		for k, v := range c.extra {

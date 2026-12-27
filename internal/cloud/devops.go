@@ -63,6 +63,12 @@ var (
 	devopsEnvChecks = Check{ID: "DO-ENV-CHECKS", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "Deployment environments enforce approval, branch or template checks", Problem: "An environment has no approval, branch or template check",
 		Why: "Without an active approval, branch control or required template check, an unreviewed build or untrusted branch can deploy directly into the environment.",
 		Fix: "In Pipelines, Environments, open the environment, choose Approvals and checks, and add an enabled Approval, Branch control or Required template check.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/process/approvals"}
+	devopsSecureFileOpen = Check{ID: "DO-SECUREFILE-OPEN", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "A pipeline has to be allowed to use a secure file", Problem: "Any pipeline can download a secure file",
+		Why: "Secure files store signing certificates, SSH keys and credential files. Allowing every pipeline to read them lets anyone who can edit a pipeline exfiltrate those secrets.",
+		Fix: "In Library, Secure files, open each secure file, choose Pipeline permissions, and restrict access to only the pipelines that need it.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/library/secure-files"}
+	devopsSecureFileChecks = Check{ID: "DO-SECUREFILE-CHECKS", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "Secure files enforce approval, branch or template checks", Problem: "A secure file has no approval, branch or template check",
+		Why: "Without an active approval, branch control or required template check on a secure file, an unreviewed branch in an allowed pipeline can download signing certificates or private keys.",
+		Fix: "In Library, Secure files, open each secure file, choose Approvals and checks, and add an enabled Approval, Branch control or Required template check.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/process/approvals"}
 	devopsForks = Check{ID: "DO-PIPELINE-FORKS", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "Builds of forks get no secrets", Problem: "Builds of forks can get your secrets",
 		Why: "Somebody can fork the repository, change the build, and have it send your secrets to them.",
 		Fix: "Under Project settings, Pipelines, Settings, limit building pull requests from forked repositories, and do not make secrets available to them.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/security/misc#dont-provide-secrets-to-fork-builds"}
@@ -190,6 +196,15 @@ type devopsEnvironment struct {
 	checksRead bool
 	guarded    bool
 	ID         int    `json:"id"`
+	Name       string `json:"name"`
+}
+
+type devopsSecureFile struct {
+	project    string
+	open       *bool
+	checksRead bool
+	guarded    bool
+	ID         string `json:"id"`
 	Name       string `json:"name"`
 }
 
@@ -408,6 +423,15 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 			d.queues = append(d.queues, q)
 		}
 
+		files, err := every[devopsSecureFile](ctx, client, base+in+"distributedtask/securefiles?api-version=7.1-preview.1", header)
+		fail("secure files", err)
+		for _, sf := range files {
+			sf.project = p.Name
+			sf.open = pipelineOpen("securefile", sf.ID)
+			sf.checksRead, sf.guarded = hasGuardCheck("securefile", sf.ID)
+			d.secureFiles = append(d.secureFiles, sf)
+		}
+
 		repositories, err := every[devopsRepository](ctx, client, base+in+"git/repositories?api-version=7.1", header)
 		if err == nil && len(repositories) == 0 {
 			err = errors.New("no repository was listed, and the app may not be allowed to see them") // it does not say so itself
@@ -483,6 +507,7 @@ type devopsData struct {
 	variables    []devopsVariables
 	environments []devopsEnvironment
 	queues       []devopsQueue
+	secureFiles  []devopsSecureFile
 	repositories []devopsRepository
 	failed       map[string]error
 }
@@ -631,6 +656,27 @@ func (d *devopsData) findings() []Finding {
 			}
 			return good, at
 		}), d.failed["environments"]),
+		partly(judge(devopsSecureFileOpen, "secure file that the app can see", "secure files that the app can see", d.secureFiles, nil, func(sf devopsSecureFile) (verdict, Resource) {
+			at := Resource{ID: sf.ID, Name: sf.Name, Where: sf.project}
+			switch {
+			case sf.open == nil:
+				return unsure, at
+			case *sf.open:
+				return wrong, at
+			}
+			return good, at
+		}), d.failed["secure files"]),
+		partly(judge(devopsSecureFileChecks, "secure file that the app can see", "secure files that the app can see", d.secureFiles, nil, func(sf devopsSecureFile) (verdict, Resource) {
+			at := Resource{ID: sf.ID, Name: sf.Name, Where: sf.project}
+			switch {
+			case !sf.checksRead:
+				return unsure, at
+			case !sf.guarded:
+				at.Note = "No active approval, branch control or required template check"
+				return wrong, at
+			}
+			return good, at
+		}), d.failed["secure files"]),
 		settings(devopsForks, func(s devopsSettings) (bad, unknown []string) {
 			if s.Forks != nil && !*s.Forks {
 				return nil, nil // forks are not built at all
