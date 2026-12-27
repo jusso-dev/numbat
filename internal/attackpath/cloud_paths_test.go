@@ -1111,3 +1111,82 @@ func TestAzureSQLFirewallAndDevOpsSecureFileAttackPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestAzureVMSSHPasswordAndDiskAuthAttackPaths(t *testing.T) {
+	checkIDs := []string{"AZ-VM-SSH-PASSWORD", "AZ-VMSS-SSH-PASSWORD", "AZ-DISK-ENTRA-AUTH"}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, id := range checkIDs {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: id}, Status: st})
+		}
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.Azure, Name: "Azure", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: []cloud.Finding{
+			failFinding("AZ-VM-SSH-PASSWORD", "Linux VMs allow SSH passwords", "Disable password auth.", "vm-lin-01"),
+			failFinding("AZ-VMSS-SSH-PASSWORD", "Linux scale sets allow SSH passwords", "Disable password auth.", "vmss-lin-01"),
+			failFinding("AZ-DISK-ENTRA-AUTH", "Managed disks do not require Entra ID auth", "Set dataAccessAuthMode.", "disk-01"),
+		}},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+
+	for _, tc := range []struct {
+		id, problem, fix, target, wantID, wantEntry string
+	}{
+		{"AZ-VM-SSH-PASSWORD", "Linux virtual machines allow SSH password authentication", "Disable SSH password auth.", "vm-lin-01", "AP-CLOUD-AZURE-VM-SSH-PASSWORD", "network"},
+		{"AZ-VMSS-SSH-PASSWORD", "Linux virtual machine scale sets allow SSH password authentication", "Disable SSH password auth.", "vmss-lin-01", "AP-CLOUD-AZURE-VM-SSH-PASSWORD", "network"},
+		{"AZ-DISK-ENTRA-AUTH", "Managed disks allow shared access signature uploads and downloads without Entra ID authorisation", "Set dataAccessAuthMode to AzureActiveDirectory.", "disk-01", "AP-CLOUD-AZURE-DISK-AUTH", "cloud_identity"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != "high" || p.EntryVector != tc.wantEntry {
+				t.Fatalf("%s: got sev=%s entry=%s, want high/%s", tc.id, p.Severity, p.EntryVector, tc.wantEntry)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", tc.id, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", tc.id, sim.After.TotalPaths)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+
+	// Combined VM and VMSS SSH password findings require both fixes in NeedsAll.
+	combined := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		failFinding("AZ-VM-SSH-PASSWORD", "Linux virtual machines allow SSH password authentication", "Disable SSH password auth.", "vm-lin-01"),
+		failFinding("AZ-VMSS-SSH-PASSWORD", "Linux virtual machine scale sets allow SSH password authentication", "Disable SSH password auth.", "vmss-lin-01"),
+	)}})
+	cp := findPath(t, combined, "AP-CLOUD-AZURE-VM-SSH-PASSWORD")
+	if len(cp.BreakTheChain) != 2 || cp.BreakTheChain[0].Breaks || cp.BreakTheChain[1].Breaks {
+		t.Fatalf("expected neither single fix to close combined SSH path, got %+v", cp.BreakTheChain)
+	}
+	id0, id1 := cp.BreakTheChain[0].ID, cp.BreakTheChain[1].ID
+	if !slices.Contains(cp.NeedsAll, id0) || !slices.Contains(cp.NeedsAll, id1) {
+		t.Fatalf("expected NeedsAll to contain %q and %q, got %v", id0, id1, cp.NeedsAll)
+	}
+	if simOne := Simulate(combined, []string{id0}); simOne.After.TotalPaths != 1 {
+		t.Fatalf("fixing one should leave path open, got %d", simOne.After.TotalPaths)
+	}
+	if simBoth := Simulate(combined, []string{id0, id1}); simBoth.After.TotalPaths != 0 {
+		t.Fatalf("fixing both should close path, got %d", simBoth.After.TotalPaths)
+	}
+	assertCloudPathInvariants(t, combined)
+
+	// Empty Wrong lists still produce valid plain-English paths.
+	empty := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		cloud.Finding{Check: cloud.Check{ID: "AZ-VM-SSH-PASSWORD", Problem: "Linux virtual machines allow SSH password authentication", Fix: "Disable SSH password auth."}, Status: cloud.Fail, Found: "1 VM."},
+		cloud.Finding{Check: cloud.Check{ID: "AZ-DISK-ENTRA-AUTH", Problem: "Managed disks allow access without Entra ID authorisation", Fix: "Set dataAccessAuthMode."}, Status: cloud.Fail, Found: "1 disk."},
+	)}})
+	if len(empty.Paths) != 2 {
+		t.Fatalf("expected 2 paths for empty Wrong lists, got %d", len(empty.Paths))
+	}
+	assertCloudPathInvariants(t, empty)
+}

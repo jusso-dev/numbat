@@ -63,7 +63,7 @@ func TestComplianceFrameworksAttackPathsAndUltimateCyberReport(t *testing.T) {
 	}
 
 	kqlPack, err := ce.BuildKQLHuntingPack(ctx)
-	if err != nil || len(kqlPack) != 22 {
+	if err != nil || len(kqlPack) != 24 {
 		t.Fatalf("BuildKQLHuntingPack failed: len=%d err=%v", len(kqlPack), err)
 	}
 	if !strings.Contains(kqlPack[0].KQL, "CVE-2025-3248") || !strings.Contains(kqlPack[1].KQL, "cbr-app-lnx01") {
@@ -93,6 +93,8 @@ func TestComplianceFrameworksAttackPathsAndUltimateCyberReport(t *testing.T) {
 		!strings.Contains(kqlText, "KQL-ENTRA-CA-POLICY-CHANGES") ||
 		!strings.Contains(kqlText, "KQL-ENTRA-PIM-ACTIVATIONS") ||
 		!strings.Contains(kqlText, "KQL-EXO-MAILBOX-FORWARDING") ||
+		!strings.Contains(kqlText, "KQL-ENTRA-SECINFO-REG") ||
+		!strings.Contains(kqlText, "KQL-LINUX-SSH-BRUTEFORCE") ||
 		strings.Contains(kqlText, "\u2014") {
 		t.Fatalf("RenderKQLPackText missing expected hunting queries or contained em dash")
 	}

@@ -891,6 +891,120 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-DISK-ENTRA-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "managed disk", "managed disks")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure managed disk does not require Entra ID sign-in for downloads", "Azure managed disks do not require Entra ID sign-in for downloads")
+		entryID := "entry:cloud:azure-disk-auth"
+		vulnID := "vuln:cloud:az-disk-auth"
+		crownID := "crown:cloud:azure-disks-auth"
+		diskStep := "One or more Azure managed disks allow shared access signature uploads and downloads without Entra ID authorisation."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			diskStep = fmt.Sprintf("Entra ID authorisation is not required for uploads and downloads on %s.", names)
+		case f.WrongTotal > 0:
+			diskStep = fmt.Sprintf("Entra ID authorisation is not required for uploads and downloads on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-DISK-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Virtual machine disks and stored files in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Uploads and downloads on %s do not require Entra ID authorisation.", names), svc),
+			BusinessRisk:    "Anyone holding a leaked disk shared access link can download a full disk image without signing in to Entra ID.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked disk access link", Sublabel: "No Entra ID check", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Entra ID disk auth disabled", Sublabel: cloudNames(f, 2, "disk", "disks"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Virtual machine disks and stored files in Azure", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Use a shared access link without Entra ID", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Download a copy of the disk", Evidence: fmt.Sprintf("Entra ID authorisation not required on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				diskStep,
+				"An attacker obtains a shared access link for the disk from logs, scripts or a compromised operator session.",
+				"Because Entra ID sign-in is not enforced, they download a full disk copy to read stored files and credentials offline.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Require Entra ID authorisation on Azure managed disks", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"DISKS\"\n| extend Disk = tostring(column_ifexists(\"Resource\", \"\")), Action = tostring(column_ifexists(\"OperationName\", \"\")), Result = tostring(column_ifexists(\"ResultType\", \"\")), Caller = tostring(column_ifexists(\"callerIpAddress_s\", \"\"))\n| summarize Calls=count(), Callers=dcount(Caller) by Disk, Action, Result",
+		})
+	}
+
+	fVMSSH, hasVMSSH := failed["AZ-VM-SSH-PASSWORD"]
+	fVMSSSSSH, hasVMSSSSSH := failed["AZ-VMSS-SSH-PASSWORD"]
+	if hasVMSSH || hasVMSSSSSH {
+		var actions []RemediationAction
+		var active []cloud.Finding
+		var steps []string
+		var gaps []string
+		blast := 0
+		if hasVMSSH {
+			active = append(active, fVMSSH)
+			blast += maxInt(cloudCount(fVMSSH), 1)
+			names := cloudNames(fVMSSH, 3, "Linux virtual machine", "Linux virtual machines")
+			steps = append(steps, fmt.Sprintf("SSH password sign-in is allowed on %s.", names))
+			gaps = append(gaps, cloudGapPhrase(fVMSSH.Problem))
+			actions = append(actions, cloudAction(cloud.Azure, fVMSSH, "Disable SSH password sign-in on Linux virtual machines", "cloud_config", "E8-MFA / ISM-1508"))
+		}
+		if hasVMSSSSSH {
+			active = append(active, fVMSSSSSH)
+			blast += maxInt(cloudCount(fVMSSSSSH), 1)
+			names := cloudNames(fVMSSSSSH, 3, "Linux virtual machine scale set", "Linux virtual machine scale sets")
+			steps = append(steps, fmt.Sprintf("SSH password sign-in is allowed on %s.", names))
+			gaps = append(gaps, cloudGapPhrase(fVMSSSSSH.Problem))
+			actions = append(actions, cloudAction(cloud.Azure, fVMSSSSSH, "Disable SSH password sign-in on Linux scale sets", "cloud_config", "E8-MFA / ISM-1508"))
+		}
+		steps = append(steps, "An attacker tries guessed or stolen passwords over SSH to gain shell access without an SSH key or Entra ID login.")
+		title := "Linux machines in Azure allow SSH password sign-in"
+		if hasVMSSH && !hasVMSSSSSH {
+			title = agree(cloudCount(fVMSSH), "A Linux virtual machine in Azure allows SSH password sign-in", "Linux virtual machines in Azure allow SSH password sign-in")
+		} else if !hasVMSSH && hasVMSSSSSH {
+			title = agree(cloudCount(fVMSSSSSH), "A Linux scale set in Azure allows SSH password sign-in", "Linux scale sets in Azure allow SSH password sign-in")
+		}
+		score := 76
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:cloud:azure-vm-ssh"
+		vulnID := "vuln:cloud:az-vm-ssh-password"
+		crownID := "crown:cloud:azure-linux-shell"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-VM-SSH-PASSWORD",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "network",
+			CrownJewel:      "Linux servers and workload secrets in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("In %s, %s.", target, andList(gaps)), svc),
+			BusinessRisk:    "An attacker who guesses or steals a password can sign in over SSH and take control of the Linux server.",
+			BlastRadius:     blast,
+			MITRETactics:    []string{"Lateral Movement", "Credential Access"},
+			MITRETechniques: []string{"T1021.004", "T1110"},
+			AffectedHosts:   cloudAffectedHosts(svc, active, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A reachable network", Sublabel: "SSH port 22", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "SSH password sign-in enabled", Sublabel: countOf(len(actions), "Linux compute group", "Linux compute groups"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Linux servers and workload secrets in Azure", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1110", Label: "Try passwords against SSH", Evidence: andList(gaps), Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1021.004", Label: "Sign in to a Linux shell", Evidence: fmt.Sprintf("SSH password sign-in allowed in %s", target), Exploitability: 0.78},
+			},
+			Steps:         steps,
+			BreakTheChain: actions,
+			DefenderKQL:   "DeviceLogonEvents\n| where Timestamp > ago(7d)\n| where ActionType == \"LogonFailed\" and isnotempty(RemoteIP)\n| summarize FailedLogons=count(), Accounts=make_set(AccountName, 10) by DeviceName, RemoteIP\n| where FailedLogons >= 10\n| order by FailedLogons desc",
+		})
+	}
+
 	if f, ok := failed["AZ-WEB-REMOTE-DEBUG"]; ok {
 		n := cloudCount(f)
 		names := cloudNames(f, 3, "web app", "web apps")

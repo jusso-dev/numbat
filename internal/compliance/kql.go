@@ -332,6 +332,24 @@ OfficeActivity
 | summarize Events=count(), DistinctIPs=dcount(ClientIP), Targets=make_set(OfficeObjectId, 10) by UserId, Operation
 | order by Events desc`
 
+	q23 := `// Numbat: Security info registration and MFA method changes
+// Looks for MFA methods or security info registered, updated or deleted in Entra ID over the last 14 days.
+let RegOps = dynamic(["User registered security info", "User deleted security info", "Admin registered security info", "Admin deleted security info", "User updated security info", "Admin updated security info"]);
+AuditLogs
+| where TimeGenerated > ago(14d)
+| where OperationName in~ (RegOps)
+| project TimeGenerated, OperationName, Result, InitiatedBy, TargetResources
+| order by TimeGenerated desc`
+
+	q24 := `// Numbat: Repeated failed SSH and remote logons
+// Looks for devices with 10 or more failed logons from the same remote address over the last 7 days.
+DeviceLogonEvents
+| where Timestamp > ago(7d)
+| where ActionType == "LogonFailed" and isnotempty(RemoteIP)
+| summarize FailedLogons=count(), Accounts=make_set(AccountName, 10) by DeviceName, RemoteIP
+| where FailedLogons >= 10
+| order by FailedLogons desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -486,6 +504,20 @@ OfficeActivity
 			Target:      "Microsoft Sentinel",
 			Description: "Inbox rules and mailbox configuration changes in Exchange Online over the last 30 days.",
 			KQL:         q22,
+		},
+		{
+			ID:          "KQL-ENTRA-SECINFO-REG",
+			Title:       "Security info registration and MFA method changes",
+			Target:      "Microsoft Sentinel",
+			Description: "Security info and MFA methods registered, updated or deleted in Entra ID over the last 14 days.",
+			KQL:         q23,
+		},
+		{
+			ID:          "KQL-LINUX-SSH-BRUTEFORCE",
+			Title:       "Repeated failed SSH and remote logons",
+			Target:      "Defender XDR",
+			Description: "Devices seeing 10 or more failed logons from the same remote address over the last 7 days.",
+			KQL:         q24,
 		},
 	}, nil
 }
