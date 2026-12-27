@@ -346,13 +346,14 @@ func (d *devopsData) findings() []Finding {
 	return []Finding{
 		judge(devopsPublic, "project that the app can see", "projects that the app can see", d.projects, nil, func(p devopsProject) (verdict, Resource) {
 			at := Resource{ID: p.ID, Name: p.Name}
-			switch strings.ToLower(p.Visibility) {
+			switch strings.ToLower(strings.TrimSpace(p.Visibility)) {
+			case "private":
+				return good, at
 			case "public":
 				return wrong, at
-			case "":
+			default:
 				return unsure, at
 			}
-			return good, at
 		}),
 		partly(judge(devopsReview, "repository that the app can see", "repositories that the app can see", d.repositories, nil, func(r devopsRepository) (verdict, Resource) {
 			return map[bool]verdict{true: good, false: wrong}[r.reviewed], r.at()

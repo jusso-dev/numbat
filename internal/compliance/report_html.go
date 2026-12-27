@@ -202,6 +202,8 @@ func crossTenantSummary(c m365.CrossTenantSummary) string {
 		return "blocked for unlisted external organisations"
 	case access == "allowed" && c.B2BInboundAllUsersTarget != nil && *c.B2BInboundAllUsersTarget:
 		return "allowed for all external organisations"
+	case (access == "blocked" || access == "allowed") && c.B2BInboundAllUsersTarget != nil && !*c.B2BInboundAllUsersTarget:
+		return "Scoped (not tenant-wide)"
 	case access != "" && access != "blocked" && access != "allowed":
 		return "Unrecognised (" + strings.TrimSpace(c.B2BInboundUsersAccessType) + ")"
 	default:

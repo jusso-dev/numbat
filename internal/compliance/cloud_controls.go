@@ -364,15 +364,15 @@ func cloudServicesPosture(f *facts) assessment {
 	if len(unknown) > 0 {
 		return notAssessed(strings.Join(uniqueStrings(unknown), " "))
 	}
+	if len(unreadNames) > 0 {
+		return notAssessed(fmt.Sprintf("Connected cloud services have not been read yet: %s.", strings.Join(unreadNames, ", ")))
+	}
 	if passed == 0 {
 		return notAssessed(fmt.Sprintf("No critical or high cloud checks had applicable resources across %s.", strings.Join(serviceNames, ", ")))
 	}
 	ev := fmt.Sprintf("No critical or high findings failed across %s (%s passed).", strings.Join(serviceNames, ", "), plural(passed, "check", "checks"))
 	if notApplicable > 0 {
 		ev = fmt.Sprintf("No critical or high findings failed across %s (%s passed, %d not applicable).", strings.Join(serviceNames, ", "), plural(passed, "check", "checks"), notApplicable)
-	}
-	if len(unreadNames) > 0 {
-		ev += fmt.Sprintf(" Not read yet: %s.", strings.Join(unreadNames, ", "))
 	}
 	return assessment{Status: StatusPass, Evidence: ev}
 }

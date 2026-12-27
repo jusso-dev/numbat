@@ -498,4 +498,15 @@ describe('M365Page', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
     expect(within(screen.getByRole('row', { name: /Default inbound B2B collaboration/ })).getByText('Not reported')).toHaveClass('text-warning')
   })
+
+  it('shows Scoped (not tenant-wide) when Cross-tenant B2B access does not target AllUsers', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: { is_service_default: false, b2b_inbound_users_access_type: 'blocked', b2b_inbound_all_users_target: false },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound B2B collaboration/ })).getByText('Scoped (not tenant-wide)')).toHaveClass('text-warning')
+  })
 })

@@ -405,6 +405,13 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		}
 	}
 
+	// A scoped cross-tenant rule is reported as scoped rather than missing or tenant-wide.
+	b.M365.CrossTenant = m365.CrossTenantSummary{B2BInboundUsersAccessType: "blocked", B2BInboundAllUsersTarget: &no}
+	page, _ = RenderReportHTML(b)
+	if !strings.Contains(string(page), "<td>Cross-tenant B2B access</td><td>Scoped (not tenant-wide)</td>") {
+		t.Error("the technical report does not describe a scoped cross-tenant rule")
+	}
+
 	// What was not read is not checked, never 0 and never fine.
 	b.M365.Coverage = coveredAreas()
 	page, _ = RenderReportHTML(b)

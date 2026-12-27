@@ -66,6 +66,7 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 		"private":                      {"", "", devopsPublic.ID, Pass},
 		"public":                       {"/agency/_apis/projects", list(`{"id":"p1","name":"Portal","visibility":"public"}`), devopsPublic.ID, Fail},
 		"it does not say":              {"/agency/_apis/projects", list(`{"id":"p1","name":"Portal"}`), devopsPublic.ID, NotKnown},
+		"unrecognised visibility":      {"/agency/_apis/projects", list(`{"id":"p1","name":"Portal","visibility":"enterprise"}`), devopsPublic.ID, NotKnown},
 		"reviewed":                     {"", "", devopsReview.ID, Pass},
 		"nothing is listed":            {"~git/repositories", list(), devopsReview.ID, NotKnown},
 		"the last pusher approves":     {"", "", devopsLastPush.ID, Fail},

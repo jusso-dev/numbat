@@ -429,10 +429,14 @@ func TestCloudServicesPostureFailClosed(t *testing.T) {
 				Findings: []cloud.Finding{testCloudFinding("AT-JIRA-PROJECTS", "critical", cloud.Pass)},
 			}},
 		}, want: StatusPass},
-		{name: "unread sibling noted on pass", services: []cloud.Service{
+		{name: "unread sibling prevents pass", services: []cloud.Service{
 			testAzureService(true, "", testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Pass)),
 			{ID: cloud.DevOps, Name: "Azure DevOps", Connected: true},
-		}, want: StatusPass, wantContains: "Not read yet: Azure DevOps."},
+		}, want: StatusNotAssessed, wantContains: "Azure DevOps"},
+		{name: "fail beats unread sibling", services: []cloud.Service{
+			testAzureService(true, "", testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Fail)),
+			{ID: cloud.DevOps, Name: "Azure DevOps", Connected: true},
+		}, want: StatusFail},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

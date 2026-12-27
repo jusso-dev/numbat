@@ -274,14 +274,16 @@ func (d *azureData) at(r azureRow, note string) Resource {
 
 // must is for a setting that has to be on. Without a value it is `missing`, which depends on what Azure does then.
 func (d *azureData) must(setting *bool, want bool, missing verdict, r azureRow, note string) (verdict, Resource) {
-	v := missing
-	if setting != nil {
-		v = good
-		if *setting != want {
-			v = wrong
+	if setting == nil {
+		if missing == wrong {
+			return wrong, d.at(r, note)
 		}
+		return missing, d.at(r, "")
 	}
-	return v, d.at(r, note)
+	if *setting == want {
+		return good, Resource{}
+	}
+	return wrong, d.at(r, note)
 }
 
 // oneOf judges a string property strictly. Only values in ok pass, values in bad fail, and anything else is unsure.
@@ -428,16 +430,33 @@ func (d *azureData) findings() []Finding {
 			if r.PrivateCluster != nil && *r.PrivateCluster {
 				return good, Resource{}
 			}
-			if len(r.AuthRanges) > 0 {
-				for _, raw := range r.AuthRanges {
-					s := strings.TrimSpace(raw)
-					if s == "0.0.0.0/0" || s == "::/0" {
-						return wrong, d.at(r, "Authorized IP ranges allow all internet addresses")
-					}
-					if p, err := netip.ParsePrefix(s); err == nil && p.Bits() == 0 {
-						return wrong, d.at(r, "Authorized IP ranges allow all internet addresses")
-					}
+			validRanges := 0
+			invalid := false
+			for _, raw := range r.AuthRanges {
+				s := strings.TrimSpace(raw)
+				if s == "" {
+					continue
 				}
+				if s == "0.0.0.0/0" || s == "::/0" {
+					return wrong, d.at(r, "Authorized IP ranges allow all internet addresses")
+				}
+				if p, err := netip.ParsePrefix(s); err == nil {
+					if (p.Addr().Is4() && p.Bits() < 8) || (p.Addr().Is6() && p.Bits() < 16) {
+						return wrong, d.at(r, "Authorized IP ranges allow broad or all internet addresses")
+					}
+					validRanges++
+					continue
+				}
+				if _, err := netip.ParseAddr(s); err == nil {
+					validRanges++
+					continue
+				}
+				invalid = true
+			}
+			if invalid {
+				return unsure, d.at(r, "Authorized IP ranges contain an unrecognised address")
+			}
+			if validRanges > 0 {
 				return good, Resource{}
 			}
 			if r.PrivateCluster != nil && !*r.PrivateCluster {

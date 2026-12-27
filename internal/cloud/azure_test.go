@@ -190,7 +190,14 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 		"aks local accounts omitted is unknown":  {aks, ``, aksLocalAccounts.ID, NotKnown},
 		"aks private cluster passes":             {aks, `,"privateCluster":true`, aksAPIAccess.ID, Pass},
 		"aks restricted ranges pass":             {aks, `,"privateCluster":false,"authRanges":["203.0.113.0/24"]`, aksAPIAccess.ID, Pass},
+		"aks single ip range passes":             {aks, `,"privateCluster":false,"authRanges":["203.0.113.10"]`, aksAPIAccess.ID, Pass},
 		"aks open ranges fail":                   {aks, `,"privateCluster":false,"authRanges":["0.0.0.0/0"]`, aksAPIAccess.ID, Fail},
+		"aks ipv6 open range fails":              {aks, `,"privateCluster":false,"authRanges":["::/0"]`, aksAPIAccess.ID, Fail},
+		"aks broad v4 range fails":               {aks, `,"privateCluster":false,"authRanges":["0.0.0.0/1"]`, aksAPIAccess.ID, Fail},
+		"aks blank range with public fails":      {aks, `,"privateCluster":false,"authRanges":[""]`, aksAPIAccess.ID, Fail},
+		"aks blank range omitted private unsure": {aks, `,"authRanges":[""]`, aksAPIAccess.ID, NotKnown},
+		"aks invalid range is unknown":           {aks, `,"privateCluster":false,"authRanges":["not-a-cidr"]`, aksAPIAccess.ID, NotKnown},
+		"aks invalid plus open range fails":      {aks, `,"privateCluster":false,"authRanges":["not-a-cidr","0.0.0.0/0"]`, aksAPIAccess.ID, Fail},
 		"aks public no ranges fails":             {aks, `,"privateCluster":false`, aksAPIAccess.ID, Fail},
 		"aks api access omitted is unknown":      {aks, ``, aksAPIAccess.ID, NotKnown},
 		"nic no public ip passes":                {nics, `,"ipConfigs":[{"properties":{"subnet":{"id":"/sub/s1"}}}]`, nicNoNSG.ID, Pass},
@@ -238,6 +245,15 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 		got := result(t, snap, c.check)
 		if got.Status != c.want || got.LookedAt != 1 || got.Status == Fail && (len(got.Wrong) != 1 || got.Wrong[0].Where != "Production, rg") {
 			t.Errorf("%s: %+v", name, got)
+		}
+		switch c.check {
+		case vaultSoftDelete.ID, cosmosKeys.ID, redisSSL.ID, aksRBAC.ID, aksLocalAccounts.ID:
+			if got.Status == NotKnown && (len(got.Unsure) != 1 || got.Unsure[0].Note != "") {
+				t.Errorf("%s: unsure resource should not carry a failure note: %+v", name, got.Unsure)
+			}
+			if got.Status == Fail && (len(got.Wrong) != 1 || got.Wrong[0].Note == "") {
+				t.Errorf("%s: failing resource should carry a note: %+v", name, got.Wrong)
+			}
 		}
 		if none := result(t, snap, map[bool]string{true: webHTTPS.ID, false: vaultPurge.ID}[c.kind == vaults]); none.Status != Nothing {
 			t.Errorf("%s: there are none, and it says %+v", name, none)

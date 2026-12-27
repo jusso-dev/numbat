@@ -116,6 +116,9 @@ function renderCrossTenantAccess(ct: M365Snapshot['cross_tenant']): ReactNode {
   if (lower === 'allowed' && ct?.b2b_inbound_all_users_target === true) {
     return <span className={bad}>Allowed for all external organisations</span>
   }
+  if ((lower === 'blocked' || lower === 'allowed') && ct?.b2b_inbound_all_users_target === false) {
+    return <span className={warn}>Scoped (not tenant-wide)</span>
+  }
   if (lower && lower !== 'blocked' && lower !== 'allowed') {
     return <span className={warn}>Unrecognised ({access})</span>
   }
