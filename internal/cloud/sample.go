@@ -29,8 +29,8 @@ func sampleAzure(now time.Time) *Snapshot {
 				{Name: "devscratch01", Group: "rg-dev", Subscription: dev, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
 			},
 			"managed disks": {
-				{Name: "vm-portal-01-osdisk", Group: "rg-web", Subscription: prod, NetPolicy: "DenyAll"},
-				{Name: "vm-portal-01-datadisk", Group: "rg-web", Subscription: prod, NetPolicy: "AllowPrivate"},
+				{Name: "vm-portal-01-osdisk", Group: "rg-web", Subscription: prod, NetPolicy: "DenyAll", DataAccessAuthMode: "AzureActiveDirectory"},
+				{Name: "vm-portal-01-datadisk", Group: "rg-web", Subscription: prod, NetPolicy: "AllowPrivate", DataAccessAuthMode: "AzureActiveDirectory"},
 			},
 			"network security groups": {
 				{Name: "nsg-web", Group: "rg-web", Subscription: prod, Used: yes(true), Rules: []azureRule{rule("allow-https", "Allow", "Internet", "443", 100)}},
@@ -95,7 +95,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Event Grid":                   {{Name: "egt-civic-events", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"Event Grid namespaces":        {{Name: "egns-civic-events", Group: "rg-shared", Subscription: prod, Network: "Disabled"}},
 			"container registries":         {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false), Network: "Disabled", ExportPolicy: "disabled"}},
-			"AKS clusters":                 {{Name: "aks-civic-prod", Group: "rg-shared", Subscription: prod, RBAC: yes(true), DisableLocalAuth: yes(true), PrivateCluster: yes(true), NetPolicy: "cilium", AzurePolicy: yes(true)}},
+			"AKS clusters":                 {{Name: "aks-civic-prod", Group: "rg-shared", Subscription: prod, RBAC: yes(true), DisableLocalAuth: yes(true), PrivateCluster: yes(true), NetPolicy: "cilium", AzurePolicy: yes(true), AADManaged: yes(true), AzureRBAC: yes(true), UpgradeChannel: "stable"}},
 			"Container Apps":               {{Name: "ca-citizen-api", Group: "rg-web", Subscription: prod, HasIngress: yes(true), AllowInsecure: yes(false)}},
 			"Container Apps environments":  {{Name: "cae-civic-prod", Group: "rg-web", Subscription: prod, Network: "Disabled"}},
 			"web apps": {

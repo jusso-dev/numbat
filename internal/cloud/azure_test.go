@@ -1599,3 +1599,74 @@ func TestAzureSQLFirewallAndLinuxSSHPasswordChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureDiskEntraAuthAndAKSRBACUpgradeChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.compute/disks"] = strings.Join([]string{
+		`{"name":"disk-ok","group":"rg1","subscription":"s1","dataAccessAuthMode":"AzureActiveDirectory"}`,
+		`{"name":"disk-bad","group":"rg1","subscription":"s1","dataAccessAuthMode":"None"}`,
+		`{"name":"disk-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.containerservice/managedclusters"] = strings.Join([]string{
+		`{"name":"aks-patch","group":"rg1","subscription":"s1","aadManaged":true,"azureRBAC":true,"upgradeChannel":"patch"}`,
+		`{"name":"aks-stable","group":"rg1","subscription":"s1","aadManaged":true,"azureRBAC":true,"upgradeChannel":"stable"}`,
+		`{"name":"aks-rapid","group":"rg1","subscription":"s1","aadManaged":true,"azureRBAC":true,"upgradeChannel":"rapid"}`,
+		`{"name":"aks-node","group":"rg1","subscription":"s1","aadManaged":true,"azureRBAC":true,"upgradeChannel":"node-image"}`,
+		`{"name":"aks-no-aad","group":"rg1","subscription":"s1","aadManaged":false,"azureRBAC":true,"upgradeChannel":"none"}`,
+		`{"name":"aks-no-rbac","group":"rg1","subscription":"s1","aadManaged":true,"azureRBAC":false,"upgradeChannel":"none"}`,
+		`{"name":"aks-partial","group":"rg1","subscription":"s1","aadManaged":true}`,
+		`{"name":"aks-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, diskEntraAuth.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "disk-bad" || got.UnsureTotal != 1 || got.Unsure[0].Name != "disk-blank" {
+		t.Errorf("%s: unexpected finding %+v", diskEntraAuth.ID, got)
+	}
+	if got := result(t, snap, aksAzureRBAC.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 2 {
+		t.Errorf("%s: unexpected finding %+v", aksAzureRBAC.ID, got)
+	}
+	if got := result(t, snap, aksAutoUpgrade.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 2 {
+		t.Errorf("%s: unexpected finding %+v", aksAutoUpgrade.ID, got)
+	}
+
+	// All four passing upgrade channels and both Entra RBAC flags pass cleanly.
+	fPass := newFakeAzure(t)
+	fPass.rows["microsoft.compute/disks"] = `{"name":"disk-ok","group":"rg1","subscription":"s1","dataAccessAuthMode":"AzureActiveDirectory"}`
+	fPass.rows["microsoft.containerservice/managedclusters"] = strings.Join([]string{
+		`{"name":"aks-patch","group":"rg1","subscription":"s1","aadManaged":true,"azureRBAC":true,"upgradeChannel":"patch"}`,
+		`{"name":"aks-stable","group":"rg1","subscription":"s1","aadManaged":true,"azureRBAC":true,"upgradeChannel":"stable"}`,
+		`{"name":"aks-rapid","group":"rg1","subscription":"s1","aadManaged":true,"azureRBAC":true,"upgradeChannel":"rapid"}`,
+		`{"name":"aks-node","group":"rg1","subscription":"s1","aadManaged":true,"azureRBAC":true,"upgradeChannel":"node-image"}`,
+	}, ",")
+	snapPass, err := fPass.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{diskEntraAuth.ID, aksAzureRBAC.ID, aksAutoUpgrade.ID} {
+		if got := result(t, snapPass, id); got.Status != Pass {
+			t.Errorf("%s: expected pass, got %+v", id, got)
+		}
+	}
+
+	// 403 on disks and AKS reports NotKnown and populates snap.Unread.
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.compute/disks"] = http.StatusForbidden
+	fFail.fails["microsoft.containerservice/managedclusters"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{diskEntraAuth.ID, aksAzureRBAC.ID, aksAutoUpgrade.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s on 403: got %s, want not_known", id, got.Status)
+		}
+	}
+	for _, area := range []string{"managed disks", "AKS clusters"} {
+		if snapFail.Unread[area] == "" {
+			t.Errorf("expected snap.Unread[%q] on 403", area)
+		}
+	}
+}

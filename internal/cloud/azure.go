@@ -27,7 +27,7 @@ var azureAreas = []azureArea{
 		", hostEncryption = properties.securityProfile.encryptionAtHost, securityType = tostring(properties.securityProfile.securityType), secureBoot = properties.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.securityProfile.uefiSettings.vTpmEnabled, osType = tostring(properties.storageProfile.osDisk.osType), hasLinuxConfig = isnotnull(properties.osProfile.linuxConfiguration), disablePasswordAuth = properties.osProfile.linuxConfiguration.disablePasswordAuthentication"},
 	{"virtual machine scale sets", "resources | where type =~ 'microsoft.compute/virtualmachinescalesets' | project " + thisResource +
 		", hostEncryption = properties.virtualMachineProfile.securityProfile.encryptionAtHost, securityType = tostring(properties.virtualMachineProfile.securityProfile.securityType), secureBoot = properties.virtualMachineProfile.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.virtualMachineProfile.securityProfile.uefiSettings.vTpmEnabled, osType = tostring(properties.virtualMachineProfile.storageProfile.osDisk.osType), hasLinuxConfig = isnotnull(properties.virtualMachineProfile.osProfile.linuxConfiguration), disablePasswordAuth = properties.virtualMachineProfile.osProfile.linuxConfiguration.disablePasswordAuthentication"},
-	{"managed disks", "resources | where type =~ 'microsoft.compute/disks' | project " + thisResource + ", netPolicy = tostring(properties.networkAccessPolicy)"},
+	{"managed disks", "resources | where type =~ 'microsoft.compute/disks' | project " + thisResource + ", netPolicy = tostring(properties.networkAccessPolicy), dataAccessAuthMode = tostring(properties.dataAccessAuthMode)"},
 	{"network security groups", "resources | where type =~ 'microsoft.network/networksecuritygroups' | project " + thisResource +
 		", rules = properties.securityRules, used = coalesce(array_length(properties.networkInterfaces), 0) + coalesce(array_length(properties.subnets), 0) > 0"},
 	{"network interfaces", "resources | where type =~ 'microsoft.network/networkinterfaces' | project " + thisResource +
@@ -79,7 +79,7 @@ var azureAreas = []azureArea{
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
 		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess), exportPolicy = tostring(properties.policies.exportPolicy.status)"},
 	{"AKS clusters", "resources | where type =~ 'microsoft.containerservice/managedclusters' | project " + thisResource +
-		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges, netPolicy = tostring(properties.networkProfile.networkPolicy), azurePolicy = properties.addonProfiles.azurepolicy.enabled"},
+		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges, netPolicy = tostring(properties.networkProfile.networkPolicy), azurePolicy = properties.addonProfiles.azurepolicy.enabled, aadManaged = properties.aadProfile.managed, azureRBAC = properties.aadProfile.enableAzureRBAC, upgradeChannel = tostring(properties.autoUpgradeProfile.upgradeChannel)"},
 	{"Container Apps", "resources | where type =~ 'microsoft.app/containerapps' | project " + thisResource +
 		", hasIngress = isnotnull(properties.configuration.ingress), allowInsecure = properties.configuration.ingress.allowInsecure"},
 	{"Container Apps environments", "resources | where type =~ 'microsoft.app/managedenvironments' | project " + thisResource +
@@ -174,6 +174,10 @@ type azureRow struct {
 	DisableLocalAuth    *bool    `json:"disableLocalAuth"`
 	DisableMetaWrite    *bool    `json:"disableMetaWrite"`
 	AzurePolicy         *bool    `json:"azurePolicy"`
+	DataAccessAuthMode  string   `json:"dataAccessAuthMode"`
+	AADManaged          *bool    `json:"aadManaged"`
+	AzureRBAC           *bool    `json:"azureRBAC"`
+	UpgradeChannel      string   `json:"upgradeChannel"`
 	Anonymous           *bool    `json:"anonymous"`
 	Admin               *bool    `json:"admin"`
 	HasIngress          *bool    `json:"hasIngress"`
@@ -614,6 +618,9 @@ func (d *azureData) findings() []Finding {
 		look(diskPublic, "managed disk", "managed disks", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.NetPolicy, []string{"DenyAll", "AllowPrivate"}, []string{"AllowAll"}, r)
 		}),
+		look(diskEntraAuth, "managed disk", "managed disks", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.DataAccessAuthMode, []string{"AzureActiveDirectory"}, []string{"None"}, r)
+		}),
 		look(vmEncryptionAtHost, "virtual machine", "virtual machines", func(r azureRow) (verdict, Resource) {
 			return d.must(r.HostEncryption, true, unsure, r, "Encryption at host is off")
 		}),
@@ -766,6 +773,18 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(aksAzurePolicy, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
 			return d.must(r.AzurePolicy, true, unsure, r, "Azure Policy add-on is disabled")
+		}),
+		look(aksAzureRBAC, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			if (r.AADManaged != nil && !*r.AADManaged) || (r.AzureRBAC != nil && !*r.AzureRBAC) {
+				return wrong, d.at(r, "Azure RBAC for Kubernetes authorisation is not enabled")
+			}
+			if r.AADManaged != nil && *r.AADManaged && r.AzureRBAC != nil && *r.AzureRBAC {
+				return good, Resource{}
+			}
+			return unsure, d.at(r, "")
+		}),
+		look(aksAutoUpgrade, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.UpgradeChannel, []string{"patch", "stable", "rapid", "node-image"}, []string{"none"}, r)
 		}),
 		look(webHTTPS, "web app", "web apps", func(r azureRow) (verdict, Resource) { return d.must(r.HTTPS, true, unsure, r, "") }),
 		look(webTLS, "web app", "web apps", func(r azureRow) (verdict, Resource) {

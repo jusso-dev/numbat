@@ -369,6 +369,15 @@ var (
 	vmssSSHPassword = Check{ID: "AZ-VMSS-SSH-PASSWORD", Service: Azure, Area: "Compute", Severity: "high", Title: "Linux virtual machine scale sets disable SSH password authentication", Problem: "Linux virtual machine scale sets allow SSH password authentication",
 		Why: "Allowing password sign-in over SSH exposes every Linux instance in the scale set to brute-force and credential-stuffing attacks.",
 		Fix: "Configure Linux virtual machine scale sets to require SSH public keys or Microsoft Entra ID SSH login and set disablePasswordAuthentication to true.", Learn: "https://learn.microsoft.com/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-overview"}
+	diskEntraAuth = Check{ID: "AZ-DISK-ENTRA-AUTH", Service: Azure, Area: "Compute", Severity: "medium", Title: "Managed disks require Entra ID authorisation for uploads and downloads", Problem: "Managed disks allow shared access signature uploads and downloads without Entra ID authorisation",
+		Why: "Without dataAccessAuthMode set to AzureActiveDirectory, anyone with a leaked disk shared access link can download or upload disk data without Entra ID sign-in.",
+		Fix: "Set dataAccessAuthMode to AzureActiveDirectory on managed disks so uploads and downloads require Microsoft Entra ID authorisation.", Learn: "https://learn.microsoft.com/azure/virtual-machines/disks-enable-private-links-for-import-export-portal"}
+	aksAzureRBAC = Check{ID: "AZ-AKS-AZURE-RBAC", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters use Microsoft Entra ID and Azure RBAC for Kubernetes authorisation", Problem: "AKS clusters do not enable managed Microsoft Entra ID with Azure RBAC for Kubernetes authorisation",
+		Why: "Without managed Entra ID and Azure RBAC, cluster access permissions have to be maintained separately inside Kubernetes instead of through central Azure roles and reviews.",
+		Fix: "Enable managed Microsoft Entra ID integration (aadProfile.managed = true) and Azure RBAC for Kubernetes authorisation (aadProfile.enableAzureRBAC = true) on the AKS cluster.", Learn: "https://learn.microsoft.com/azure/aks/manage-azure-rbac"}
+	aksAutoUpgrade = Check{ID: "AZ-AKS-AUTO-UPGRADE", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters turn on an automatic upgrade channel", Problem: "AKS clusters have automatic upgrades turned off",
+		Why: "Without an automatic upgrade channel, clusters fall behind on Kubernetes security patches and node image fixes.",
+		Fix: "Set autoUpgradeProfile.upgradeChannel to patch, stable, rapid or node-image on the AKS cluster.", Learn: "https://learn.microsoft.com/azure/aks/auto-upgrade-cluster"}
 
 	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps, API Management and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",
