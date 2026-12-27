@@ -711,6 +711,10 @@ export interface M365Snapshot {
     sharing_capability?: string
     resharing_by_external_users?: boolean
     legacy_auth_protocols_enabled?: boolean
+    idle_session_sign_out_enabled?: boolean
+    idle_session_warn_after_seconds?: number
+    idle_session_sign_out_after_seconds?: number
+    unmanaged_sync_app_restricted?: boolean
   }
   exchange_email: {
     safe_links_enabled: boolean

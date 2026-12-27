@@ -784,6 +784,33 @@ function renderBlockedOrAllowed(value: boolean | undefined, allowedLabel: string
   return notReported
 }
 
+function formatIdleDuration(seconds: number): string {
+  if (seconds % 3600 === 0) return plural(seconds / 3600, 'hour')
+  if (seconds % 60 === 0) return plural(seconds / 60, 'minute')
+  return plural(seconds, 'second')
+}
+
+function renderIdleSessionSignOut(spo: M365Snapshot['sharepoint']): ReactNode {
+  if (spo?.idle_session_sign_out_enabled === false) {
+    return <span className={bad}>Disabled</span>
+  }
+  if (spo?.idle_session_sign_out_enabled !== true) {
+    return notReported
+  }
+  const seconds = spo.idle_session_sign_out_after_seconds ?? 0
+  if (seconds <= 0) {
+    return <span className={warn}>Enabled (timeout not reported)</span>
+  }
+  const label = `Enabled (${formatIdleDuration(seconds)})`
+  return seconds > 10800 ? <span className={bad}>{label}</span> : label
+}
+
+function renderUnmanagedSyncApp(restricted: boolean | undefined): ReactNode {
+  if (restricted === true) return 'Restricted to domain-joined devices'
+  if (restricted === false) return <span className={bad}>Allowed on unmanaged devices</span>
+  return notReported
+}
+
 /** SharePoint and OneDrive external sharing, guest resharing, and legacy authentication controls. */
 export function SharePoint({ snap }: { snap: M365Snapshot }) {
   const spo = snap.sharepoint
@@ -808,6 +835,14 @@ export function SharePoint({ snap }: { snap: M365Snapshot }) {
             <tr>
               <td className="text-ink">Legacy authentication protocols</td>
               <td data-label="Current state">{renderBlockedOrAllowed(spo?.legacy_auth_protocols_enabled, 'Allowed', 'Blocked')}</td>
+            </tr>
+            <tr>
+              <td className="text-ink">Idle session sign-out</td>
+              <td data-label="Current state">{renderIdleSessionSignOut(spo)}</td>
+            </tr>
+            <tr>
+              <td className="text-ink">Unmanaged device sync</td>
+              <td data-label="Current state">{renderUnmanagedSyncApp(spo?.unmanaged_sync_app_restricted)}</td>
             </tr>
           </Table>
         )}

@@ -328,7 +328,26 @@ func sharePointSummary(p m365.SharePointSummary) string {
 	}
 	reshare := boolWord(p.ResharingByExternalUsers, "allowed", "blocked")
 	legacy := boolWord(p.LegacyAuthProtocolsEnabled, "allowed", "blocked")
-	return fmt.Sprintf("External sharing: %s. Guest resharing: %s. Legacy auth: %s.", sharing, reshare, legacy)
+	idle := notReported
+	if p.IdleSessionSignOutEnabled != nil {
+		if !*p.IdleSessionSignOutEnabled {
+			idle = "disabled"
+		} else if p.IdleSessionSignOutAfterSeconds > 0 {
+			sec := p.IdleSessionSignOutAfterSeconds
+			switch {
+			case sec%3600 == 0:
+				idle = fmt.Sprintf("enabled (%s)", choose(sec/3600, "1 hour", fmt.Sprintf("%d hours", sec/3600)))
+			case sec%60 == 0:
+				idle = fmt.Sprintf("enabled (%s)", choose(sec/60, "1 minute", fmt.Sprintf("%d minutes", sec/60)))
+			default:
+				idle = fmt.Sprintf("enabled (%s)", choose(sec, "1 second", fmt.Sprintf("%d seconds", sec)))
+			}
+		} else {
+			idle = "enabled (timeout not reported)"
+		}
+	}
+	syncApp := boolWord(p.UnmanagedSyncAppRestricted, "blocked", "allowed")
+	return fmt.Sprintf("External sharing: %s. Guest resharing: %s. Legacy auth: %s. Idle sign-out: %s. Unmanaged sync: %s.", sharing, reshare, legacy, idle, syncApp)
 }
 
 func knownAs(d *store.Device, section, value string) string {

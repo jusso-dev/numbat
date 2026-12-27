@@ -412,6 +412,9 @@ describe('M365Page', () => {
         sharing_capability: 'externalUserAndGuestSharing',
         resharing_by_external_users: true,
         legacy_auth_protocols_enabled: false,
+        idle_session_sign_out_enabled: true,
+        idle_session_sign_out_after_seconds: 3600,
+        unmanaged_sync_app_restricted: true,
       },
     })
     fireEvent.click(await screen.findByRole('tab', { name: 'SharePoint' }))
@@ -420,6 +423,46 @@ describe('M365Page', () => {
     expect(within(screen.getByRole('row', { name: /External sharing level/ })).getByText(/Anyone links enabled/)).toHaveClass('text-critical')
     expect(within(screen.getByRole('row', { name: /Guests can reshare/ })).getByText('Allowed')).toHaveClass('text-critical')
     expect(within(screen.getByRole('row', { name: /Legacy authentication protocols/ })).getByText('Blocked')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Idle session sign-out/ })).getByText('Enabled (1 hour)')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Unmanaged device sync/ })).getByText('Restricted to domain-joined devices')).not.toHaveClass('text-critical')
+  })
+
+  it('flags SharePoint idle sign-out over 3 hours and unmanaged device sync allowed', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, sharepoint_settings: ok },
+      sharepoint: {
+        idle_session_sign_out_enabled: true,
+        idle_session_sign_out_after_seconds: 14400,
+        unmanaged_sync_app_restricted: false,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'SharePoint' }))
+    expect(within(screen.getByRole('row', { name: /Idle session sign-out/ })).getByText('Enabled (4 hours)')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Unmanaged device sync/ })).getByText('Allowed on unmanaged devices')).toHaveClass('text-critical')
+  })
+
+  it('flags SharePoint idle sign-out disabled', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, sharepoint_settings: ok },
+      sharepoint: { idle_session_sign_out_enabled: false },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'SharePoint' }))
+    expect(within(screen.getByRole('row', { name: /Idle session sign-out/ })).getByText('Disabled')).toHaveClass('text-critical')
+  })
+
+  it('warns when SharePoint idle sign-out is enabled without a timeout', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, sharepoint_settings: ok },
+      sharepoint: { idle_session_sign_out_enabled: true, idle_session_sign_out_after_seconds: 0 },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'SharePoint' }))
+    expect(within(screen.getByRole('row', { name: /Idle session sign-out/ })).getByText('Enabled (timeout not reported)')).toHaveClass('text-warning')
   })
 
   it('shows NotRead when SharePoint settings could not be read and Not reported or Unrecognised when missing or unknown', async () => {
@@ -444,6 +487,8 @@ describe('M365Page', () => {
     expect(within(screen.getByRole('row', { name: /External sharing level/ })).getByText('Unrecognised (futureMode)')).toHaveClass('text-warning')
     expect(within(screen.getByRole('row', { name: /Guests can reshare/ })).getByText('Not reported')).toHaveClass('text-warning')
     expect(within(screen.getByRole('row', { name: /Legacy authentication protocols/ })).getByText('Not reported')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Idle session sign-out/ })).getByText('Not reported')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Unmanaged device sync/ })).getByText('Not reported')).toHaveClass('text-warning')
   })
 
   it('shows Cross-tenant B2B access as blocked when targeting AllUsers', async () => {

@@ -162,7 +162,9 @@ func sharePointSharingAndLegacyAuth(f *facts) assessment {
 		{area: m365.AreaSharePoint, checkID: "M365-SPO-ANONYMOUS-LINKS", label: "SharePoint and OneDrive anonymous links"},
 		{area: m365.AreaSharePoint, checkID: "M365-SPO-GUEST-RESHARING", label: "SharePoint and OneDrive guest resharing"},
 		{area: m365.AreaSharePoint, checkID: "M365-SPO-LEGACY-AUTH", label: "SharePoint and OneDrive legacy authentication"},
-	}, "SharePoint and OneDrive: anonymous sharing links are disabled, guests cannot reshare items they do not own, and legacy authentication is blocked.")
+		{area: m365.AreaSharePoint, checkID: "M365-SPO-IDLE-SIGNOUT", label: "SharePoint and OneDrive idle session sign-out"},
+		{area: m365.AreaSharePoint, checkID: "M365-SPO-UNMANAGED-SYNC", label: "SharePoint and OneDrive unmanaged device sync"},
+	}, "SharePoint and OneDrive: anonymous sharing links are disabled, guests cannot reshare items they do not own, legacy authentication is blocked, idle web sessions sign out within 3 hours, and syncing is restricted to domain-joined devices.")
 }
 
 func connectedCloudService(f *facts, id string) (*cloud.Service, bool) {

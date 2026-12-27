@@ -27,6 +27,7 @@ const (
 
 	appSecretMaxAgeDays      = 180
 	appSecretMaxLifetimeDays = 365
+	spoIdleSignOutMaxSeconds = 10800
 )
 
 // EntraPolicySummary holds tenant-wide Entra ID authorisation policy settings.
@@ -78,11 +79,15 @@ type AuthMethodsSummary struct {
 	WeakMethodsAllUsers    []string `json:"weak_methods_all_users"`
 }
 
-// SharePointSummary holds tenant-wide SharePoint and OneDrive sharing and legacy auth settings.
+// SharePointSummary holds tenant-wide SharePoint and OneDrive sharing, legacy auth, idle sign-out and sync settings.
 type SharePointSummary struct {
-	SharingCapability          string `json:"sharing_capability,omitempty"`
-	ResharingByExternalUsers   *bool  `json:"resharing_by_external_users,omitempty"`
-	LegacyAuthProtocolsEnabled *bool  `json:"legacy_auth_protocols_enabled,omitempty"`
+	SharingCapability              string `json:"sharing_capability,omitempty"`
+	ResharingByExternalUsers       *bool  `json:"resharing_by_external_users,omitempty"`
+	LegacyAuthProtocolsEnabled     *bool  `json:"legacy_auth_protocols_enabled,omitempty"`
+	IdleSessionSignOutEnabled      *bool  `json:"idle_session_sign_out_enabled,omitempty"`
+	IdleSessionWarnAfterSeconds    int    `json:"idle_session_warn_after_seconds,omitempty"`
+	IdleSessionSignOutAfterSeconds int    `json:"idle_session_sign_out_after_seconds,omitempty"`
+	UnmanagedSyncAppRestricted     *bool  `json:"unmanaged_sync_app_restricted,omitempty"`
 }
 
 // CrossTenantSummary holds the default Entra ID cross-tenant inbound B2B collaboration and direct connect settings.
@@ -144,16 +149,40 @@ func (g graph) sharePointSettings(ctx context.Context, snap *Snapshot) error {
 		SharingCapability          string `json:"sharingCapability"`
 		ResharingByExternalUsers   *bool  `json:"isResharingByExternalUsersEnabled"`
 		LegacyAuthProtocolsEnabled *bool  `json:"isLegacyAuthProtocolsEnabled"`
+		IdleSessionSignOut         *struct {
+			IsEnabled             *bool `json:"isEnabled"`
+			WarnAfterInSeconds    int   `json:"warnAfterInSeconds"`
+			SignOutAfterInSeconds int   `json:"signOutAfterInSeconds"`
+		} `json:"idleSessionSignOut"`
+		UnmanagedSyncAppRestricted *bool `json:"isUnmanagedSyncAppForTenantRestricted"`
 	}
 	if err := g.get(ctx, "/v1.0/admin/sharepoint/settings", &resp); err != nil {
 		return err
 	}
-	snap.SharePoint = SharePointSummary{
+	sum := SharePointSummary{
 		SharingCapability:          strings.TrimSpace(resp.SharingCapability),
 		ResharingByExternalUsers:   resp.ResharingByExternalUsers,
 		LegacyAuthProtocolsEnabled: resp.LegacyAuthProtocolsEnabled,
+		UnmanagedSyncAppRestricted: resp.UnmanagedSyncAppRestricted,
 	}
+	if resp.IdleSessionSignOut != nil {
+		sum.IdleSessionSignOutEnabled = resp.IdleSessionSignOut.IsEnabled
+		sum.IdleSessionWarnAfterSeconds = resp.IdleSessionSignOut.WarnAfterInSeconds
+		sum.IdleSessionSignOutAfterSeconds = resp.IdleSessionSignOut.SignOutAfterInSeconds
+	}
+	snap.SharePoint = sum
 	return nil
+}
+
+func formatIdleDuration(seconds int) string {
+	switch {
+	case seconds%3600 == 0:
+		return countOf(seconds/3600, "hour", "hours")
+	case seconds%60 == 0:
+		return countOf(seconds/60, "minute", "minutes")
+	default:
+		return countOf(seconds, "second", "seconds")
+	}
 }
 
 func (g graph) entraAuthorizationPolicy(ctx context.Context, snap *Snapshot) error {
@@ -1105,6 +1134,57 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaSharePoint, "fail", "SharePoint and OneDrive accept legacy authentication protocols.", spoLegacy)
 	default:
 		addWithState(AreaSharePoint, "pass", "SharePoint and OneDrive block legacy authentication protocols.", spoLegacy)
+	}
+
+	spoIdle := M365Finding{
+		CheckID:     "M365-SPO-IDLE-SIGNOUT",
+		Domain:      "SharePoint & OneDrive",
+		Severity:    "medium",
+		Title:       "Sign out idle SharePoint and OneDrive web sessions",
+		Remediation: "In the SharePoint admin centre, under Policies > Access control > Idle session sign-out, turn on automatic sign-out for inactive users after 3 hours or less.",
+		Frameworks:  []string{"CIS M365 7.2.10"},
+	}
+	switch {
+	case s.Coverage[AreaSharePoint].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaSharePoint, spoIdle))
+	case s.SharePoint.IdleSessionSignOutEnabled == nil:
+		spoIdle.Status = "not_assessed"
+		spoIdle.CurrentValue = "Microsoft Graph did not return idleSessionSignOut.isEnabled in the SharePoint tenant settings."
+		spoIdle.Remediation = "Verify the app has SharePointTenantSettings.Read.All with admin consent, then sync again."
+		findings = append(findings, spoIdle)
+	case !*s.SharePoint.IdleSessionSignOutEnabled:
+		addWithState(AreaSharePoint, "fail", "Idle session sign-out is disabled for SharePoint and OneDrive web sessions.", spoIdle)
+	case s.SharePoint.IdleSessionSignOutAfterSeconds <= 0:
+		spoIdle.Status = "not_assessed"
+		spoIdle.CurrentValue = "Idle session sign-out is enabled, but Microsoft Graph did not return a valid signOutAfterInSeconds timeout."
+		spoIdle.Remediation = "Review idle session sign-out settings in the SharePoint admin centre, then sync again."
+		findings = append(findings, spoIdle)
+	case s.SharePoint.IdleSessionSignOutAfterSeconds > spoIdleSignOutMaxSeconds:
+		addWithState(AreaSharePoint, "fail", fmt.Sprintf("Idle session sign-out is set to %s, longer than the 3-hour limit.", formatIdleDuration(s.SharePoint.IdleSessionSignOutAfterSeconds)), spoIdle)
+	default:
+		addWithState(AreaSharePoint, "pass", fmt.Sprintf("Idle SharePoint and OneDrive sessions sign out after %s.", formatIdleDuration(s.SharePoint.IdleSessionSignOutAfterSeconds)), spoIdle)
+	}
+
+	spoSync := M365Finding{
+		CheckID:     "M365-SPO-UNMANAGED-SYNC",
+		Domain:      "SharePoint & OneDrive",
+		Severity:    "medium",
+		Title:       "Restrict SharePoint and OneDrive sync to domain-joined devices",
+		Remediation: "In the SharePoint admin centre, under Settings > OneDrive Sync, allow syncing only on PCs joined to specific domains.",
+		Frameworks:  []string{"CIS M365 7.2.11"},
+	}
+	switch {
+	case s.Coverage[AreaSharePoint].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaSharePoint, spoSync))
+	case s.SharePoint.UnmanagedSyncAppRestricted == nil:
+		spoSync.Status = "not_assessed"
+		spoSync.CurrentValue = "Microsoft Graph did not return isUnmanagedSyncAppForTenantRestricted in the SharePoint tenant settings."
+		spoSync.Remediation = "Verify the app has SharePointTenantSettings.Read.All with admin consent, then sync again."
+		findings = append(findings, spoSync)
+	case *s.SharePoint.UnmanagedSyncAppRestricted:
+		addWithState(AreaSharePoint, "pass", "SharePoint and OneDrive sync is restricted to domain-joined devices.", spoSync)
+	default:
+		addWithState(AreaSharePoint, "fail", "Unmanaged devices can sync SharePoint and OneDrive libraries.", spoSync)
 	}
 
 	// 6. Entra ID default cross-tenant inbound B2B collaboration and direct connect policies.

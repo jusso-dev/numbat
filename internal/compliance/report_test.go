@@ -361,7 +361,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		DeviceRegistration: m365.DeviceRegistrationSummary{MultiFactorAuthConfiguration: "required", LocalAdminPasswordEnabled: &yes},
 		CrossTenant:        m365.CrossTenantSummary{IsServiceDefault: &no, B2BInboundUsersAccessType: "blocked", B2BInboundAllUsersTarget: &yes, B2BDirectInboundUsersAccessType: "blocked", B2BDirectInboundAllUsersTarget: &yes},
 		AuthMethods:        m365.AuthMethodsSummary{PolicyMigrationState: "migrationComplete", SMSEnabledAllUsers: &yes, VoiceEnabledAllUsers: &no},
-		SharePoint:  m365.SharePointSummary{SharingCapability: "externalUserAndGuestSharing", ResharingByExternalUsers: &yes, LegacyAuthProtocolsEnabled: &no},
+		SharePoint:  m365.SharePointSummary{SharingCapability: "externalUserAndGuestSharing", ResharingByExternalUsers: &yes, LegacyAuthProtocolsEnabled: &no, IdleSessionSignOutEnabled: &yes, IdleSessionSignOutAfterSeconds: 3600, UnmanagedSyncAppRestricted: &yes},
 		Findings: []m365.M365Finding{
 			{CheckID: "M365-PASS", Title: "Passing check", Status: "pass", CurrentValue: "Fine.", Remediation: "Nothing."},
 			{CheckID: "M365-FAIL", Title: "Failing check", Status: "fail", CurrentValue: "Broken.", Remediation: "Fix it."},
@@ -383,7 +383,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		"<td>Device registration and LAPS</td><td>MFA to join devices: required. Entra LAPS: enabled.</td>",
 		"SMS: on for all users. Voice: not on for all users. Unified policy migration: complete.",
 		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: blocked for unlisted external organisations. Inbound direct connect: blocked for unlisted external organisations.</td>",
-		"External sharing: anonymous links allowed. Guest resharing: allowed. Legacy auth: blocked.",
+		"External sharing: anonymous links allowed. Guest resharing: allowed. Legacy auth: blocked. Idle sign-out: enabled (1 hour). Unmanaged sync: blocked.",
 		"<h3>Microsoft 365 checks</h3>",
 		`<td class="id">M365-PASS</td><td>Passing check</td><td class="id">Met</td>`,
 		`<td class="id">M365-FAIL</td><td>Failing check</td><td class="id">Not met</td>`,
@@ -410,7 +410,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		"<td>Device registration and LAPS</td><td>MFA to join devices: Not reported. Entra LAPS: Not reported.</td>",
 		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: Not reported. Inbound direct connect: Not reported.</td>",
 		"SMS: Not reported. Voice: Not reported. Unified policy migration: Not reported.",
-		"External sharing: Unrecognised (customMode). Guest resharing: Not reported. Legacy auth: Not reported.",
+		"External sharing: Unrecognised (customMode). Guest resharing: Not reported. Legacy auth: Not reported. Idle sign-out: Not reported. Unmanaged sync: Not reported.",
 	} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("the technical report has no %q", want)

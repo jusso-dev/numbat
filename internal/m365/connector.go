@@ -522,6 +522,8 @@ func buildDemoSnapshot() *Snapshot {
 	voiceAllUsers := false
 	spoResharing := true
 	spoLegacyAuth := false
+	spoIdleEnabled := true
+	spoSyncRestricted := true
 	ctServiceDefault := false
 	ctAllUsers := true
 	snap := &Snapshot{
@@ -655,9 +657,13 @@ func buildDemoSnapshot() *Snapshot {
 			B2BDirectInboundAllUsersTarget:  &ctAllUsers,
 		},
 		SharePoint: SharePointSummary{
-			SharingCapability:          "externalUserAndGuestSharing",
-			ResharingByExternalUsers:   &spoResharing,
-			LegacyAuthProtocolsEnabled: &spoLegacyAuth,
+			SharingCapability:              "externalUserAndGuestSharing",
+			ResharingByExternalUsers:       &spoResharing,
+			LegacyAuthProtocolsEnabled:     &spoLegacyAuth,
+			IdleSessionSignOutEnabled:      &spoIdleEnabled,
+			IdleSessionWarnAfterSeconds:    300,
+			IdleSessionSignOutAfterSeconds: 3600,
+			UnmanagedSyncAppRestricted:     &spoSyncRestricted,
 		},
 		ExchangeEmail: ExchangeEmailSummary{
 			SafeLinksEnabled:       true,
