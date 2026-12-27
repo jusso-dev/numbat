@@ -438,6 +438,20 @@ func evaluateM365Findings(s *Snapshot) []M365Finding {
 		Frameworks:  []string{"CIS M365 5.2.2.9"},
 	})
 
+	policy(ca.SignInRiskEnforced, ca.SignInRisk, "handles them", "Blocked or requires MFA for high-risk sign-ins.", "No policy blocks or requires MFA for high-risk sign-ins.", M365Finding{
+		CheckID: "M365-CA-SIGNIN-RISK", Domain: "Entra ID", Severity: "medium",
+		Title:       "Block or require MFA for high-risk sign-ins",
+		Remediation: "Add a Conditional Access policy for all users and all apps that blocks or requires MFA on high-risk sign-ins (requires Microsoft Entra ID P2). Leave out only your emergency accounts.",
+		Frameworks:  []string{"CIS M365 5.2.2.6"},
+	})
+
+	policy(ca.UserRiskEnforced, ca.UserRisk, "handles them", "Blocked or requires MFA and password change for high-risk users.", "No policy blocks or requires a password change for high-risk users.", M365Finding{
+		CheckID: "M365-CA-USER-RISK", Domain: "Entra ID", Severity: "medium",
+		Title:       "Block or require password change for high-risk users",
+		Remediation: "Add a Conditional Access policy for all users and all apps that blocks high-risk users or requires MFA and a password change (requires Microsoft Entra ID P2). Leave out only your emergency accounts.",
+		Frameworks:  []string{"CIS M365 5.2.2.7"},
+	})
+
 	rules := "Every managed device does."
 	if s.Intune.NonCompliantCount > 0 || s.Intune.TotalDevices == 0 {
 		rules = fmt.Sprintf("%d of %d managed devices do not.", s.Intune.NonCompliantCount, s.Intune.TotalDevices)
@@ -644,6 +658,7 @@ func buildDemoSnapshot() *Snapshot {
 			LegacyAuthBlocked:   true,
 			AdminMFAEnforced:    true,
 			AllUsersMFAEnforced: true,
+			SignInRiskEnforced:  true,
 			AdminMFA:            Reach{ReportOnly: true},
 			ManagedDevice:       Reach{ReportOnly: true},
 			Policies: []CAPolicy{

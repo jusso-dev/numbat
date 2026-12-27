@@ -106,7 +106,7 @@ func BuildConditionalAccessTemplates(snap *Snapshot) []ConditionalAccessTemplate
 	everyoneStatus, everyoneName := detected(ca.AllUsersMFAEnforced, ca.EveryoneMFA)
 	adminStatus, adminName := detected(ca.PhishingResistantAdmins, ca.AdminMFA)
 	deviceStatus, deviceName := detected(ca.CompliantDeviceEnforced, ca.ManagedDevice)
-	riskStatus, riskName := similar("high-risk")
+	riskStatus, riskName := detected(ca.SignInRiskEnforced, ca.SignInRisk)
 	infoStatus, infoName := similar("security info")
 	tokenStatus, tokenName := similar("token protection")
 	againStatus, againName := similar("sign-in frequency")

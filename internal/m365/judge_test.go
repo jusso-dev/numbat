@@ -381,3 +381,56 @@ func TestAPolicyThatOnlyTheBetaVersionHasIsNotForgotten(t *testing.T) {
 		t.Errorf("%d policies, %+v", snap.ConditionalAccess.TotalPolicies, f)
 	}
 }
+
+func TestConditionalAccessRiskPolicies(t *testing.T) {
+	riskPolicy := func(name, state, extraCond, controls string) string {
+		return `{"displayName":"` + name + `","state":"` + state + `","conditions":{"applications":{"includeApplications":["All"]},"users":{"includeUsers":["All"]}` + extraCond + `},"grantControls":{` + controls + `}}`
+	}
+	signInCases := []struct {
+		name     string
+		routes   map[string]string
+		want     string
+		contains string
+	}{
+		{"block high sign-in risk", map[string]string{caPath: policies(riskPolicy("SIR Block", "enabled", `,"signInRiskLevels":["high"]`, `"operator":"OR","builtInControls":["block"]`))}, "pass", ""},
+		{"mfa medium and high sign-in risk", map[string]string{caPath: policies(riskPolicy("SIR MFA", "enabled", `,"signInRiskLevels":["medium","high"]`, `"operator":"OR","builtInControls":["mfa"]`))}, "pass", ""},
+		{"medium only misses high", map[string]string{caPath: policies(riskPolicy("SIR Med", "enabled", `,"signInRiskLevels":["medium"]`, `"operator":"OR","builtInControls":["block"]`))}, "fail", "No policy"},
+		{"mixed sign-in and user risk rejected", map[string]string{caPath: policies(riskPolicy("Mixed", "enabled", `,"signInRiskLevels":["high"],"userRiskLevels":["high"]`, `"operator":"OR","builtInControls":["block"]`))}, "fail", "No policy"},
+		{"report-only sign-in risk", map[string]string{caPath: policies(riskPolicy("SIR RO", "enabledForReportingButNotEnforced", `,"signInRiskLevels":["high"]`, `"operator":"OR","builtInControls":["block"]`))}, "fail", "only reports"},
+		{"excluded user not assessed", map[string]string{caPath: policies(`{"displayName":"SIR Excl","state":"enabled","conditions":{"applications":{"includeApplications":["All"]},"users":{"includeUsers":["All"],"excludeUsers":["alice"]},"signInRiskLevels":["high"]},"grantControls":{"operator":"OR","builtInControls":["block"]}}`)}, "not_assessed", "1 person"},
+		{"security defaults do not satisfy sign-in risk", map[string]string{graph1 + "policies/identitySecurityDefaultsEnforcementPolicy": `{"isEnabled":true}`}, "fail", "No policy"},
+	}
+	for _, tc := range signInCases {
+		t.Run("signIn/"+tc.name, func(t *testing.T) {
+			snap := syncTenant(t, tc.routes, nil)
+			f := finding(snap, "M365-CA-SIGNIN-RISK")
+			if f.Status != tc.want || (tc.contains != "" && !strings.Contains(f.CurrentValue, tc.contains)) {
+				t.Errorf("%s: got %s (%s), want %s containing %q", tc.name, f.Status, f.CurrentValue, tc.want, tc.contains)
+			}
+		})
+	}
+
+	userCases := []struct {
+		name     string
+		routes   map[string]string
+		want     string
+		contains string
+	}{
+		{"block high user risk", map[string]string{caPath: policies(riskPolicy("UR Block", "enabled", `,"userRiskLevels":["high"]`, `"operator":"OR","builtInControls":["block"]`))}, "pass", ""},
+		{"mfa AND passwordChange", map[string]string{caPath: policies(riskPolicy("UR AND", "enabled", `,"userRiskLevels":["high"]`, `"operator":"AND","builtInControls":["mfa","passwordChange"]`))}, "pass", ""},
+		{"mfa OR passwordChange fails", map[string]string{caPath: policies(riskPolicy("UR OR", "enabled", `,"userRiskLevels":["high"]`, `"operator":"OR","builtInControls":["mfa","passwordChange"]`))}, "fail", "No policy"},
+		{"mfa alone fails", map[string]string{caPath: policies(riskPolicy("UR MFA", "enabled", `,"userRiskLevels":["high"]`, `"operator":"OR","builtInControls":["mfa"]`))}, "fail", "No policy"},
+		{"mixed sign-in and user risk rejected", map[string]string{caPath: policies(riskPolicy("Mixed", "enabled", `,"signInRiskLevels":["high"],"userRiskLevels":["high"]`, `"operator":"OR","builtInControls":["block"]`))}, "fail", "No policy"},
+		{"report-only user risk", map[string]string{caPath: policies(riskPolicy("UR RO", "enabledForReportingButNotEnforced", `,"userRiskLevels":["high"]`, `"operator":"OR","builtInControls":["block"]`))}, "fail", "only reports"},
+		{"security defaults do not satisfy user risk", map[string]string{graph1 + "policies/identitySecurityDefaultsEnforcementPolicy": `{"isEnabled":true}`}, "fail", "No policy"},
+	}
+	for _, tc := range userCases {
+		t.Run("user/"+tc.name, func(t *testing.T) {
+			snap := syncTenant(t, tc.routes, nil)
+			f := finding(snap, "M365-CA-USER-RISK")
+			if f.Status != tc.want || (tc.contains != "" && !strings.Contains(f.CurrentValue, tc.contains)) {
+				t.Errorf("%s: got %s (%s), want %s containing %q", tc.name, f.Status, f.CurrentValue, tc.want, tc.contains)
+			}
+		})
+	}
+}

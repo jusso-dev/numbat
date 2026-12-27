@@ -68,6 +68,10 @@ func TestRenderConditionalAccessDeployPS1EnforcesBreakGlassAndReportOnly(t *test
 func TestAPolicyIsNotBelievedBecauseOfItsName(t *testing.T) {
 	snap := buildDemoSnapshot()
 	snap.ConditionalAccess.LegacyAuthBlocked = false
+	snap.ConditionalAccess.SignInRiskEnforced = false
+	snap.ConditionalAccess.Policies = append(snap.ConditionalAccess.Policies, CAPolicy{
+		ID: "ca-name-only", DisplayName: "Admin Sign-In Frequency Policy", State: "enabled",
+	})
 	status := func(id string) ConditionalAccessTemplate {
 		for _, tpl := range BuildConditionalAccessTemplates(snap) {
 			if tpl.ID == id {
@@ -84,11 +88,14 @@ func TestAPolicyIsNotBelievedBecauseOfItsName(t *testing.T) {
 	if got := status("CA-BASE-02").StatusInTenant; got != "report_only" {
 		t.Errorf("the report-only policy for administrators was reported as %s", got)
 	}
-	if got := status("CA-BASE-04"); got.StatusInTenant != "similar" || got.SimilarPolicy == "" {
+	if got := status("CA-BASE-04").StatusInTenant; got != "missing" {
+		t.Errorf("a policy called high-risk was trusted by name instead of real judging: %s", got)
+	}
+	if got := status("CA-BASE-08"); got.StatusInTenant != "similar" || got.SimilarPolicy == "" {
 		t.Errorf("a policy with a similar name should be named, not trusted: %+v", got)
 	}
 	snap.Coverage[AreaConditionalAccess] = AreaStatus{Status: AreaNoPermission}
-	for _, id := range []string{"CA-BASE-01", "CA-BASE-04"} {
+	for _, id := range []string{"CA-BASE-01", "CA-BASE-04", "CA-BASE-08"} {
 		if got := status(id).StatusInTenant; got != "unknown" {
 			t.Errorf("%s was reported as %s without reading Conditional Access", id, got)
 		}
@@ -118,7 +125,7 @@ func TestTheTemplatesDoWhatTheySay(t *testing.T) {
 		}), nil)
 	}
 	for id, check := range map[string]string{
-		"CA-BASE-01": "M365-CA-LEGACY-AUTH", "CA-BASE-02": "M365-CA-PRMFA-ADMINS", "CA-BASE-07": "M365-CA-MFA-EVERYONE",
+		"CA-BASE-01": "M365-CA-LEGACY-AUTH", "CA-BASE-02": "M365-CA-PRMFA-ADMINS", "CA-BASE-04": "M365-CA-SIGNIN-RISK", "CA-BASE-07": "M365-CA-MFA-EVERYONE",
 	} {
 		if f := finding(turnOn(id), check); f.Status != "pass" {
 			t.Errorf("%s does not pass its own check: %+v", id, f)

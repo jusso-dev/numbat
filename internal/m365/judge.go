@@ -10,7 +10,7 @@ import (
 
 // JudgingRules goes up when Conditional Access or MFA is judged differently. What an earlier version concluded is then not
 // shown, and the tenant is read again.
-const JudgingRules = 4
+const JudgingRules = 5
 
 // Reach is how far a requirement goes when it is not for everyone.
 type Reach struct {
@@ -244,6 +244,21 @@ func (p *caPolicy) special() bool {
 		c.AuthenticationFlows != nil && c.AuthenticationFlows.TransferMethods != "" && c.AuthenticationFlows.TransferMethods != "none"
 }
 
+func (p *caPolicy) matchesRisk(r *requirement) bool {
+	c := p.Conditions
+	if given(c.InsiderRiskLevels) || c.AuthenticationFlows != nil && c.AuthenticationFlows.TransferMethods != "" && c.AuthenticationFlows.TransferMethods != "none" {
+		return false
+	}
+	switch {
+	case r.signInRisk:
+		return has(c.SignInRiskLevels, "high") && len(c.UserRiskLevels) == 0
+	case r.userRisk:
+		return has(c.UserRiskLevels, "high") && len(c.SignInRiskLevels) == 0
+	default:
+		return !p.special()
+	}
+}
+
 // unknownPlatform stands for what Microsoft does not recognise, such as ChromeOS. Only a policy for every platform has it.
 const unknownPlatform = "unknown"
 
@@ -346,10 +361,12 @@ func (t *tenantPolicies) peopleLeftOut(p *caPolicy) []string {
 
 // requirement is what a tenant should ask for, and of whom.
 type requirement struct {
-	met     func(*caPolicy) bool // the policy asks for it
-	admins  bool                 // it is for administrators, and not for everyone
-	office  bool                 // it is for email and files, and not for every app
-	clients []string             // the kinds of app that it is for
+	met        func(*caPolicy) bool // the policy asks for it
+	admins     bool                 // it is for administrators, and not for everyone
+	office     bool                 // it is for email and files, and not for every app
+	signInRisk bool                 // it targets high-risk sign-ins
+	userRisk   bool                 // it targets high-risk users
+	clients    []string             // the kinds of app that it is for
 }
 
 func (r *requirement) apps(p *caPolicy) bool {
@@ -501,13 +518,17 @@ func harmless(own, filled string) bool {
 func (t *tenantPolicies) judge(r *requirement) (best Reach, found bool) {
 	var fillers []*caPolicy
 	for i := range t.list {
-		if p := &t.list[i]; p.State == "enabled" && !p.special() && (r.met(p) || p.blocks()) {
+		p := &t.list[i]
+		if p.State != "enabled" {
+			continue
+		}
+		if (p.matchesRisk(r) && (r.met(p) || p.blocks())) || ((r.signInRisk || r.userRisk) && !p.special() && p.blocks()) {
 			fillers = append(fillers, p)
 		}
 	}
 	fewest := 0
 	for _, p := range fillers {
-		if !r.met(p) || !r.candidate(p) {
+		if !p.matchesRisk(r) || !r.met(p) || !r.candidate(p) {
 			continue
 		}
 		open := t.holes(p, r)
@@ -618,7 +639,7 @@ func (t *tenantPolicies) judgeAll(ca *ConditionalAccessSummary) {
 		}
 		reach.ReportOnly = slices.ContainsFunc(t.list, func(p caPolicy) bool {
 			who := p.everyone() || r.admins && slices.ContainsFunc(p.Conditions.Users.IncludeRoles, isAdminRole)
-			return p.State == "enabledForReportingButNotEnforced" && !p.special() && r.met(&p) && r.candidate(&p) && who
+			return p.State == "enabledForReportingButNotEnforced" && p.matchesRisk(&r) && r.met(&p) && r.candidate(&p) && who
 		})
 		return reach, false
 	}
@@ -645,6 +666,14 @@ func (t *tenantPolicies) judgeAll(ca *ConditionalAccessSummary) {
 		return p.requires("block", anyMFA, strongMFA, "compliantDevice", "domainJoinedDevice")
 	}
 	ca.LegacyAuth, ca.LegacyAuthBlocked = ask(requirement{met: stops, clients: oldClients})
+
+	riskSignIn := func(p *caPolicy) bool { return p.requires("block", anyMFA, strongMFA) }
+	ca.SignInRisk, ca.SignInRiskEnforced = ask(requirement{met: riskSignIn, clients: modernClients, signInRisk: true})
+
+	riskUser := func(p *caPolicy) bool {
+		return p.blocks() || (p.requires("passwordChange") && p.requires(anyMFA, strongMFA))
+	}
+	ca.UserRisk, ca.UserRiskEnforced = ask(requirement{met: riskUser, clients: modernClients, userRisk: true})
 }
 
 // AndList joins words the way people do, such as "guests, 2 apps and trusted locations".

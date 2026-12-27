@@ -360,6 +360,8 @@ type ConditionalAccessSummary struct {
 	AdminMFAEnforced        bool `json:"admin_mfa_enforced"`
 	PhishingResistantAdmins bool `json:"phishing_resistant_admins"`
 	CompliantDeviceEnforced bool `json:"compliant_device_enforced"`
+	SignInRiskEnforced      bool `json:"sign_in_risk_enforced"`
+	UserRiskEnforced        bool `json:"user_risk_enforced"`
 	// CompliantDevicePartly is set when a policy requires a managed device, but only for some people or systems.
 	CompliantDevicePartly bool `json:"compliant_device_partly,omitempty"`
 	// ExclusionsUnread is set when a policy leaves out a group whose members could not be read. The emergency accounts
@@ -373,6 +375,8 @@ type ConditionalAccessSummary struct {
 	AdminMFA      Reach      `json:"admin_mfa"` // MFA that resists phishing
 	LegacyAuth    Reach      `json:"legacy_auth"`
 	ManagedDevice Reach      `json:"managed_device"`
+	SignInRisk    Reach      `json:"sign_in_risk"`
+	UserRisk      Reach      `json:"user_risk"`
 	Policies      []CAPolicy `json:"policies"`
 }
 
