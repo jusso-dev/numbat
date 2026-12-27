@@ -1,0 +1,57 @@
+import type { M365Area, M365Coverage, M365Snapshot } from '../lib/types'
+
+const AREA_LABEL: Record<M365Area, string> = {
+  secure_score: 'Microsoft Secure Score',
+  intune: 'Intune devices',
+  conditional_access: 'Conditional Access',
+  mfa_registration: 'MFA registration',
+  privileged_roles: 'Administrator roles',
+  email_authentication: 'SPF, DKIM and DMARC',
+  exchange_protection: 'Safe Links and Safe Attachments',
+  defender: 'Defender for Endpoint',
+  app_credentials: 'App secrets and permissions',
+}
+
+/** Older snapshots have no coverage, and nothing can be claimed about them. */
+export function isCovered(coverage: M365Coverage | undefined, area: M365Area): boolean {
+  return coverage?.[area]?.status === 'ok'
+}
+
+/** Shown in place of a list that could not be read, so it never looks empty or clean. */
+export function NotRead({ coverage, area }: { coverage?: M365Coverage; area: M365Area }) {
+  return <p className="mt-2 text-sm text-warning">Numbat could not read this. {coverage?.[area]?.detail}</p>
+}
+
+/** Lists what the last sync could not read, and what would fix it. */
+export function M365CoverageGaps({ coverage }: { coverage?: M365Coverage }) {
+  const gaps = Object.entries(coverage ?? {}).filter(([, s]) => s.status !== 'ok') as [M365Area, NonNullable<M365Coverage[M365Area]>][]
+  if (gaps.length === 0) return null
+  return (
+    <section className="rounded-lg border border-warning-rule bg-warning-tint px-5 py-4 text-sm text-warning">
+      <h3 className="font-semibold">What Numbat could not read</h3>
+      <p className="mt-1">Nothing below counts these as good.</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5">
+        {gaps.map(([area, s]) => (
+          <li key={area}>
+            {AREA_LABEL[area]}. {s.detail}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+export function M365NotConnected({ snap, action }: { snap: M365Snapshot; action?: React.ReactNode }) {
+  return (
+    <div className="space-y-3 text-sm text-ink-2">
+      <h2 className="text-lg font-semibold text-ink">Microsoft 365 is not connected</h2>
+      <p>{snap.coverage?.conditional_access?.detail}</p>
+      <p>
+        Register an app in Entra ID with read-only Microsoft Graph permissions, then set{' '}
+        <code className="font-mono text-xs">NUMBAT_GRAPH_TENANT_ID</code>, <code className="font-mono text-xs">NUMBAT_GRAPH_CLIENT_ID</code> and{' '}
+        <code className="font-mono text-xs">NUMBAT_GRAPH_CLIENT_SECRET</code> on the server. Until then, Compliance shows controls that depend on Microsoft 365 as having no evidence.
+      </p>
+      {action}
+    </div>
+  )
+}

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<title>{{.Title}}, {{.OrganisationName}}</title>
+<style>
+  body { margin: 0; padding: 32px 24px; background: #fff; color: #2c3850; font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; }
+  .logo svg { display: block; height: 32px; margin: 0 0 40px; }
+  h1 { margin: 0; font-size: 28px; line-height: 1.2; color: #14213d; }
+  h2 { margin: 40px 0 8px; font-size: 18px; color: #14213d; break-after: avoid; }
+  h3 { margin: 24px 0 4px; font-size: 14px; color: #14213d; break-after: avoid; }
+  p { margin: 0 0 8px; max-width: 70ch; }
+  ul, ol { margin: 0 0 8px; padding-left: 22px; }
+  li { margin: 4px 0; max-width: 70ch; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 0; font-size: 13px; }
+  th, td { padding: 8px 12px 8px 0; border-bottom: 1px solid #dde2ea; text-align: left; vertical-align: top; }
+  th { color: #525c70; font-weight: 600; }
+  tr { break-inside: avoid; }
+  thead { display: table-header-group; }
+  table + p { margin-top: 12px; }
+  h2 + p, h3 + p { break-after: avoid; }
+  .id { white-space: nowrap; }
+  .asks { width: 33%; }
+  .shows { width: 43%; }
+  .short th.n { white-space: normal; }
+  .system { min-width: 12em; }
+  .contents { columns: 2; padding: 0; list-style: none; }
+  .contents li { margin: 0 0 4px; }
+  .contents a { color: inherit; }
+  td.n, th.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .about { margin: 8px 0 0; color: #525c70; }
+  .lead li { font-size: 16px; margin: 8px 0; }
+  .quiet { color: #525c70; }
+  .bad { color: #a3141a; font-weight: 600; }
+  .good { color: #1b5e40; }
+  .path { break-inside: avoid; border-top: 1px solid #dde2ea; padding: 12px 0; }
+  .path h3 { margin-top: 0; }
+  code { font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+  footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #c3cad6; color: #525c70; font-size: 12px; break-before: avoid; break-inside: avoid; }
+  @page {
+    size: A4; margin: 18mm 16mm 20mm;
+    @bottom-left { content: "{{.Title}}, {{.OrganisationName}}"; font: 8pt -apple-system, "Segoe UI", Arial, sans-serif; color: #525c70; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt -apple-system, "Segoe UI", Arial, sans-serif; color: #525c70; }
+  }
+  @media print { body { padding: 0; font-size: 10.5pt; } table { font-size: 9pt; } .lead li { font-size: 12pt; } .logo svg { margin-bottom: 24px; } h2 { margin-top: 28px; } a { color: inherit; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo">{{logo}}</div>
+  <h1>{{.Title}}</h1>
+  <p class="about">{{.OrganisationName}}. {{dateTime .GeneratedAt}}. Prepared by {{.GeneratedBy}} with Numbat.</p>
+
+  <h2>In short</h2>
+  <ul class="lead">{{range .Summary}}<li>{{.}}</li>{{end}}</ul>
+  {{if not .Board}}<h3>Contents</h3>
+  <ul class="contents"></ul>{{end}}
+
+  {{with .Fixes}}{{if .Steps}}
+  <h2>Do these first</h2>
+  <p>Each one closes at least one way in. They are in the order that closes the most, soonest.</p>
+  <table>
+    <thead><tr><th class="n">&nbsp;</th><th>Fix</th><th class="n">Closes</th><th class="n">Closed so far</th></tr></thead>
+    <tbody>
+    {{range .Steps}}<tr><td class="n">{{.Order}}</td><td><strong>{{.ChokePoint.Title}}</strong><br>{{.ChokePoint.Remediation.Summary}}{{if .ChokePoint.Remediation.AutoHealReady}} Auto-Heal can do this.{{end}}</td><td class="n">{{if .NewlyBrokenCount}}{{.NewlyBrokenCount}}{{else}}With the next{{end}}</td><td class="n">{{.CumulativeBrokenCount}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{end}}{{end}}
+
+  {{if .Board}}{{with .CriticalPaths}}
+  <h2>What could happen today</h2>
+  <p>Someone outside the organisation could do each of these now.</p>
+  {{range .}}<div class="path"><h3>{{.Title}}</h3><p>{{.BusinessRisk}}</p>{{with $.Owner .ID}}<p class="quiet">Responsible: {{.}}</p>{{end}}</div>
+  {{end}}{{end}}{{end}}
+
+  {{with .EssentialEight}}
+  <h2>Essential Eight: {{level $.Compliance.EssentialEightOverallML}}</h2>
+  <p>A level is met only when every requirement at that level has live evidence or a current attestation from a named person.</p>
+  <table>
+    <thead><tr><th>Strategy</th><th>Level 1</th><th>Level 2</th><th>Level 3</th><th>Next step</th></tr></thead>
+    <tbody>
+    {{range $.Compliance.EssentialEightMatrix}}<tr><td><strong>{{.Name}}</strong></td>{{range .Levels}}<td class="id">{{with levelMet .}}<span class="{{if eq . "Met"}}good{{else}}bad{{end}}">{{.}}</span>{{else}}<span class="quiet">No evidence</span>{{end}}</td>{{end}}<td>{{.NextAction}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{end}}
+
+  {{with .Essentials}}
+  <h2>ASD Essentials for enterprise IT</h2>
+  <p>These are the ratings that assessors gave, counted by principle as ASD sets out. A principle is as good as its weakest action. One that has not been assessed is not a failure, and adds nothing to the percentage. Phases are the order ASD recommends, not a level.</p>
+  <table>
+    <thead><tr><th>Phase</th><th>Domain</th><th class="n">Fully effective</th><th class="n">Partially effective</th><th class="n">Not effective</th><th class="n">Effective</th><th class="n">Not assessed</th></tr></thead>
+    <tbody>
+    {{range .Assessment.Domains}}<tr><td>{{phase .Phase}}</td><td><strong>{{.Name}}</strong></td><td class="n">{{.FullyEffective}}</td><td class="n">{{.PartiallyEffective}}</td><td class="n">{{if .NotEffective}}<span class="bad">{{.NotEffective}}</span>{{else}}0{{end}}</td><td class="n">{{with .Percent}}{{.}}%{{else}}N/A{{end}}</td><td class="n">{{.NotAssessed}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{with .Gaps}}
+  <h3>What holds the ratings back</h3>
+  <table>
+    <thead><tr><th>Domain</th><th>Action</th><th>Rating</th><th>Why</th></tr></thead>
+    <tbody>
+    {{range (first (or (and $.Board 5) 1000) .)}}<tr><td>{{.Domain}}</td><td><strong>{{.Principle}}</strong><br>{{.Action}}</td><td>{{if ne .Rating "Partially effective"}}<span class="bad">{{.Rating}}</span>{{else}}{{.Rating}}{{end}}</td><td>{{.Reason}}<br><span class="quiet">{{.By}}, {{date .At}}</span></td></tr>
+    {{end}}</tbody>
+  </table>
+  {{if and $.Board (gt (len .) 5)}}<p class="quiet">These are the first 5 of {{len .}}. The report for assessors has them all.</p>{{end}}
+  {{end}}
+  <p class="quiet">{{.Framework.Name}}, version {{.Framework.Version}}. © Commonwealth of Australia 2026, used under CC BY 4.0.</p>
+  {{end}}
+
+  {{with .OtherFrameworks}}
+  <h2>Other frameworks</h2>
+  <p>Numbat checks the technical controls it can see. These results are counts of checks, not scores for the whole framework.</p>
+  <table>
+    <thead><tr><th>Framework</th><th>Result</th><th>What was checked</th></tr></thead>
+    <tbody>
+    {{range .}}<tr><td><strong>{{.Name}}</strong></td><td><span class="id">{{.Result}}</span>{{if .NotAssessed}}, {{.NotAssessed}} without evidence{{end}}</td><td>{{.Coverage}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{end}}
+
+  {{with .AttackPathAssignments}}
+  <h2>Who is responsible</h2>
+  <table>
+    <thead><tr><th>Attack path</th><th>Person</th><th>Due</th></tr></thead>
+    <tbody>
+    {{range .}}<tr><td>{{$.PathTitle .PathID}}{{with .Notes}}<br><span class="quiet">{{.}}</span>{{end}}</td><td>{{.OwnerEmail}}</td><td>{{date .DueAt}}{{if .Overdue}} <span class="bad">Overdue</span>{{end}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{end}}
+
+  {{with .Updates}}
+  <h2>{{if $.Board}}Most urgent updates{{else}}Updates to install{{end}}</h2>
+  <table>
+    <thead><tr><th>Software</th><th>What to do</th><th class="n">Vulnerabilities</th><th class="n">Used in attacks</th><th class="n">Endpoints</th><th class="n">Overdue on</th></tr></thead>
+    <tbody>
+    {{range (limit (or (and $.Board 10) 1000) .)}}<tr><td><strong>{{.Software}}</strong></td><td>{{.Instruction}}</td><td class="n">{{.CVEs}}</td><td class="n">{{len .Exploited}}</td><td class="n">{{len .Endpoints}}</td><td class="n">{{if .Overdue}}<span class="bad">{{.Overdue}}</span>{{else}}0{{end}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{if and $.Board (gt (len .) 10)}}<p class="quiet">These are the 10 most urgent of {{len .}}.</p>{{end}}
+  <p class="quiet">Numbat allows 48 hours when attackers are using a flaw or its risk is critical, and 14 days otherwise. This is its own rule. The Essential Eight result above uses the timeframes ASD sets.</p>
+  {{end}}
+
+  {{if not .Board}}
+  {{with .AttackPaths}}
+  <h2>Attack paths</h2>
+  {{range .}}<div class="path">
+    <h3>{{.Title}}</h3>
+    <p><strong>{{severity .Severity}}.</strong> {{.Likelihood}} {{.BusinessRisk}}</p>
+    <ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>
+    <p>To break it:</p>
+    <ul>{{range .BreakTheChain}}<li>{{.Title}}{{if not .Breaks}} <span class="quiet">(not enough by itself)</span>{{end}}</li>{{end}}</ul>
+    <p class="quiet">{{with $.Owner .ID}}Responsible: {{.}}. {{end}}ATT&amp;CK: {{join .MITRETechniques}}. {{.ID}}</p>
+  </div>
+  {{end}}{{end}}
+
+  {{if .EssentialEight}}
+  <h2>Essential Eight requirements</h2>
+  <p>Numbat cannot check some of these. Until somebody who knows attests to one, there is no evidence for it.</p>
+  {{range .Compliance.EssentialEightMatrix}}
+  <h3>{{.Name}}</h3>
+  <table>
+    <thead><tr><th>Control</th><th>Level</th><th class="asks">Requirement</th><th>Result</th><th class="shows">Evidence</th></tr></thead>
+    <tbody>
+    {{range .Requirements}}<tr><td class="id">{{.Control}}</td><td>{{.FromLevel}}</td><td>{{.Statement}}</td><td class="id">{{status .Status}}</td><td>{{evidence .}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{end}}{{end}}
+
+  {{range .OtherFrameworks}}
+  <h2>{{.Name}} controls</h2>
+  <table>
+    <thead><tr><th>Control</th><th class="asks">What it asks for</th><th>Result</th><th class="shows">Evidence</th></tr></thead>
+    <tbody>
+    {{range .Controls}}<tr><td class="id">{{.ControlID}}</td><td>{{.Title}}</td><td class="id">{{status .Status}}</td><td>{{.Evidence}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{end}}
+
+  {{with .Devices}}
+  <h2>Endpoints</h2>
+  <table class="short">
+    <thead><tr><th>Endpoint</th><th class="system">System</th><th>Encrypted</th><th>Antivirus on</th><th class="n">Critical updates</th><th class="n">Vulnerabilities</th><th>Last reported</th></tr></thead>
+    <tbody>
+    {{range .}}<tr><td class="id"><strong>{{.Hostname}}</strong></td><td>{{.OSName}}</td><td>{{encrypted .}}</td><td>{{protected .}}</td><td class="n">{{missing .}}</td><td class="n">{{flaws .}}</td><td class="id">{{lastSeen .}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{end}}
+  {{end}}
+
+  {{with .M365}}
+  <h2>Microsoft 365</h2>
+  <table>
+    <tbody>
+    <tr><td>Microsoft Secure Score</td><td>{{if .Covers "secure_score"}}{{.SecureScorePct}}%{{else}}Not checked{{end}}</td></tr>
+    <tr><td>Registered for MFA</td><td>{{if .Covers "mfa_registration"}}{{.EntraMFA.MFACoveragePct}}% of people, and {{.EntraMFA.PhishingResistantPct}}% with a method that resists phishing{{else}}Not checked{{end}}</td></tr>
+    <tr><td>Meet your Intune rules</td><td>{{if .Covers "intune"}}{{.Intune.CompliantCount}} of {{.Intune.TotalDevices}} devices{{else}}Not checked{{end}}</td></tr>
+    </tbody>
+  </table>
+  {{end}}
+
+  {{with .AuditVerification}}
+  <h2>Numbat's audit log</h2>
+  {{if .Valid}}<p>{{if eq .CheckedEntries 1}}The only entry is{{else}}All {{.CheckedEntries}} entries are{{end}} intact. The hash of the latest one is <code>{{.LatestHash}}</code></p>
+  {{else}}<p class="bad">The audit log was altered: {{.FailureReason}}.</p>{{end}}
+  {{end}}
+
+  <h2>What this report does not cover</h2>
+  <ul>{{range .Limits}}<li>{{.}}</li>{{end}}</ul>
+
+  <footer>Made by Numbat in your own environment. Numbat records the SHA-256 checksum of every report in its audit log. To check that a copy has not been changed, choose the file on the Reports page.</footer>
+</main>
+</body>
+</html>

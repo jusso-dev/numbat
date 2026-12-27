@@ -1,0 +1,836 @@
+package m365
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	graphAppID            = "00000003-0000-0000-c000-000000000000"
+	globalAdminTemplateID = "62e90394-69f5-4237-9190-012177145e10"
+	// phishingResistantStrengthID is the built-in "Phishing-resistant MFA" authentication strength.
+	phishingResistantStrengthID = "00000000-0000-0000-0000-000000000004"
+	maxPages                    = 200
+	maxStoredUsers              = 500
+)
+
+// TXTResolver looks up DNS TXT records.
+type TXTResolver interface {
+	LookupTXT(ctx context.Context, name string) ([]string, error)
+}
+
+type apiError struct {
+	Status int
+	Path   string
+	Body   string
+}
+
+func (e *apiError) Error() string {
+	return fmt.Sprintf("GET %s returned HTTP %d", e.Path, e.Status)
+}
+
+// areaResult turns a read error into something an administrator can act on.
+func areaResult(err error, permission string) AreaStatus {
+	var ae *apiError
+	switch {
+	case err == nil:
+		return AreaStatus{Status: AreaOK}
+	case errors.As(err, &ae) && (ae.Status == http.StatusForbidden || ae.Status == http.StatusUnauthorized):
+		return AreaStatus{Status: AreaNoPermission, Detail: "Microsoft refused this read. It needs " + permission + " with admin consent, and some reports also need the matching licence."}
+	case errors.As(err, &ae):
+		return AreaStatus{Status: AreaFailed, Detail: fmt.Sprintf("Microsoft returned HTTP %d.", ae.Status)}
+	}
+	return AreaStatus{Status: AreaFailed, Detail: "The request did not complete: " + err.Error()}
+}
+
+// syncLiveGraph reads every area of the tenant. One area failing does not stop the others, but it is
+// recorded in Coverage. The sync as a whole fails only if Numbat cannot sign in.
+func (c *Connector) syncLiveGraph(ctx context.Context) (*Snapshot, error) {
+	token, err := c.acquireToken(ctx, strings.TrimRight(c.cfg.GraphBaseURL, "/")+"/.default")
+	if err != nil {
+		return nil, fmt.Errorf("sign in to Microsoft Graph: %w", err)
+	}
+	snap := &Snapshot{TenantID: c.cfg.TenantID, Mode: ModeLive, Rules: JudgingRules, SyncedAt: time.Now().UTC()}
+	g := graph{c: c, token: token}
+
+	domains, orgErr := g.organisation(ctx, snap)
+	policies, caErr := g.conditionalAccess(ctx, snap)
+
+	var mu sync.Mutex
+	cov := map[string]AreaStatus{
+		AreaConditionalAccess: areaResult(caErr, "Policy.Read.All"),
+		AreaExchange:          {Status: AreaNotSupported, Detail: "Microsoft Graph does not expose Safe Links or Safe Attachments. Check them in the Defender portal."},
+	}
+	// Each reader fills its own part of the snapshot, so they can run at the same time.
+	readers := map[string]struct {
+		permission string
+		read       func() error
+	}{
+		AreaSecureScore:     {"SecurityEvents.Read.All", func() error { return g.secureScore(ctx, snap) }},
+		AreaIntune:          {"DeviceManagementManagedDevices.Read.All", func() error { return g.intune(ctx, snap) }},
+		AreaMFA:             {"AuditLog.Read.All", func() error { return g.mfaRegistration(ctx, snap) }},
+		AreaPrivilegedRoles: {"RoleManagement.Read.Directory", func() error { return g.privilegedRoles(ctx, snap, policies) }},
+		AreaAppCredentials:  {"Application.Read.All", func() error { return g.appCredentials(ctx, snap) }},
+		AreaDefender:        {"Vulnerability.Read.All and Score.Read.All on the Defender for Endpoint API", func() error { return c.defender(ctx, snap) }},
+		AreaEmailAuth: {"Organization.Read.All", func() error {
+			if orgErr != nil {
+				return orgErr
+			}
+			return c.emailAuthentication(ctx, snap, domains)
+		}},
+	}
+	var wg sync.WaitGroup
+	for area, r := range readers {
+		wg.Go(func() {
+			res := areaResult(r.read(), r.permission)
+			mu.Lock()
+			cov[area] = res
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+
+	if policies != nil {
+		policies.judgeAll(&snap.ConditionalAccess)
+	}
+	snap.Coverage = cov
+	snap.Findings = evaluateM365Findings(snap)
+	return snap, nil
+}
+
+type graph struct {
+	c     *Connector
+	token string
+}
+
+func (g graph) get(ctx context.Context, path string, dst any) error {
+	return g.c.graphGet(ctx, g.token, path, dst)
+}
+
+// getAll follows @odata.nextLink. Running out of pages is an error, because a partial count of
+// administrators or devices would be reported as if it were complete.
+func getAll[T any](ctx context.Context, g graph, path string) ([]T, error) {
+	var all []T
+	next := path
+	for range maxPages {
+		var page struct {
+			Value    []T    `json:"value"`
+			NextLink string `json:"@odata.nextLink"`
+		}
+		if err := g.get(ctx, next, &page); err != nil {
+			return nil, err
+		}
+		all = append(all, page.Value...)
+		if page.NextLink == "" {
+			return all, nil
+		}
+		if !g.c.trustedLink(page.NextLink) {
+			return nil, errors.New("Microsoft Graph returned a next page on a different host")
+		}
+		next = page.NextLink
+	}
+	return nil, fmt.Errorf("stopped after %d pages", maxPages)
+}
+
+// trustedLink keeps the bearer token from following a page link to another host.
+func (c *Connector) trustedLink(link string) bool {
+	for _, base := range []string{c.cfg.GraphBaseURL, c.cfg.DefenderBaseURL} {
+		if strings.HasPrefix(link, strings.TrimRight(base, "/")+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func (g graph) organisation(ctx context.Context, snap *Snapshot) ([]string, error) {
+	var resp struct {
+		Value []struct {
+			DisplayName     string `json:"displayName"`
+			VerifiedDomains []struct {
+				Name      string `json:"name"`
+				IsDefault bool   `json:"isDefault"`
+			} `json:"verifiedDomains"`
+		} `json:"value"`
+	}
+	err := g.get(ctx, "/v1.0/organization", &resp)
+	var domains []string
+	if err == nil && len(resp.Value) > 0 {
+		snap.TenantName = resp.Value[0].DisplayName
+		for _, d := range resp.Value[0].VerifiedDomains {
+			if d.IsDefault {
+				snap.PrimaryDomain = d.Name
+			}
+			// Microsoft runs onmicrosoft.com, so its DNS is not the customer's to fix.
+			if !strings.HasSuffix(strings.ToLower(d.Name), ".onmicrosoft.com") {
+				domains = append(domains, d.Name)
+			}
+		}
+	}
+	if snap.TenantName == "" {
+		snap.TenantName = "Microsoft 365 tenant " + g.c.cfg.TenantID
+	}
+	return domains, err
+}
+
+func (g graph) secureScore(ctx context.Context, snap *Snapshot) error {
+	var resp struct {
+		Value []struct {
+			CurrentScore float64 `json:"currentScore"`
+			MaxScore     float64 `json:"maxScore"`
+		} `json:"value"`
+	}
+	if err := g.get(ctx, "/v1.0/security/secureScores?$top=1", &resp); err != nil {
+		return err
+	}
+	if len(resp.Value) == 0 || resp.Value[0].MaxScore <= 0 {
+		return errors.New("no Secure Score has been published for this tenant yet")
+	}
+	snap.SecureScoreCurrent, snap.SecureScoreMax = resp.Value[0].CurrentScore, resp.Value[0].MaxScore
+	snap.SecureScorePct = int(snap.SecureScoreCurrent / snap.SecureScoreMax * 100)
+	return nil
+}
+
+func (g graph) intune(ctx context.Context, snap *Snapshot) error {
+	type device struct {
+		ID                string `json:"id"`
+		DeviceName        string `json:"deviceName"`
+		OperatingSystem   string `json:"operatingSystem"`
+		OSVersion         string `json:"osVersion"`
+		ComplianceState   string `json:"complianceState"`
+		IsEncrypted       bool   `json:"isEncrypted"`
+		UserPrincipalName string `json:"userPrincipalName"`
+		LastSyncDateTime  string `json:"lastSyncDateTime"`
+	}
+	devices, err := getAll[device](ctx, g, "/v1.0/deviceManagement/managedDevices?$select=id,deviceName,operatingSystem,osVersion,complianceState,isEncrypted,userPrincipalName,lastSyncDateTime&$top=500")
+	if err != nil {
+		return err
+	}
+	in := &snap.Intune
+	for _, d := range devices {
+		in.TotalDevices++
+		state := strings.ToLower(d.ComplianceState)
+		if state == "compliant" {
+			in.CompliantCount++
+		} else if breaksRules(state) {
+			in.NonCompliantCount++
+		}
+		if d.IsEncrypted {
+			in.EncryptedCount++
+		}
+		in.Devices = append(in.Devices, IntuneDeviceRecord{
+			ID: d.ID, DeviceName: d.DeviceName, OS: d.OperatingSystem, OSVersion: d.OSVersion,
+			ComplianceState: state, IsEncrypted: d.IsEncrypted,
+			UserPrincipal: d.UserPrincipalName, LastSyncAt: d.LastSyncDateTime,
+		})
+	}
+	if in.TotalDevices > 0 {
+		in.CompliancePct = in.CompliantCount * 100 / in.TotalDevices
+	}
+	return nil
+}
+
+// conditionalAccess reads every policy, and who is in the groups that they leave out. They are judged later, because that
+// needs to know which accounts are kept for emergencies.
+func (g graph) conditionalAccess(ctx context.Context, snap *Snapshot) (*tenantPolicies, error) {
+	var defaults struct {
+		IsEnabled bool `json:"isEnabled"`
+	}
+	defaultsErr := g.get(ctx, "/v1.0/policies/identitySecurityDefaultsEnforcementPolicy", &defaults)
+	policies, err := getAll[caPolicy](ctx, g, "/v1.0/identity/conditionalAccess/policies")
+	if err != nil && !defaults.IsEnabled { // a tenant with security defaults may have no licence for policies
+		return nil, err
+	}
+	if err == nil {
+		// A policy that uses something new can be missing from that list. Without this one, Numbat would say that there is none.
+		all, _ := getAll[caPolicy](ctx, g, "/beta/identity/conditionalAccess/policies")
+		for _, p := range all {
+			if !slices.ContainsFunc(policies, func(q caPolicy) bool { return q.ID == p.ID }) {
+				p.preview = true
+				policies = append(policies, p)
+			}
+		}
+	}
+	ca := &snap.ConditionalAccess
+	if ca.SecurityDefaults = defaults.IsEnabled; ca.SecurityDefaults {
+		ca.LegacyAuthBlocked, ca.AdminMFAEnforced = true, true
+	} else if defaultsErr != nil && !slices.ContainsFunc(policies, func(p caPolicy) bool { return p.State == "enabled" }) {
+		return nil, defaultsErr // nothing else protects this tenant, so it matters whether they are on
+	}
+
+	t := &tenantPolicies{list: policies, members: map[string][]string{}, emergency: map[string]bool{}}
+	asked := map[string]bool{}
+	for i := range policies {
+		p := &policies[i]
+		ca.TotalPolicies++
+		switch p.State {
+		case "enabled":
+			ca.EnabledCount++
+			for _, id := range p.Conditions.Users.ExcludeGroups {
+				if !asked[id] {
+					asked[id] = true
+					if list, err := g.groupMembers(ctx, id); err == nil {
+						t.members[id] = list
+					}
+				}
+				if _, read := t.members[id]; !read && p.restrictsEveryone() {
+					ca.ExclusionsUnread = true
+				}
+			}
+		case "enabledForReportingButNotEnforced":
+			ca.ReportOnlyCount++
+		}
+		controls := []string{}
+		if p.GrantControls != nil {
+			controls = append(controls, p.GrantControls.BuiltInControls...)
+			if s := p.GrantControls.Strength; s != nil {
+				controls = append(controls, s.DisplayName)
+			}
+		}
+		ca.Policies = append(ca.Policies, CAPolicy{
+			ID: p.ID, DisplayName: p.DisplayName, State: p.State, GrantControls: controls, ScopeSummary: p.scope(),
+		})
+	}
+	return t, nil
+}
+
+// restrictsEveryone reports whether a policy can stop anybody from signing in.
+func (p *caPolicy) restrictsEveryone() bool { return p.everyone() && len(p.asks()) > 0 }
+
+// maxEmergency is how many emergency accounts are believable. Microsoft says to have two or more.
+const maxEmergency = 4
+
+// keptOut finds out whether a Global Administrator is left out of every policy for all users that could stop them, or only of
+// some. Microsoft says to leave emergency accounts out of all of them. A big group that policies leave out is for other people,
+// and an administrator who is in it need not be an emergency account:
+// https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access
+func (t *tenantPolicies) keptOut(id string) (always, sometimes bool) {
+	if t == nil {
+		return false, false
+	}
+	leftOut, stopped := false, false
+	for i := range t.list {
+		p := &t.list[i]
+		u := p.Conditions.Users
+		if p.State != "enabled" || len(p.asks()) == 0 || !p.everyone() && !has(u.IncludeRoles, globalAdminTemplateID) {
+			continue
+		}
+		in := func(g string) bool { return has(t.members[g], id) }
+		small := func(g string) bool { return in(g) && len(t.members[g]) <= maxExceptions }
+		switch {
+		case has(u.Exclude, id) || slices.ContainsFunc(u.ExcludeGroups, small):
+			leftOut = true
+		case slices.ContainsFunc(u.ExcludeGroups, in):
+			sometimes = true
+		case p.everyone():
+			stopped = true
+		}
+	}
+	return leftOut && !stopped && !sometimes, sometimes || leftOut && stopped
+}
+
+// groupMembers lists everyone in a group, and in the groups inside it.
+func (g graph) groupMembers(ctx context.Context, id string) ([]string, error) {
+	type member struct {
+		ID   string `json:"id"`
+		Type string `json:"@odata.type"`
+	}
+	members, err := getAll[member](ctx, g, "/v1.0/groups/"+url.PathEscape(id)+"/transitiveMembers?$select=id&$top=999")
+	var api *apiError
+	if errors.As(err, &api) && api.Status == http.StatusNotFound {
+		return nil, nil // the group was deleted, so nobody is in it
+	}
+	out := make([]string, 0, len(members))
+	for _, m := range members {
+		if m.Type != "#microsoft.graph.group" { // the people in it are in the list as well
+			out = append(out, m.ID)
+		}
+	}
+	return out, err
+}
+
+func (p *caPolicy) scope() string {
+	who := "Selected users"
+	switch {
+	case has(p.Conditions.Users.Include, "All"):
+		who = "All users"
+	case len(p.Conditions.Users.IncludeRoles) > 0:
+		who = fmt.Sprintf("%d directory roles", len(p.Conditions.Users.IncludeRoles))
+	}
+	what := fmt.Sprintf("%d selected apps", len(p.Conditions.Applications.Include))
+	if has(p.Conditions.Applications.Include, "All") {
+		what = "all cloud apps"
+	}
+	if n := len(p.Conditions.Users.Exclude); n > 0 {
+		who += fmt.Sprintf(" (%d excluded)", n)
+	}
+	return who + ", " + what
+}
+
+func (g graph) mfaRegistration(ctx context.Context, snap *Snapshot) error {
+	type registration struct {
+		UserPrincipalName string   `json:"userPrincipalName"`
+		UserDisplayName   string   `json:"userDisplayName"`
+		IsAdmin           bool     `json:"isAdmin"`
+		IsMFARegistered   bool     `json:"isMfaRegistered"`
+		MethodsRegistered []string `json:"methodsRegistered"`
+		UserType          string   `json:"userType"`
+	}
+	users, err := getAll[registration](ctx, g, "/v1.0/reports/authenticationMethods/userRegistrationDetails?$top=999")
+	if err != nil {
+		return err
+	}
+	m := &snap.EntraMFA
+	for _, u := range users {
+		// A guest signs in with the methods of their own organisation, which this report does not show. One who is an
+		// administrator here matters all the same.
+		if strings.EqualFold(u.UserType, "guest") && !u.IsAdmin {
+			m.Guests++
+			continue
+		}
+		m.TotalUsers++
+		if u.IsMFARegistered {
+			m.MFARegisteredCount++
+		}
+		strong := hasPhishingResistantMethod(u.MethodsRegistered)
+		weak := !strong && u.IsMFARegistered && hasOnlyWeakMFA(u.MethodsRegistered)
+		if strong {
+			m.PhishingResistantCount++
+		}
+		if weak {
+			m.LegacySMSVoiceOnlyCount++
+		}
+		if u.IsAdmin && !strong {
+			m.AdminsWithoutPRMFACount++
+		}
+		// Counts cover everyone. Only the accounts that need attention are listed by name.
+		if (u.IsAdmin || weak || !u.IsMFARegistered) && len(m.Users) < maxStoredUsers {
+			m.Users = append(m.Users, UserMFAState{
+				UserPrincipalName: u.UserPrincipalName, DisplayName: u.UserDisplayName, IsAdmin: u.IsAdmin,
+				IsMFARegistered: u.IsMFARegistered, IsPhishingResistant: strong, Methods: u.MethodsRegistered,
+			})
+		}
+	}
+	if m.TotalUsers > 0 {
+		m.MFACoveragePct = m.MFARegisteredCount * 100 / m.TotalUsers
+		m.PhishingResistantPct = m.PhishingResistantCount * 100 / m.TotalUsers
+	}
+	return nil
+}
+
+type roleAssignment struct {
+	PrincipalID      string  `json:"principalId"`
+	RoleDefinitionID string  `json:"roleDefinitionId"`
+	AssignmentType   string  `json:"assignmentType"` // Assigned, or Activated for a PIM activation
+	EndDateTime      *string `json:"endDateTime"`
+	Principal        struct {
+		Type              string `json:"@odata.type"`
+		DisplayName       string `json:"displayName"`
+		UserPrincipalName string `json:"userPrincipalName"`
+	} `json:"principal"`
+}
+
+// privilegedRoles reads standing and eligible directory role assignments. Tenants without PIM have no
+// schedules, so the plain assignment list is used there and everything in it is permanent.
+func (g graph) privilegedRoles(ctx context.Context, snap *Snapshot, policies *tenantPolicies) error {
+	const expand = "?$expand=principal"
+	base := "/v1.0/roleManagement/directory/"
+	type roleDefinition struct {
+		ID          string `json:"id"`
+		TemplateID  string `json:"templateId"`
+		DisplayName string `json:"displayName"`
+	}
+	defs, err := getAll[roleDefinition](ctx, g, base+"roleDefinitions?$select=id,templateId,displayName")
+	if err != nil {
+		return err
+	}
+	roles := make(map[string]roleDefinition, len(defs))
+	for _, d := range defs {
+		roles[d.ID] = d
+	}
+	active, err := getAll[roleAssignment](ctx, g, base+"roleAssignmentScheduleInstances"+expand)
+	pim := &snap.PrivilegedIdentity
+	var eligible []roleAssignment
+	if err == nil {
+		pim.PIMEnabled = true
+		if eligible, err = getAll[roleAssignment](ctx, g, base+"roleEligibilityScheduleInstances"+expand); err != nil {
+			return err
+		}
+	} else {
+		var ae *apiError
+		if !errors.As(err, &ae) || (ae.Status != http.StatusBadRequest && ae.Status != http.StatusForbidden) {
+			return err
+		}
+		if active, err = getAll[roleAssignment](ctx, g, base+"roleAssignments"+expand); err != nil {
+			return err
+		}
+	}
+
+	globalAdmins, people := map[string]bool{}, map[string]bool{}
+	record := func(a roleAssignment, kind string) {
+		role := roles[a.RoleDefinitionID]
+		isGA := a.RoleDefinitionID == globalAdminTemplateID || role.TemplateID == globalAdminTemplateID
+		if isGA {
+			globalAdmins[a.PrincipalID] = true
+			if kind == "permanent" {
+				pim.PermanentGlobalAdmins++
+			}
+		}
+		if kind == "pim_eligible" {
+			pim.EligiblePIMAssignments++
+		} else {
+			people[a.PrincipalID] = true
+		}
+		tier := "Tier1"
+		if isGA || tier0Roles[role.DisplayName] {
+			tier = "Tier0"
+		}
+		name := a.Principal.UserPrincipalName
+		if name == "" {
+			name = a.Principal.DisplayName
+		}
+		// Emergency accounts are the permanent Global Administrators that no policy can stop.
+		emergency, maybe := policies.keptOut(a.PrincipalID)
+		if permanent := isGA && kind == "permanent"; !permanent {
+			emergency, maybe = false, false
+		}
+		if emergency {
+			policies.emergency[a.PrincipalID] = true
+		}
+		pim.Assignments = append(pim.Assignments, PrivilegedRoleAssignment{
+			PrincipalName: name, DisplayName: a.Principal.DisplayName, RoleName: role.DisplayName,
+			Tier: tier, AssignmentType: kind,
+			IsBreakGlass: emergency, MaybeBreakGlass: maybe,
+		})
+	}
+	for _, a := range active {
+		switch {
+		case a.AssignmentType == "Activated":
+			record(a, "pim_active")
+		case a.EndDateTime != nil:
+			record(a, "time_bound")
+		default:
+			record(a, "permanent")
+		}
+	}
+	for _, a := range eligible {
+		record(a, "pim_eligible")
+	}
+	if policies != nil && len(policies.emergency) > maxEmergency { // some of them are for something else
+		clear(policies.emergency)
+		for i := range pim.Assignments {
+			if a := &pim.Assignments[i]; a.IsBreakGlass {
+				a.IsBreakGlass, a.MaybeBreakGlass = false, true
+			}
+		}
+	}
+	pim.TotalGlobalAdmins = len(globalAdmins)
+	pim.ActivePrivilegedAccounts = len(people)
+	return nil
+}
+
+// tier0Roles can grant themselves, or others, control of the whole tenant.
+var tier0Roles = map[string]bool{
+	"Global Administrator":                    true,
+	"Privileged Role Administrator":           true,
+	"Privileged Authentication Administrator": true,
+	"Partner Tier2 Support":                   true,
+}
+
+// tier0Permissions are Graph application permissions that lead to full control of the tenant.
+var tier0Permissions = map[string]bool{
+	"RoleManagement.ReadWrite.Directory":                  true,
+	"AppRoleAssignment.ReadWrite.All":                     true,
+	"Application.ReadWrite.All":                           true,
+	"UserAuthenticationMethod.ReadWrite.All":              true,
+	"PrivilegedAccess.ReadWrite.AzureADGroup":             true,
+	"RoleAssignmentSchedule.ReadWrite.Directory":          true,
+	"RoleEligibilitySchedule.ReadWrite.Directory":         true,
+	"PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup": true,
+}
+
+// appCredentials finds apps that hold a client secret together with Graph permissions that were actually
+// granted, which is what an attacker with the secret could use.
+func (g graph) appCredentials(ctx context.Context, snap *Snapshot) error {
+	var graphSP struct {
+		ID       string `json:"id"`
+		AppRoles []struct {
+			ID    string `json:"id"`
+			Value string `json:"value"`
+		} `json:"appRoles"`
+	}
+	if err := g.get(ctx, "/v1.0/servicePrincipals(appId='"+graphAppID+"')?$select=id,appRoles", &graphSP); err != nil {
+		return err
+	}
+	roleName := map[string]string{}
+	for _, r := range graphSP.AppRoles {
+		roleName[r.ID] = r.Value
+	}
+
+	type grant struct {
+		PrincipalID string `json:"principalId"`
+		AppRoleID   string `json:"appRoleId"`
+	}
+	grants, err := getAll[grant](ctx, g, "/v1.0/servicePrincipals/"+graphSP.ID+"/appRoleAssignedTo?$top=999")
+	if err != nil {
+		return err
+	}
+	permissions := map[string][]string{}
+	for _, gr := range grants {
+		if name := roleName[gr.AppRoleID]; name != "" {
+			permissions[gr.PrincipalID] = append(permissions[gr.PrincipalID], name)
+		}
+	}
+
+	type servicePrincipal struct {
+		ID    string `json:"id"`
+		AppID string `json:"appId"`
+	}
+	sps, err := getAll[servicePrincipal](ctx, g, "/v1.0/servicePrincipals?$select=id,appId&$top=999")
+	if err != nil {
+		return err
+	}
+	byApp := map[string][]string{}
+	for _, sp := range sps {
+		byApp[sp.AppID] = permissions[sp.ID]
+	}
+
+	type application struct {
+		AppID               string `json:"appId"`
+		DisplayName         string `json:"displayName"`
+		PasswordCredentials []struct {
+			StartDateTime time.Time `json:"startDateTime"`
+			EndDateTime   time.Time `json:"endDateTime"`
+		} `json:"passwordCredentials"`
+	}
+	apps, err := getAll[application](ctx, g, "/v1.0/applications?$select=appId,displayName,passwordCredentials&$top=999")
+	if err != nil {
+		return err
+	}
+	for _, app := range apps {
+		var oldest time.Time
+		for _, pc := range app.PasswordCredentials {
+			if pc.EndDateTime.After(snap.SyncedAt) && (oldest.IsZero() || pc.StartDateTime.Before(oldest)) {
+				oldest = pc.StartDateTime
+			}
+		}
+		if oldest.IsZero() {
+			continue // no usable secret
+		}
+		risk := ServicePrincipalRisk{
+			AppID: app.AppID, DisplayName: app.DisplayName, CredentialType: "client_secret",
+			SecretAgeDays: int(snap.SyncedAt.Sub(oldest).Hours() / 24),
+		}
+		for _, perm := range byApp[app.AppID] {
+			if tier0Permissions[perm] {
+				risk.Tier0Escalation = true
+			}
+			if tier0Permissions[perm] || strings.Contains(perm, "ReadWrite") || strings.Contains(perm, "FullControl") || strings.HasPrefix(perm, "Mail.") {
+				risk.HighPrivilegePermissions = append(risk.HighPrivilegePermissions, perm)
+			}
+		}
+		slices.Sort(risk.HighPrivilegePermissions)
+		risk.RiskSummary = fmt.Sprintf("Client secret is %d days old.", risk.SecretAgeDays)
+		if risk.Tier0Escalation {
+			risk.RiskSummary += " Anyone with it can take control of the tenant without MFA."
+		} else if len(risk.HighPrivilegePermissions) > 0 {
+			risk.RiskSummary += " It can change or read sensitive data across the tenant without MFA."
+		}
+		snap.ServicePrincipals = append(snap.ServicePrincipals, risk)
+	}
+	slices.SortFunc(snap.ServicePrincipals, func(a, b ServicePrincipalRisk) int {
+		if a.Tier0Escalation != b.Tier0Escalation {
+			if a.Tier0Escalation {
+				return -1
+			}
+			return 1
+		}
+		return b.SecretAgeDays - a.SecretAgeDays
+	})
+	return nil
+}
+
+// defenderScope is what a token for Defender for Endpoint has to be for. Microsoft moved the API to another address and
+// kept this one for tokens: https://learn.microsoft.com/en-us/defender-endpoint/api/exposed-apis-create-app-webapp
+const defenderScope = "https://api.securitycenter.microsoft.com/.default"
+
+// defenderPage is how many vulnerabilities to ask for at once. It is the most that Microsoft allows, because it also allows
+// only 50 calls a minute, and there are hundreds of thousands to read.
+const defenderPage = 8000
+
+type defenderVulnerability struct {
+	ID              string  `json:"id"`
+	Name            string  `json:"name"`
+	Severity        string  `json:"severity"`
+	CVSSV3          float64 `json:"cvssV3"`
+	ExposedMachines int     `json:"exposedMachines"`
+	PublicExploit   bool    `json:"publicExploit"`
+	ExploitVerified bool    `json:"exploitVerified"`
+}
+
+func (c *Connector) defender(ctx context.Context, snap *Snapshot) error {
+	base := strings.TrimRight(c.cfg.DefenderBaseURL, "/")
+	token, err := c.acquireToken(ctx, defenderScope)
+	if err != nil {
+		return err
+	}
+	g := graph{c: c, token: token}
+	vulns, err := g.defenderVulnerabilities(ctx, base)
+	if err != nil {
+		return err
+	}
+	for _, v := range vulns {
+		product := v.Name
+		if strings.EqualFold(product, v.ID) {
+			product = "" // the API gives the CVE as its name, and not what it is in
+		}
+		snap.Defender.Vulnerabilities = append(snap.Defender.Vulnerabilities, DefenderVuln{
+			CVEID: v.ID, Product: product, Severity: v.Severity, CVSS: v.CVSSV3, ExposedMachines: v.ExposedMachines,
+			ExploitAvailable: v.PublicExploit || v.ExploitVerified,
+		})
+	}
+	var score struct {
+		Score float64 `json:"score"`
+	}
+	if err := g.get(ctx, base+"/api/exposureScore", &score); err != nil {
+		return err
+	}
+	snap.Defender.ExposureScore = int(score.Score)
+	return nil
+}
+
+// defenderVulnerabilities reads the ones that some computer is exposed to. The API cannot filter on that, and it is read
+// page by page until there is nothing left, because it does not say how many there are.
+// https://learn.microsoft.com/en-us/defender-endpoint/api/get-all-vulnerabilities
+func (g graph) defenderVulnerabilities(ctx context.Context, base string) ([]defenderVulnerability, error) {
+	var exposed []defenderVulnerability
+	seen := map[string]bool{}
+	read := 0
+	for range maxPages {
+		var page struct {
+			Value []defenderVulnerability `json:"value"`
+		}
+		if err := g.get(ctx, fmt.Sprintf("%s/api/vulnerabilities?$top=%d&$skip=%d", base, defenderPage, read), &page); err != nil {
+			return nil, err
+		}
+		fresh := 0
+		for _, v := range page.Value {
+			if seen[v.ID] {
+				continue
+			}
+			seen[v.ID] = true
+			fresh++
+			if v.ExposedMachines > 0 {
+				exposed = append(exposed, v)
+			}
+		}
+		if fresh == 0 {
+			return exposed, nil
+		}
+		read += len(page.Value)
+	}
+	return nil, fmt.Errorf("stopped after %d pages", maxPages)
+}
+
+// emailAuthentication checks SPF, DKIM and DMARC for the tenant's own domains through DNS.
+func (c *Connector) emailAuthentication(ctx context.Context, snap *Snapshot, domains []string) error {
+	for _, domain := range domains {
+		root, err := c.txt(ctx, domain)
+		if err != nil {
+			return err
+		}
+		dmarc, err := c.txt(ctx, "_dmarc."+domain)
+		if err != nil {
+			return err
+		}
+		post := DomainEmailPosture{Domain: domain, SPFStatus: "fail", DKIMStatus: "fail"}
+		for _, rec := range root {
+			if strings.HasPrefix(strings.ToLower(rec), "v=spf1") {
+				post.SPFRecord = rec
+				switch low := strings.ToLower(rec); {
+				case strings.HasSuffix(strings.TrimSpace(low), "-all"):
+					post.SPFStatus = "pass"
+				case strings.HasSuffix(strings.TrimSpace(low), "~all"):
+					post.SPFStatus = "warn"
+				}
+			}
+		}
+		var selectors []string
+		for _, sel := range []string{"selector1", "selector2"} {
+			recs, err := c.txt(ctx, sel+"._domainkey."+domain)
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(recs, func(r string) bool { return dkimHasKey(r) }) {
+				selectors = append(selectors, sel)
+			}
+		}
+		if len(selectors) > 0 {
+			post.DKIMStatus, post.DKIMSelector = "pass", strings.Join(selectors, ", ")
+		}
+		post.DMARCStatus, post.DMARCPolicy, post.DMARCRecord = parseDMARC(dmarc)
+		snap.ExchangeEmail.Domains = append(snap.ExchangeEmail.Domains, post)
+	}
+	return nil
+}
+
+// txt treats "no such record" as an answer and anything else, such as a timeout, as a failure to look.
+func (c *Connector) txt(ctx context.Context, name string) ([]string, error) {
+	recs, err := c.dns.LookupTXT(ctx, name)
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+		return nil, nil
+	}
+	return recs, err
+}
+
+// dkimHasKey rejects records with an empty p= tag, which is how a revoked key is published.
+func dkimHasKey(rec string) bool {
+	for _, tag := range strings.Split(rec, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(tag), "=")
+		if ok && strings.EqualFold(strings.TrimSpace(k), "p") {
+			return strings.TrimSpace(v) != ""
+		}
+	}
+	return false
+}
+
+func parseDMARC(records []string) (status, policy, record string) {
+	for _, rec := range records {
+		if !strings.HasPrefix(strings.ToLower(strings.ReplaceAll(rec, " ", "")), "v=dmarc1") {
+			continue
+		}
+		pct, p := 100, ""
+		for _, tag := range strings.Split(rec, ";") {
+			k, v, _ := strings.Cut(strings.TrimSpace(tag), "=")
+			switch strings.ToLower(strings.TrimSpace(k)) {
+			case "p":
+				p = strings.ToLower(strings.TrimSpace(v))
+			case "pct":
+				if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+					pct = n
+				}
+			}
+		}
+		policy = "p=" + p
+		if pct < 100 {
+			policy += fmt.Sprintf(" for %d%% of mail", pct)
+		}
+		switch {
+		case p == "reject" && pct >= 100:
+			return DMARCEnforced, policy, rec
+		case p == "reject" || p == "quarantine":
+			return DMARCQuarantine, policy, rec
+		}
+		return DMARCMonitor, policy, rec
+	}
+	return DMARCMissing, "none published", ""
+}

@@ -1,0 +1,71 @@
+# Production settings. Numbat refuses to start until Entra ID sign-in is configured.
+# To evaluate it with sample data instead:
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
+services:
+  numbat-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: numbat-server
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8480:8480"
+    environment:
+      NUMBAT_ADDR: ":8480"
+      NUMBAT_DB_PATH: "/data/numbat.db"
+      NUMBAT_WEB_DIR: "/app/web/dist"
+      NUMBAT_DOWNLOADS_DIR: "/app/downloads"
+      NUMBAT_DEMO_MODE: "false"
+      NUMBAT_COOKIE_SECURE: "${NUMBAT_COOKIE_SECURE:-true}"
+      NUMBAT_ORGANISATION_NAME: "${NUMBAT_ORGANISATION_NAME:-}"
+      NUMBAT_TIMEZONE: "${NUMBAT_TIMEZONE:-Australia/Sydney}"
+      NUMBAT_DEPLOYMENT_REGION: "${NUMBAT_DEPLOYMENT_REGION:-}"
+      NUMBAT_PROXY_COUNT: "${NUMBAT_PROXY_COUNT:-0}"
+      NUMBAT_ENTRA_DEFAULT_ROLE: "${NUMBAT_ENTRA_DEFAULT_ROLE:-}"
+      NUMBAT_ENTRA_GROUP_ROLE_MAP: "${NUMBAT_ENTRA_GROUP_ROLE_MAP:-}"
+      NUMBAT_ONLINE_FEEDS: "${NUMBAT_ONLINE_FEEDS:-false}"
+      NUMBAT_NVD_API_KEY: "${NUMBAT_NVD_API_KEY:-}"
+      NUMBAT_ALLOW_SELF_APPROVAL: "${NUMBAT_ALLOW_SELF_APPROVAL:-false}"
+      NUMBAT_SESSION_SECRET: "${NUMBAT_SESSION_SECRET:-}"
+      NUMBAT_SESSION_SECRET_PREVIOUS: "${NUMBAT_SESSION_SECRET_PREVIOUS:-}"
+      NUMBAT_ALERT_HMAC_SECRET: "${NUMBAT_ALERT_HMAC_SECRET:-}"
+      NUMBAT_ENTRA_TENANT_ID: "${NUMBAT_ENTRA_TENANT_ID:-}"
+      NUMBAT_ENTRA_CLIENT_ID: "${NUMBAT_ENTRA_CLIENT_ID:-}"
+      NUMBAT_ENTRA_CLIENT_SECRET: "${NUMBAT_ENTRA_CLIENT_SECRET:-}"
+      NUMBAT_ENTRA_REDIRECT_URI: "${NUMBAT_ENTRA_REDIRECT_URI:-}"
+      NUMBAT_GRAPH_TENANT_ID: "${NUMBAT_GRAPH_TENANT_ID:-}"
+      NUMBAT_GRAPH_CLIENT_ID: "${NUMBAT_GRAPH_CLIENT_ID:-}"
+      NUMBAT_GRAPH_CLIENT_SECRET: "${NUMBAT_GRAPH_CLIENT_SECRET:-}"
+    volumes:
+      - numbat_data:/data
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8480/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  numbat-lan-collector:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["collector"]
+    entrypoint: ["/usr/local/bin/numbat-scanner"]
+    command: ["--type", "lan", "--target", "${NUMBAT_LAN_CIDR:-10.42.10.0/24}", "--server", "http://numbat-server:8480"]
+    environment:
+      NUMBAT_API_TOKEN: "${NUMBAT_COLLECTOR_TOKEN:-}"
+    depends_on:
+      - numbat-server
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+
+volumes:
+  numbat_data:

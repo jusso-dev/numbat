@@ -1,0 +1,13 @@
+# Evaluation only. Anyone who can reach the port can sign in as an administrator, so it is published on
+# this machine alone, and it keeps its own volume so sample data never mixes with a real estate.
+services:
+  numbat-server:
+    environment:
+      NUMBAT_DEMO_MODE: "true"
+      NUMBAT_DEMO_ALLOW_REMOTE: "true"
+      NUMBAT_COOKIE_SECURE: "false"
+    volumes: !override
+      - numbat_demo_data:/data
+
+volumes:
+  numbat_demo_data:

@@ -1,0 +1,303 @@
+package compliance
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"github.com/jusso-dev/numbat/internal/store"
+	"sort"
+	"strings"
+)
+
+// KQLHuntingQuery represents a tailored Microsoft Defender XDR or Sentinel hunting query
+// generated dynamically from Numbat's live open estate findings.
+type KQLHuntingQuery struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Target      string `json:"target"` // Defender XDR | Microsoft Sentinel
+	Description string `json:"description"`
+	KQL         string `json:"kql"`
+}
+
+// BuildKQLHuntingPack produces tailored Defender XDR and Sentinel KQL queries
+// targeting the organisation's live KEV/ARTEX CVEs, internet-facing hosts, and standing Entra admins.
+func (e *Engine) BuildKQLHuntingPack(ctx context.Context) ([]KQLHuntingQuery, error) {
+	vulns, err := e.store.ListVulnFindings(ctx, "", "", store.StatusUnresolved, false)
+	if err != nil {
+		return nil, err
+	}
+	devices, err := e.store.ListDevices(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	m365Snap, _ := e.m365.Latest(ctx)
+
+	// A list that comes out empty is left empty. Each query then searches the whole tenant, rather than
+	// hunting for hosts and accounts that do not exist there.
+	kevSet := map[string]bool{}
+	artexSet := map[string]bool{}
+	for _, v := range vulns {
+		if v.InKEV {
+			kevSet[v.CVEID] = true
+		}
+		if v.ArtexExploited {
+			artexSet[v.CVEID] = true
+		}
+	}
+	kevCVEs := sortedKeys(kevSet)
+	artexCVEs := sortedKeys(artexSet)
+
+	exposedHosts := []string{}
+	for _, d := range devices {
+		if d.InternetFacing {
+			exposedHosts = append(exposedHosts, strings.ToLower(d.Hostname))
+		}
+	}
+	sort.Strings(exposedHosts)
+
+	standingAdmins := []string{}
+	tier0SPNs := []string{}
+	if m365Snap != nil {
+		for _, a := range m365Snap.PrivilegedIdentity.Assignments {
+			if a.AssignmentType == "permanent" && !a.IsBreakGlass {
+				standingAdmins = append(standingAdmins, a.PrincipalName)
+			}
+		}
+		for _, sp := range m365Snap.ServicePrincipals {
+			if sp.Tier0Escalation || sp.CredentialType == "client_secret" {
+				tier0SPNs = append(tier0SPNs, sp.DisplayName)
+			}
+		}
+	}
+	sort.Strings(tier0SPNs)
+
+	dbSocketHosts := []string{}
+	hwOrAdminHosts := []string{}
+	ransomwareGapHosts := []string{}
+	for _, d := range devices {
+		for _, lp := range d.SecurityPosture.ListeningPorts {
+			if lp.Port == 5432 || lp.Port == 1433 || lp.Port == 3306 || lp.Port == 6379 || lp.Port == 3389 || lp.Port == 445 {
+				dbSocketHosts = append(dbSocketHosts, strings.ToLower(d.Hostname))
+				break
+			}
+		}
+		if !d.Hardware.SecureBoot || !d.SecurityPosture.DiskEncrypted || len(d.LocalAdmins) > 2 {
+			hwOrAdminHosts = append(hwOrAdminHosts, strings.ToLower(d.Hostname))
+		}
+		if d.OS == "windows" && !d.SecurityPosture.ControlledFolderAccess && (d.SecurityPosture.ASRRulesCount < 5 || !d.SecurityPosture.OfficeMacrosRestricted) {
+			ransomwareGapHosts = append(ransomwareGapHosts, strings.ToLower(d.Hostname))
+		}
+	}
+	sort.Strings(dbSocketHosts)
+	sort.Strings(hwOrAdminHosts)
+	sort.Strings(ransomwareGapHosts)
+
+	weakMFAUsers := []string{}
+	if m365Snap != nil {
+		for _, u := range m365Snap.EntraMFA.Users {
+			if !u.IsMFARegistered || !u.IsPhishingResistant {
+				weakMFAUsers = append(weakMFAUsers, u.UserPrincipalName)
+			}
+		}
+	}
+	sort.Strings(weakMFAUsers)
+
+	q1 := fmt.Sprintf(`// Numbat: Endpoints with flaws that attackers use
+// Looks for the open vulnerabilities in Numbat that are known to be used in attacks.
+let PriorityCVEs = dynamic([%s]);
+DeviceTvmSoftwareVulnerabilities
+| where array_length(PriorityCVEs) == 0 or CveId in (PriorityCVEs)
+| summarize
+    AffectedDevices = dcount(DeviceName),
+    Devices = make_set(DeviceName, 25),
+    Software = make_set(SoftwareName, 10)
+  by CveId, VulnerabilitySeverityLevel
+| join kind=leftouter (DeviceTvmSoftwareVulnerabilitiesKB | project CveId, Cvss = toreal(CvssScore), IsExploitAvailable) on CveId
+| project CveId, Cvss, VulnerabilitySeverityLevel, IsExploitAvailable, AffectedDevices, Devices, Software
+| order by Cvss desc, AffectedDevices desc`, quoteList(kevCVEs))
+
+	q2 := fmt.Sprintf(`// Numbat: Signs of a break-in on internet-facing servers
+// Looks at the servers with vulnerabilities used in attacks (%s).
+let ExposedHosts = dynamic([%s]);
+union isfuzzy=true DeviceProcessEvents, DeviceNetworkEvents
+| where Timestamp > ago(14d)
+| where array_length(ExposedHosts) == 0 or tolower(DeviceName) has_any (ExposedHosts)
+| where ProcessCommandLine has_any ("python", "curl", "wget", "powershell", "validate/code", "psql")
+   or RemoteUrl has_any ("/api/v1/validate/code", "/swagger.json", "/.env")
+| project Timestamp, DeviceName, ActionType, FileName, ProcessCommandLine, RemoteIP, RemoteUrl
+| order by Timestamp desc`, cmp.Or(strings.Join(artexCVEs, ", "), "none open"), quoteList(exposedHosts))
+
+	q3 := fmt.Sprintf(`// Numbat: Administrator sign-ins, and sign-ins that skip MFA
+// Looks at accounts that are Global Administrator all the time, and at old sign-in methods.
+let StandingAdmins = dynamic([%s]);
+SigninLogs
+| where TimeGenerated > ago(30d)
+| where UserPrincipalName in~ (StandingAdmins)
+   or (isnotempty(ClientAppUsed) and ClientAppUsed !in~ ("Browser", "Mobile Apps and Desktop clients"))
+| project TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, IPAddress, ResultType, AuthenticationRequirement, AuthenticationDetails
+| order by TimeGenerated desc`, quoteList(standingAdmins))
+
+	q4 := fmt.Sprintf(`// Numbat: Apps with powerful secrets, and where they sign in from
+// A new address can mean that someone has found the secret.
+let RiskyApps = dynamic([%s]);
+AADServicePrincipalSignInLogs
+| where TimeGenerated > ago(30d)
+| where array_length(RiskyApps) == 0 or ServicePrincipalName in~ (RiskyApps)
+| summarize
+    SignInCount = count(),
+    DistinctIPs = dcount(IPAddress),
+    SourceIPs = make_set(IPAddress, 20),
+    Resources = make_set(ResourceDisplayName, 10)
+  by ServicePrincipalName, AppId, ResultType
+| order by DistinctIPs desc, SignInCount desc`, quoteList(tier0SPNs))
+
+	q5 := fmt.Sprintf(`// Numbat: Connections to databases and remote access
+// Who has connected to databases, file sharing and Remote Desktop on your endpoints.
+let SocketHosts = dynamic([%s]);
+DeviceNetworkEvents
+| where Timestamp > ago(14d)
+| where array_length(SocketHosts) == 0 or tolower(DeviceName) has_any (SocketHosts)
+| where LocalPort in (5432, 1433, 3306, 6379, 445, 3389)
+| where ActionType in ("InboundConnectionAccepted", "ConnectionSuccess")
+| summarize
+    Sessions = count(),
+    RemoteSources = make_set(RemoteIP, 20),
+    Processes = make_set(InitiatingProcessFileName, 10)
+  by DeviceName, LocalPort
+| order by Sessions desc`, quoteList(dbSocketHosts))
+
+	q6 := fmt.Sprintf(`// Numbat: New administrators, and protection being turned off
+// Accounts added to local Administrators, BitLocker turned off, and attempts to read passwords from memory.
+let PriorityEndpoints = dynamic([%s]);
+union isfuzzy=true DeviceEvents, DeviceProcessEvents
+| where Timestamp > ago(30d)
+| where array_length(PriorityEndpoints) == 0 or tolower(DeviceName) has_any (PriorityEndpoints)
+| where ActionType in ("UserAccountAddedToLocalGroup", "UserAccountCreated", "AsrLsassCredentialTheftAudited", "AsrLsassCredentialTheftBlocked")
+   or ProcessCommandLine has "Disable-BitLocker"
+   or (ProcessCommandLine has "manage-bde" and ProcessCommandLine has "off")
+| project Timestamp, DeviceName, ActionType, AccountName, ProcessCommandLine, InitiatingProcessAccountName, InitiatingProcessCommandLine
+| order by Timestamp desc`, quoteList(hwOrAdminHosts))
+
+	q7 := fmt.Sprintf(`// Numbat: Stolen sessions
+// Risky sign-ins from devices you do not manage, by people whose MFA can be phished.
+let WeakMFACohort = dynamic([%s]);
+SigninLogs
+| where TimeGenerated > ago(14d)
+| where ResultType == "0"
+| where array_length(WeakMFACohort) == 0 or UserPrincipalName in~ (WeakMFACohort)
+| where tostring(DeviceDetail.isCompliant) != "true"
+| summarize
+    Sessions = count(),
+    DistinctIPs = dcount(IPAddress),
+    SourceIPs = make_set(IPAddress, 15),
+    Apps = make_set(AppDisplayName, 10)
+  by UserPrincipalName, AuthenticationRequirement
+| order by DistinctIPs desc, Sessions desc`, quoteList(weakMFAUsers))
+
+	q8 := fmt.Sprintf(`// Numbat: Early signs of ransomware
+// Office starting other programs, and blocked changes to protected folders.
+let UnhardenedHosts = dynamic([%s]);
+union isfuzzy=true DeviceProcessEvents, DeviceEvents
+| where Timestamp > ago(14d)
+| where array_length(UnhardenedHosts) == 0 or tolower(DeviceName) has_any (UnhardenedHosts)
+| where (InitiatingProcessFileName in~ ("winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe")
+         and FileName in~ ("powershell.exe", "cmd.exe", "mshta.exe", "wscript.exe", "cscript.exe"))
+   or ActionType startswith "ControlledFolderAccess"
+   or ActionType startswith "AsrOffice"
+| project Timestamp, DeviceName, ActionType, InitiatingProcessFileName, FileName, ProcessCommandLine
+| order by Timestamp desc`, quoteList(ransomwareGapHosts))
+
+	return []KQLHuntingQuery{
+		{
+			ID:          "KQL-DEFENDER-KEV",
+			Title:       "Endpoints with flaws that attackers use",
+			Target:      "Defender XDR",
+			Description: "Where Defender sees the vulnerabilities on Numbat's list that are known to be used in attacks.",
+			KQL:         q1,
+		},
+		{
+			ID:          "KQL-PERIMETER-INTRUSION",
+			Title:       "Signs of a break-in on internet-facing servers",
+			Target:      "Microsoft Sentinel",
+			Description: "Commands that attackers run after getting in, over the last 14 days.",
+			KQL:         q2,
+		},
+		{
+			ID:          "KQL-ENTRA-ADMINS",
+			Title:       "Administrator sign-ins, and sign-ins that skip MFA",
+			Target:      "Microsoft Sentinel",
+			Description: "Accounts that are Global Administrator all the time, and anyone still using old sign-in methods.",
+			KQL:         q3,
+		},
+		{
+			ID:          "KQL-ENTRA-SPN-SECRETS",
+			Title:       "Apps with powerful secrets, and where they sign in from",
+			Target:      "Microsoft Sentinel",
+			Description: "A new address can mean that someone has found the secret.",
+			KQL:         q4,
+		},
+		{
+			ID:          "KQL-EXPOSED-DB-SOCKETS",
+			Title:       "Connections to databases and remote access",
+			Target:      "Defender XDR",
+			Description: "Who has connected to databases, file sharing and Remote Desktop on your endpoints.",
+			KQL:         q5,
+		},
+		{
+			ID:          "KQL-LOCAL-ADMIN-HW-TRUST",
+			Title:       "New administrators, and protection being turned off",
+			Target:      "Defender XDR",
+			Description: "Accounts added to local Administrators, BitLocker turned off, and attempts to read passwords from memory.",
+			KQL:         q6,
+		},
+		{
+			ID:          "KQL-ENTRA-AITM-SESSION",
+			Title:       "Stolen sessions",
+			Target:      "Microsoft Sentinel",
+			Description: "Risky sign-ins from devices you do not manage, by people whose MFA can be phished.",
+			KQL:         q7,
+		},
+		{
+			ID:          "KQL-RANSOMWARE-CFA-ASR",
+			Title:       "Early signs of ransomware",
+			Target:      "Defender XDR",
+			Description: "Office starting other programs, and blocked changes to protected folders.",
+			KQL:         q8,
+		},
+	}, nil
+}
+
+// RenderKQLPackText serialises the hunting pack as a single ready-to-import .kql script with header comments.
+func RenderKQLPackText(orgName string, queries []KQLHuntingQuery) string {
+	var b strings.Builder
+	if strings.TrimSpace(orgName) == "" {
+		orgName = "Sovereign Tenant"
+	}
+	fmt.Fprintf(&b, "// Queries for Microsoft Defender and Sentinel, made by Numbat\n")
+	fmt.Fprintf(&b, "// Organisation: %s | Queries: %d\n", orgName, len(queries))
+	b.WriteString("\n")
+	for _, q := range queries {
+		fmt.Fprintf(&b, "// ============================================================\n")
+		fmt.Fprintf(&b, "// %s (%s) | Target: %s\n", q.Title, q.ID, q.Target)
+		fmt.Fprintf(&b, "// %s\n", q.Description)
+		fmt.Fprintf(&b, "// ============================================================\n%s\n\n", q.KQL)
+	}
+	return b.String()
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func quoteList(items []string) string {
+	quoted := make([]string, len(items))
+	for i, it := range items {
+		quoted[i] = fmt.Sprintf("%q", it)
+	}
+	return strings.Join(quoted, ", ")
+}

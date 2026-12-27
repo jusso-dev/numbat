@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<title>Attack paths, {{.OrganisationName}}</title>
+<style>
+  body { margin: 0; padding: 32px 24px; background: #fff; color: #2c3850; font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; }
+  .logo svg { display: block; height: 32px; margin: 0 0 40px; }
+  h1 { margin: 0; font-size: 28px; line-height: 1.2; color: #14213d; }
+  h2 { margin: 40px 0 8px; font-size: 18px; color: #14213d; break-after: avoid; }
+  h3 { margin: 24px 0 4px; font-size: 14px; color: #14213d; break-after: avoid; }
+  p { margin: 0 0 8px; max-width: 70ch; }
+  ul, ol { margin: 0 0 8px; padding-left: 22px; }
+  li { margin: 4px 0; max-width: 70ch; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 0; font-size: 13px; }
+  th, td { padding: 8px 12px 8px 0; border-bottom: 1px solid #dde2ea; text-align: left; vertical-align: top; }
+  th { color: #525c70; font-weight: 600; }
+  tr { break-inside: avoid; }
+  thead { display: table-header-group; }
+  td.n, th.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .about { margin: 8px 0 0; color: #525c70; }
+  .lead li { font-size: 16px; margin: 8px 0; }
+  .quiet { color: #525c70; }
+  .bad { color: #a3141a; font-weight: 600; }
+  .good { color: #1b5e40; }
+  .path { break-inside: avoid; border-top: 1px solid #dde2ea; padding: 12px 0; }
+  .path h3 { margin-top: 0; }
+  code { font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+  footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #c3cad6; color: #525c70; font-size: 12px; break-before: avoid; break-inside: avoid; }
+  table + p { margin-top: 12px; }
+  h2 + p, h3 + p { break-after: avoid; }
+  @page {
+    size: A4; margin: 18mm 16mm 20mm;
+    @bottom-left { content: "Attack paths, {{.OrganisationName}}"; font: 8pt -apple-system, "Segoe UI", Arial, sans-serif; color: #525c70; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt -apple-system, "Segoe UI", Arial, sans-serif; color: #525c70; }
+  }
+  @media print { body { padding: 0; font-size: 11pt; } table { font-size: 10pt; } a { color: inherit; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo">{{logo}}</div>
+  <h1>Attack paths</h1>
+  <p class="about">{{.OrganisationName}}. {{dateTime .Analysis.Summary.GeneratedAt}}.</p>
+
+  <h2>In short</h2>
+  <ul class="lead">
+    {{with .Analysis.Summary}}{{if .TotalPaths}}<li>There {{if eq .TotalPaths 1}}is 1 way{{else}}are {{.TotalPaths}} ways{{end}} an attacker could reach something important.</li>
+    {{if .CriticalPaths}}<li>{{.CriticalPaths}} {{if eq .CriticalPaths 1}}is{{else}}are{{end}} critical, which means someone outside could do it today.</li>{{end}}
+    {{else if .LookedAt}}<li>Numbat found no way for an attacker to reach something important. It looked at {{list .LookedAt}}. What it cannot see is not in this document.</li>
+    {{else}}<li>Numbat had nothing to look at: no endpoint had reported, Microsoft 365 was not connected, and nothing had been scanned. So this does not say that there are no paths.</li>{{end}}{{end}}
+    {{if .Plan.Steps}}<li>The {{if eq (len .Plan.Steps) 1}}fix{{else}}{{len .Plan.Steps}} fixes{{end}} below would close {{ofThem .Plan.TotalPathsBroken .Analysis.Summary.TotalPaths}}.</li>{{end}}
+  </ul>
+
+  {{if .Plan.Steps}}
+  <h2>Do these first</h2>
+  <p>They are in the order that closes the most, soonest.</p>
+  <table>
+    <thead><tr><th class="n">&nbsp;</th><th>Fix</th><th class="n">Closes</th><th class="n">Closed so far</th></tr></thead>
+    <tbody>
+    {{range .Plan.Steps}}<tr><td class="n">{{.Order}}</td><td><strong>{{.ChokePoint.Title}}</strong><br>{{.ChokePoint.Remediation.Summary}}{{if .ChokePoint.Remediation.AutoHealReady}} Auto-Heal can do this.{{end}}</td><td class="n">{{if .NewlyBrokenCount}}{{.NewlyBrokenCount}}{{else}}With the next{{end}}</td><td class="n">{{.CumulativeBrokenCount}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{end}}
+
+  {{if .Analysis.Paths}}
+  <h2>Every path</h2>
+  <p>The most serious come first.</p>
+  {{range .Analysis.Paths}}<div class="path">
+    <h3>{{.Title}}</h3>
+    <p>{{if eq .Severity "critical"}}<span class="bad">Critical.</span>{{else}}{{severity .Severity}}.{{end}} {{.Likelihood}} {{.BusinessRisk}}</p>
+    {{with breaks .}}<p><strong>{{if eq (len .) 1}}This breaks it:{{else}}Any one of these breaks it:{{end}}</strong> {{join .}}.</p>{{end}}
+  </div>
+  {{end}}{{end}}
+
+  {{if .Analysis.SuppressedPaths}}
+  <h2>Accepted for now</h2>
+  <ul>{{range .Analysis.SuppressedPaths}}<li>{{.Title}} ({{.Severity}})</li>{{end}}</ul>
+  {{end}}
+
+  <footer>Made by Numbat from what endpoints, scans and Microsoft 365 reported. Numbat works out what could happen. It does not try any attack.</footer>
+</main>
+</body>
+</html>

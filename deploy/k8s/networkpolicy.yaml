@@ -1,0 +1,49 @@
+# What may talk to Numbat, and what Numbat may talk to. Apply it together with deployment.yaml. Kubernetes adds policies up, so
+# another one for the same pods can only allow more.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: numbat-server
+  namespace: numbat
+spec:
+  podSelector:
+    matchLabels:
+      app: numbat-server
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Only your ingress controller. Numbat believes the address that it passes on, so nothing else may connect, or it could
+    # make one up. Allow the namespace that it runs in:
+    #   kubectl --context <context> label namespace <namespace> numbat-access=ingress
+    # Do the same for Prometheus, if it reads the metrics.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              numbat-access: ingress
+      ports:
+        - protocol: TCP
+          port: 8480
+  egress:
+    # Names inside the cluster.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Your own network, for scans, ticketing systems and alerts.
+    - to:
+        - ipBlock:
+            cidr: 10.0.0.0/8
+        - ipBlock:
+            cidr: 172.16.0.0/12
+        - ipBlock:
+            cidr: 192.168.0.0/16
+    # The internet, for Microsoft Entra ID, Microsoft Graph and vulnerability data. Remove this rule for a network without it.
+    - ports:
+        - protocol: TCP
+          port: 443

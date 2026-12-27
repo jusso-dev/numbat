@@ -1,0 +1,6 @@
+# Only esbuild may run a script when it is installed.
+onlyBuiltDependencies:
+  - esbuild
+
+# Wait a day before using a new release of anything, in minutes. Bad releases are usually found and withdrawn by then.
+minimumReleaseAge: 1440

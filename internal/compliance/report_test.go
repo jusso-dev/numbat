@@ -1,0 +1,297 @@
+package compliance
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jusso-dev/numbat/internal/audit"
+	"github.com/jusso-dev/numbat/internal/m365"
+	"github.com/jusso-dev/numbat/internal/store"
+	"github.com/jusso-dev/numbat/internal/vuln"
+	"github.com/jusso-dev/numbat/pkg/protocol"
+)
+
+var everySection = ReportOptions{Audience: "technical", IncludeAttackPaths: true, IncludeDeviceMatrix: true, IncludeVulnQueue: true, IncludeM365: true, IncludeAuditProof: true}
+
+func reportRig(t *testing.T) (*Engine, *store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, err := st.SeedDemoEstate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ve := vuln.NewEngine(st)
+	if _, err := ve.LoadBundledFeeds(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ve.EvaluateEstate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mc := m365.NewDemoConnector(st)
+	if _, err := mc.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	log := audit.NewLogger(st.DB())
+	if _, err := log.Record(ctx, audit.RecordInput{ActorEmail: "a@example.org", Action: "test", Outcome: "success"}); err != nil {
+		t.Fatal(err)
+	}
+	return NewEngine(st, ve, mc, log), st
+}
+
+func render(t *testing.T, e *Engine, opts ReportOptions) (*ReportBundle, string) {
+	t.Helper()
+	b, err := e.BuildReport(context.Background(), "assessor@example.org", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, err := RenderReportHTML(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir := os.Getenv("NUMBAT_REPORT_DIR"); dir != "" { // to look at one
+		_ = os.WriteFile(dir+"/report-"+opts.Audience+".html", html, 0o644)
+	}
+	return b, string(html)
+}
+
+func TestTheBoardGetsAShortReportInPlainWords(t *testing.T) {
+	e, st := reportRig(t)
+	ctx := context.Background()
+	if err := st.UpsertAttackPathAssignment(ctx, &store.AttackPathAssignment{PathID: "AP-CLOUD-ENTRA-TIER0", OwnerEmail: "identity@example.org", Status: "open", DueAt: time.Now().Add(-48 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	board := everySection
+	board.Audience = "board"
+	b, html := render(t, e, board)
+	_, full := render(t, e, everySection)
+
+	for _, want := range []string{"In short", "Do these first", "What could happen today", "Essential Eight: Maturity Level 0", "Who is responsible", "Overdue", "Most urgent updates", "What this report does not cover", "not a certification"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("the board report has no %q", want)
+		}
+	}
+	for _, detail := range []string{">Essential Eight requirements</h2>", "Australian ISM controls", ">Endpoints</h2>", "ATT&amp;CK", "Contents</h3>"} {
+		if strings.Contains(html, detail) {
+			t.Errorf("the board report has %q, which belongs in the full one", detail)
+		}
+		if !strings.Contains(full, detail) {
+			t.Errorf("the full report has no %q", detail)
+		}
+	}
+	text := regexp.MustCompile(`(?s)<style>.*?</style>|<[^>]+>`).ReplaceAllString(html, " ")
+	if found := regexp.MustCompile(`Sovereign|Choke|Crown Jewel|ARTEX|Real-Risk|Zero-Trust|KEV|-&gt;|\x{2014}|%!|&lt;nil`).FindString(text); found != "" {
+		t.Errorf("the board report has %q", found)
+	}
+	if words := len(strings.Fields(text)); words > 1500 {
+		t.Errorf("the board report has %d words", words)
+	}
+	if got := strings.Join(b.Summary, " "); !strings.Contains(got, "fewer than on") || !strings.Contains(got, "someone outside could do it today") {
+		t.Errorf("the summary does not say where things stand: %s", got)
+	}
+}
+
+func TestAReportSaysWhatItCouldNotSee(t *testing.T) {
+	e, st := reportRig(t)
+	ctx := context.Background()
+	devices, _ := st.ListDevices(ctx, false)
+	if _, err := st.DB().Exec(`UPDATE devices SET last_seen_at = ? WHERE id = ?`, time.Now().Add(-30*24*time.Hour).UTC().Format(time.RFC3339), devices[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := e.m365.Latest(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap.Coverage[m365.AreaMFA] = m365.AreaStatus{Status: "failed"}
+	raw, _ := json.Marshal(snap)
+	if _, err := st.DB().Exec(`UPDATE m365_snapshots SET snapshot_json = ?`, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	b, html := render(t, e, everySection)
+	limits := strings.Join(b.Limits, " ")
+	for _, want := range []string{"1 endpoint has not reported", "could not be read: mfa registration", "requirements have no evidence"} {
+		if !strings.Contains(limits, want) {
+			t.Errorf("the report does not admit %q: %s", want, limits)
+		}
+	}
+	if !strings.Contains(html, "<td>Registered for MFA</td><td>Not checked</td>") {
+		t.Error("an area that was not read should be shown as not checked, never as 0%")
+	}
+}
+
+func TestTheReportOnlyHoldsWhatWasAskedFor(t *testing.T) {
+	e, _ := reportRig(t)
+	b, html := render(t, e, ReportOptions{Audience: "technical", Frameworks: []string{"iso-27001"}})
+	headings := regexp.MustCompile(`<h2[^>]*>[^<]+`).FindAllString(html, -1)
+	for _, heading := range []string{"Essential Eight", "Attack paths", "Updates to install", "Endpoints", "Microsoft 365", "audit log"} {
+		if len(headings) < 3 || strings.Contains(strings.Join(headings, " "), heading) {
+			t.Errorf("the report has %q, which was not asked for: %q", heading, headings)
+		}
+	}
+	if len(b.Compliance.Frameworks) != 1 || !strings.Contains(html, "ISO/IEC 27001:2022 controls") {
+		t.Error("the report should have only ISO 27001")
+	}
+}
+
+func TestTheContentsLeadToEverySection(t *testing.T) {
+	e, _ := reportRig(t)
+	_, html := render(t, e, everySection)
+	sections := regexp.MustCompile(`<h2 id="([^"]+)">(.*?)</h2>`).FindAllStringSubmatch(html, -1)
+	if len(sections) < 12 || strings.Contains(html, "<h2>") {
+		t.Fatalf("%d sections", len(sections))
+	}
+	for _, s := range sections {
+		if strings.Count(html, `<li><a href="#`+s[1]+`">`+s[2]+`</a></li>`) != 1 {
+			t.Errorf("the contents do not lead to %q", s[2])
+		}
+	}
+}
+
+// What somebody calls a report ends up in the footer of each page, which is a part of its style sheet.
+func TestATitleCannotChangeAReport(t *testing.T) {
+	e, _ := reportRig(t)
+	opts := everySection
+	opts.Title = `"; } body { display: none } </style><h2>Nothing to see</h2><script>alert(1)</script>`
+	_, html := render(t, e, opts)
+	_, style, _ := strings.Cut(html, "<style>")
+	style, _, _ = strings.Cut(style, "</style>")
+	if strings.Contains(style, "display: none }") || !strings.Contains(style, "counter(pages)") {
+		t.Errorf("the title got into the style sheet:\n%s", style)
+	}
+	if strings.Contains(html, "<script") || strings.Contains(html, ">Nothing to see<") {
+		t.Error("the title got into the page")
+	}
+}
+
+func TestAReportSaysWhatAnAgentCouldNotRead(t *testing.T) {
+	e, st := reportRig(t)
+	ctx := t.Context()
+	for _, d := range []*store.Device{
+		{ID: "blind", Hostname: "BLIND", OS: "windows", OSName: "Windows 11", LastSeenAt: time.Now(), CreatedAt: time.Now(), SecurityPosture: protocol.SecurityPosture{FailedSections: []string{protocol.SectionEncryption, protocol.SectionAntivirus, protocol.SectionUpdates}}},
+		{ID: "new", Hostname: "NEWCOMER", OS: "windows", OSName: "windows", CreatedAt: time.Now()},
+	} {
+		if err := st.UpsertDevice(ctx, d, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, html := render(t, e, everySection)
+	for name, want := range map[string]string{
+		"BLIND":    `<td>Not known</td><td>Not known</td><td class="n">Not known</td><td class="n">0</td>`,
+		"NEWCOMER": `<td>Not known</td><td>Not known</td><td class="n">Not known</td><td class="n">Not known</td><td class="id">Not yet</td>`,
+	} {
+		_, row, _ := strings.Cut(html, "<strong>"+name+"</strong>")
+		row, _, _ = strings.Cut(row, "</tr>")
+		if !strings.Contains(row, want) {
+			t.Errorf("%s: %s", name, row)
+		}
+	}
+	if limits := strings.Join(b.Limits, " "); !strings.Contains(limits, "1 endpoint has enrolled and not reported yet") || strings.Contains(limits, "at least a week") {
+		t.Error(limits)
+	}
+}
+
+func TestEvidencePackChecksOut(t *testing.T) {
+	e, _ := reportRig(t)
+	raw, err := e.BuildEvidencePack(context.Background(), "assessor@example.org", everySection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{}
+	for _, f := range zr.File {
+		r, _ := f.Open()
+		files[strings.TrimPrefix(f.Name, evidenceFolder)], _ = io.ReadAll(r)
+	}
+	manifest := strings.Split(strings.TrimSpace(string(files["MANIFEST.sha256"])), "\n")
+	if len(manifest) != len(files)-1 {
+		t.Fatalf("the manifest lists %d of %d files", len(manifest), len(files)-1)
+	}
+	for _, line := range manifest {
+		sum, name, _ := strings.Cut(line, "  ")
+		if got := fmt.Sprintf("%x", sha256.Sum256(files[name])); got != sum {
+			t.Errorf("%s does not match the manifest", name)
+		}
+		if len(files[name]) < 100 {
+			t.Errorf("%s is nearly empty", name)
+		}
+		if name != "README.txt" && !strings.Contains(string(files["README.txt"]), name) {
+			t.Errorf("the README does not mention %s", name)
+		}
+	}
+	if !strings.Contains(string(files["04-endpoints.csv"]), "SYD-EXEC-LT04") || !strings.Contains(string(files["02-controls.csv"]), "ISM-1690") || !strings.Contains(string(files["08-audit-log-certificate.md"]), "VALID. All ") {
+		t.Error("the pack is missing evidence")
+	}
+}
+
+func TestEvidenceSaysWhatIsUnknown(t *testing.T) {
+	raw, err := renderEndpointsCSV([]store.Device{
+		{Hostname: "LNX", OS: "linux", OSName: "Ubuntu 24.04", LastSeenAt: time.Now(), SecurityPosture: protocol.SecurityPosture{FirewallEnabled: true, FailedSections: []string{protocol.SectionEncryption}}},
+		{Hostname: "NEW", OS: "windows", OSName: "windows"},
+		{Hostname: "SUSE", OS: "linux", OSName: "SLES 12", Unchecked: store.UncheckedNotCovered},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Whether it can be reached from the internet, then its disk, antivirus, firewall and missing updates.
+	for _, want := range []string{",false,unknown,unknown,true,0,", ",false,unknown,unknown,unknown,unknown,unknown,0,false,"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("no %q in:\n%s", want, raw)
+		}
+	}
+}
+
+func TestAnEndpointThatCannotBeCheckedIsNoEvidence(t *testing.T) {
+	f := &facts{now: time.Now(), advisories: 5, devices: []device{
+		{Hostname: "OK", OS: "linux", LastSeenAt: time.Now()}, {Hostname: "SUSE", OS: "linux", LastSeenAt: time.Now(), Unchecked: store.UncheckedNotCovered}}}
+	for name, check := range map[string]func(*facts) assessment{"patched": checkPatched(day, anyFlaw, "software", anyDevice), "seen": checkSeen(anyDevice, day)} {
+		if a := check(f); a.Status != StatusNotAssessed || !strings.Contains(a.Evidence, "SUSE") || strings.Contains(a.Evidence, "OK") {
+			t.Errorf("%s: %+v", name, a)
+		}
+	}
+	// What was found still counts.
+	f.gaps = []gap{{host: "OK", software: "openssl", age: 9 * day}}
+	if a := checkPatched(day, anyFlaw, "software", anyDevice)(f); a.Status != StatusFail {
+		t.Errorf("%+v", a)
+	}
+	f.gaps, f.devices[1].Unchecked = nil, ""
+	if a := checkPatched(day, anyFlaw, "software", anyDevice)(f); a.Status != StatusPass {
+		t.Errorf("%+v", a)
+	}
+}
+
+// On a new server, nothing found means that there was nothing to look at. A report must not make that sound like good news.
+func TestAReportAboutNothingSaysSo(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	e := NewEngine(st, vuln.NewEngine(st), m365.NewConnector(st, m365.GraphConfig{}), audit.NewLogger(st.DB()))
+	for _, audience := range []string{"board", "technical"} {
+		_, html := render(t, e, ReportOptions{Audience: audience})
+		for _, want := range []string{"No endpoint has enrolled yet, so nothing has been checked", "there was nothing to look at"} {
+			if !strings.Contains(html, want) {
+				t.Errorf("%s: no %q", audience, want)
+			}
+		}
+		if strings.Contains(html, "0 known vulnerabilities") || strings.Contains(html, "0 endpoints") {
+			t.Errorf("%s: it counts what it never looked at", audience)
+		}
+	}
+}

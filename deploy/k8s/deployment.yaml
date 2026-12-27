@@ -1,0 +1,117 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: numbat
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: numbat-data-pvc
+  namespace: numbat
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: numbat-server
+  namespace: numbat
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: numbat-server
+  template:
+    metadata:
+      labels:
+        app: numbat-server
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/api/v1/metrics"
+        prometheus.io/port: "8480"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: numbat-server
+          image: ghcr.io/jusso-dev/numbat:1.0.0
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          ports:
+            - containerPort: 8480
+              name: http
+          envFrom:
+            - secretRef:
+                name: numbat-secrets
+          env:
+            - name: NUMBAT_ADDR
+              value: ":8480"
+            - name: NUMBAT_DB_PATH
+              value: "/data/numbat.db"
+            - name: NUMBAT_DOWNLOADS_DIR
+              value: "/app/downloads"
+            - name: NUMBAT_DEMO_MODE
+              value: "false"
+            - name: NUMBAT_COOKIE_SECURE
+              value: "true"
+            # One ingress controller. Use 0 if callers reach the pod directly.
+            - name: NUMBAT_PROXY_COUNT
+              value: "1"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8480
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8480
+            initialDelaySeconds: 10
+            periodSeconds: 30
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: numbat-data-pvc
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: numbat-server
+  namespace: numbat
+spec:
+  selector:
+    app: numbat-server
+  ports:
+    - port: 80
+      targetPort: 8480
+      name: http

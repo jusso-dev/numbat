@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<title>{{.Device.Hostname}}, {{.OrganisationName}}</title>
+<style>
+  body { margin: 0; padding: 32px 24px; background: #fff; color: #2c3850; font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; }
+  .logo svg { display: block; height: 32px; margin: 0 0 40px; }
+  h1 { margin: 0; font-size: 28px; line-height: 1.2; color: #14213d; }
+  h2 { margin: 40px 0 8px; font-size: 18px; color: #14213d; break-after: avoid; }
+  h3 { margin: 24px 0 4px; font-size: 14px; color: #14213d; break-after: avoid; }
+  p { margin: 0 0 8px; max-width: 70ch; }
+  ul, ol { margin: 0 0 8px; padding-left: 22px; }
+  li { margin: 4px 0; max-width: 70ch; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 0; font-size: 13px; }
+  th, td { padding: 8px 12px 8px 0; border-bottom: 1px solid #dde2ea; text-align: left; vertical-align: top; }
+  th { color: #525c70; font-weight: 600; }
+  tr { break-inside: avoid; }
+  thead { display: table-header-group; }
+  td.n, th.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .about { margin: 8px 0 0; color: #525c70; }
+  .lead li { font-size: 16px; margin: 8px 0; }
+  .quiet { color: #525c70; }
+  .bad { color: #a3141a; font-weight: 600; }
+  .good { color: #1b5e40; }
+  .path { break-inside: avoid; border-top: 1px solid #dde2ea; padding: 12px 0; }
+  .path h3 { margin-top: 0; }
+  pre { margin: 8px 0; padding: 12px; background: #eef1f6; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  pre { break-inside: avoid; }
+  code { font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+  footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #c3cad6; color: #525c70; font-size: 12px; break-before: avoid; break-inside: avoid; }
+  table + p { margin-top: 12px; }
+  h2 + p, h3 + p { break-after: avoid; }
+  @page {
+    size: A4; margin: 18mm 16mm 20mm;
+    @bottom-left { content: "{{.Device.Hostname}}, {{.OrganisationName}}"; font: 8pt -apple-system, "Segoe UI", Arial, sans-serif; color: #525c70; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt -apple-system, "Segoe UI", Arial, sans-serif; color: #525c70; }
+  }
+  @media print { body { padding: 0; font-size: 11pt; } table { font-size: 10pt; } a { color: inherit; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo">{{logo}}</div>
+{{with .Device}}
+  <h1>{{.Hostname}}</h1>
+  <p class="about">{{$.OrganisationName}}. {{dateTime $.At}}. Prepared by {{$.PreparedBy}} with Numbat.</p>
+
+  <h2>What is wrong</h2>
+  {{if $.Problems}}<ul>{{range $.Problems}}<li>{{if .Serious}}<span class="bad">{{.Text}}.</span>{{else}}{{.Text}}.{{end}}</li>{{end}}</ul>
+  {{else}}<p>{{if $.Updates}}Only the software below.{{else}}Nothing that Numbat checks for.{{end}}</p>{{end}}
+
+  <h2>What to update or remove</h2>
+  {{if $.Updates}}<table>
+    <thead><tr><th>Software</th><th>Installed</th><th>What to do</th><th class="n">Vulnerabilities</th><th>Due</th></tr></thead>
+    <tbody>
+    {{range $.Updates}}{{$u := .}}{{range .Endpoints}}<tr><td><strong>{{$u.Software}}</strong></td><td>{{.Installed}}</td><td>{{$u.Instruction}}</td><td class="n">{{.CVEs}}{{if .Exploited}}<br><span class="bad">{{.Exploited}} used in attacks</span>{{end}}</td><td>{{if .Overdue}}<span class="bad">Overdue</span>, was {{date .DueAt}}{{else}}{{date .DueAt}}{{end}}</td></tr>
+    {{end}}{{end}}</tbody>
+  </table>
+  {{else}}<p>{{if $.Device.Unchecked}}Its system could not be checked for vulnerabilities.{{else}}No known vulnerability in what is installed.{{end}}</p>{{end}}
+
+  <h2>How an attacker could use it</h2>
+  {{if not $.Paths}}<p>{{if .HasReported}}Numbat found no way for an attacker to reach something important through this endpoint.{{else}}Nothing is known yet, because the endpoint has not reported.{{end}}</p>{{end}}
+  {{range $.Paths}}<div class="path">
+    <h3>{{.Title}}</h3>
+    <p>{{.BusinessRisk}}</p>
+    <ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>
+    {{with $.Stops .}}<p><strong>{{if eq (len .) 1}}This stops it:{{else}}Any one of these stops it:{{end}}</strong> {{either .}}.</p>{{end}}
+  </div>
+  {{end}}
+
+  <h2>About this endpoint</h2>
+  <table><tbody>
+    <tr><th>System</th><td>{{.OSName}} {{.OSVersion}} ({{.OSBuild}})</td></tr>
+    <tr><th>Hardware</th><td>{{.Hardware.Manufacturer}} {{.Hardware.Model}}, serial number {{or .Hardware.SerialNumber "not reported"}}</td></tr>
+    <tr><th>Address</th><td>{{.IPAddress}}{{if .InternetFacing}}, <span class="bad">can be reached from the internet</span>{{end}}</td></tr>
+    {{with $.Important}}<tr><th>Important for</th><td>{{join .}}</td></tr>{{end}}
+    <tr><th>Administrators</th><td>{{if .Knows "admins"}}{{or (join .LocalAdmins) "None"}}{{else}}Not known{{end}}</td></tr>
+    <tr><th>Open ports</th><td>{{range $i, $p := .SecurityPosture.ListeningPorts}}{{if $i}}<br>{{end}}{{$p.Port}}/{{$p.Protocol}} {{$p.ProcessName}}{{if eq $p.Exposure "loopback"}}, only from this endpoint{{else}}, from the network{{end}}{{else}}{{if .Knows "ports"}}None{{else}}Not known{{end}}{{end}}</td></tr>
+    <tr><th>Antivirus</th><td>{{or .SecurityPosture.AVProduct "Not reported"}}</td></tr>
+    <tr><th>Disk encryption</th><td>{{if not (.Knows "encryption")}}Not known{{else if .SecurityPosture.DiskEncrypted}}{{or .SecurityPosture.EncryptionMethod "On"}}{{else}}Off{{end}}</td></tr>
+    <tr><th>Last checked in</th><td>{{if .HasReported}}{{dateTime .LastSeenAt}}{{else}}Not yet{{end}}, with agent version {{.AgentVersion}}</td></tr>
+  </tbody></table>
+
+  {{with .Benchmarks}}<h2>Settings its agent checked</h2>
+  <table>
+    <thead><tr><th>Setting</th><th>Should be</th><th>Found</th></tr></thead>
+    <tbody>{{range .}}<tr><td>{{.Title}} <span class="quiet">({{.CheckID}})</span></td><td>{{.Expected}}</td><td>{{if .Passed}}{{.Observed}}{{else}}<span class="bad">{{.Observed}}</span>{{end}}</td></tr>
+    {{end}}</tbody>
+  </table>{{end}}
+
+  {{with $.Searches}}<h2>If you think it has been attacked</h2>
+  <p>Run these in Microsoft Defender advanced hunting or Microsoft Sentinel. A result is a reason to look closer. It is not proof.</p>
+  {{range .}}<pre>{{.}}</pre>
+  {{end}}{{end}}
+{{end}}
+  <footer>The audit log holds the checksum of this file, so anyone with access to Numbat can confirm it is unchanged.</footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,379 @@
+package scanner
+
+import (
+	"context"
+	"crypto/tls"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jusso-dev/numbat/internal/store"
+)
+
+// fakeDNS answers from a list. Names in fails time out, and everything else is not found.
+type fakeDNS struct {
+	hosts map[string]string
+	txt   map[string][]string
+	mail  bool
+	fails string
+}
+
+func notFound(name string) error { return &net.DNSError{Name: name, IsNotFound: true} }
+
+func (d fakeDNS) LookupHost(_ context.Context, name string) ([]string, error) {
+	if ip := d.hosts[name]; ip != "" {
+		return []string{ip}, nil
+	}
+	return nil, notFound(name)
+}
+
+func (d fakeDNS) LookupTXT(_ context.Context, name string) ([]string, error) {
+	if name == d.fails {
+		return nil, &net.DNSError{Name: name, IsTimeout: true}
+	}
+	if records := d.txt[name]; records != nil {
+		return records, nil
+	}
+	return nil, notFound(name)
+}
+
+func (d fakeDNS) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
+	if d.mail {
+		return []*net.MX{{Host: "mail." + name}}, nil
+	}
+	return nil, notFound(name)
+}
+
+func titles(findings []store.ScanFinding) []string {
+	out := []string{}
+	for _, f := range findings {
+		out = append(out, f.Title)
+	}
+	return out
+}
+
+func wants(t *testing.T, findings []store.ScanFinding, want ...string) {
+	t.Helper()
+	got := titles(findings)
+	for _, w := range want {
+		if !slices.ContainsFunc(got, func(g string) bool { return strings.Contains(g, w) }) {
+			t.Errorf("missing %q in %q", w, got)
+		}
+	}
+}
+
+func without(t *testing.T, findings []store.ScanFinding, not ...string) {
+	t.Helper()
+	for _, title := range titles(findings) {
+		for _, n := range not {
+			if strings.Contains(title, n) {
+				t.Errorf("%q should not have been found", title)
+			}
+		}
+	}
+}
+
+func portOf(t *testing.T, address string) int {
+	t.Helper()
+	u, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, _ := strconv.Atoi(u.Port())
+	return port
+}
+
+func TestEmailRecords(t *testing.T) {
+	const good, reject = "v=spf1 include:spf.protection.outlook.com -all", "v=DMARC1; p=reject; rua=mailto:d@example.gov.au"
+	for name, tc := range map[string]struct {
+		spf, dmarc []string
+		want       string
+	}{
+		"all in order":              {[]string{good}, []string{reject}, ""},
+		"soft fail is common":       {[]string{"v=spf1 mx ~all"}, []string{reject}, ""},
+		"another record decides":    {[]string{"v=spf1 redirect=_spf.example.com"}, []string{reject}, ""},
+		"unrelated records":         {[]string{"MS=ms123", good}, []string{reject}, ""},
+		"none at all":               {nil, nil, "There is no SPF record|There is no DMARC policy"},
+		"two SPF records":           {[]string{good, "v=spf1 -all"}, []string{reject}, "There is more than one SPF record"},
+		"anyone may send":           {[]string{"v=spf1 +all"}, []string{reject}, "SPF lets any server send email as this domain"},
+		"anyone may send, short":    {[]string{"v=spf1 all"}, []string{reject}, "SPF lets any server send email as this domain"},
+		"no ending":                 {[]string{"v=spf1 mx"}, []string{reject}, "SPF does not say what to do with other senders"},
+		"DMARC only reports":        {[]string{good}, []string{"v=DMARC1; p=none"}, "DMARC does not stop fake email"},
+		"DMARC skips sub-domains":   {[]string{good}, []string{"v=DMARC1; p=reject; sp=none"}, "DMARC does not cover sub-domains"},
+		"DMARC covers half of it":   {[]string{good}, []string{"v=DMARC1; p=reject; pct=50"}, "DMARC only covers some email"},
+		"DMARC without a policy":    {[]string{good}, []string{"v=DMARC1; rua=mailto:x@example.org"}, "DMARC does not stop fake email"},
+		"spaces around the version": {[]string{good}, []string{"v=DMARC1 ; p=quarantine"}, ""},
+	} {
+		dns := fakeDNS{txt: map[string][]string{"agency.gov.au": tc.spf, "_dmarc.agency.gov.au": tc.dmarc}}
+		found, err := auditEmail(context.Background(), "agency.gov.au", dns)
+		if got := strings.Join(titles(found), "|"); err != nil || got != tc.want {
+			t.Errorf("%s: got %q (%v), want %q", name, got, err, tc.want)
+		}
+	}
+
+	// A lookup that times out is not a missing record.
+	if found, err := auditEmail(context.Background(), "agency.gov.au", fakeDNS{fails: "_dmarc.agency.gov.au"}); err == nil || found != nil {
+		t.Fatalf("no answer should mean no result, got %q (%v)", titles(found), err)
+	}
+	// Encryption between mail servers only matters to a domain that receives email.
+	found, _ := auditEmail(context.Background(), "agency.gov.au", fakeDNS{mail: true})
+	wants(t, found, "Email to the domain can be sent without encryption")
+}
+
+func TestMailDomain(t *testing.T) {
+	for host, want := range map[string]string{
+		"portal.agency.gov.au": "agency.gov.au",
+		"agency.gov.au":        "agency.gov.au",
+		"www.example.com":      "example.com",
+		"files.corp.internal":  "",
+		"localhost":            "",
+		"192.0.2.1":            "",
+	} {
+		if got := mailDomain(host); got != want {
+			t.Errorf("%s: got %q, want %q", host, got, want)
+		}
+	}
+}
+
+func TestExternalScanRefusesWhatItCannotFind(t *testing.T) {
+	for target, want := range map[string]string{
+		"gone.example.org":  "no address",
+		"":                  "not a host",
+		"a b.example.org":   "not a host",
+		"cloud.example.org": "not an address Numbat will scan",
+		"169.254.169.254":   "not an address Numbat will scan",
+	} {
+		run, err := RunExternalScan(context.Background(), ExternalOptions{Target: target, Resolver: fakeDNS{hosts: map[string]string{"cloud.example.org": "169.254.169.254"}}})
+		if err == nil || run != nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: want an error with %q, got %v", target, want, err)
+		}
+	}
+}
+
+func TestExternalScan(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Server", "Microsoft-IIS/10.0")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+	}))
+	srv.TLS = &tls.Config{MinVersion: tls.VersionTLS10, CipherSuites: anyTLS("").CipherSuites}
+	srv.StartTLS()
+	defer srv.Close()
+	port := portOf(t, srv.URL)
+
+	run, err := RunExternalScan(context.Background(), ExternalOptions{
+		Target: "https://Portal.Agency.gov.au/", Ports: []int{port, 1}, HTTPSPort: port, Timeout: 2 * time.Second,
+		Resolver: fakeDNS{hosts: map[string]string{"portal.agency.gov.au": "127.0.0.1"}, fails: "agency.gov.au"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants(t, run.Findings, "It still accepts old encryption", "It accepts weak ciphers", "Its certificate is self-signed", "Its certificate is for a different name",
+		"Browsers are not told to always use encryption", "It says which software version it runs")
+	without(t, run.Findings, "Nothing limits which scripts", "inside a frame", "SPF", "DMARC", "expire", "Port ")
+	if run.Target != "portal.agency.gov.au" || !slices.Equal(run.Summary["ports_open"].([]int), []int{port}) {
+		t.Errorf("target %q, open ports %v", run.Target, run.Summary["ports_open"])
+	}
+	if missed := run.Summary["not_checked"].([]string); !slices.Equal(missed, []string{"dns_email"}) {
+		t.Errorf("the email lookup failed, so say it was not checked; got %v", missed)
+	}
+	if names := run.Summary["certificate_names"].([]string); !slices.Contains(names, "example.com") {
+		t.Errorf("the other names on the certificate are worth knowing, got %v", names)
+	}
+}
+
+func TestScanCutShortIsNotKept(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, scan := range map[string]func() (*store.ScanRun, error){
+		"external": func() (*store.ScanRun, error) {
+			return RunExternalScan(ctx, ExternalOptions{Target: "127.0.0.1", Ports: []int{1}})
+		},
+		"network": func() (*store.ScanRun, error) {
+			return RunLANScan(ctx, LANOptions{TargetCIDR: "127.0.0.1", Ports: []int{1}})
+		},
+		"website": func() (*store.ScanRun, error) { return RunWebScan(ctx, WebOptions{TargetURL: "http://127.0.0.1:1"}) },
+	} {
+		if run, err := scan(); err == nil || run != nil {
+			t.Errorf("%s: an unfinished scan would make everything it missed look fine", name)
+		}
+	}
+}
+
+func webScan(t *testing.T, srv *httptest.Server) []store.ScanFinding {
+	t.Helper()
+	run, err := RunWebScan(context.Background(), WebOptions{TargetURL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run.Findings
+}
+
+func TestWebScanFindsRealProblems(t *testing.T) {
+	files := map[string]string{
+		"/.env": "DB_HOST=localhost\nAPP_ENV=prod\n", "/.git/HEAD": "ref: refs/heads/main\n", "/swagger.json": `{"openapi":"3.0.0"}`,
+		"/debug/pprof/": "<html><title>/debug/pprof/</title><a href='goroutine?debug=1'>goroutine</a>", "/backup.sql": "-- dump\nCREATE TABLE users (id int);\n",
+		"/web.config": `<?xml version="1.0"?><configuration><connectionStrings/></configuration>`, "/appsettings.json": `{"ConnectionStrings":{"Default":"Server=sql"}}`,
+		"/metrics": "# HELP go_goroutines Number\n", "/graphql": `{"data":{"__schema":{"queryType":{"name":"Query"}}}}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodTrace {
+			_ = r.Write(w)
+			return
+		}
+		if body, ok := files[r.URL.Path]; ok {
+			_, _ = w.Write([]byte(body))
+			return
+		}
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+		w.Header().Add("Set-Cookie", "session=abc; Path=/")
+		w.Header().Add("Set-Cookie", "theme=dark; Path=/")
+	}))
+	defer srv.Close()
+	found := webScan(t, srv)
+	wants(t, found, ".env file", "source code history", "API description", "debugging pages", "copy of its database", "web.config", "appsettings.json", "metrics", "GraphQL",
+		"TRACE", "Any website can act as a signed-in visitor", `cookie "session"`, "works without encryption", "where to report a security problem")
+	without(t, found, "theme", "status page", "PHP")
+}
+
+// Single-page apps answer every address with the same page. None of that is a leak.
+func TestWebScanIsNotFooledByOnePageApps(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`<!doctype html><html><meta charset="utf-8"><script>API_URL = "/api"; // phpinfo PHP Version Configuration, # HELP swagger openapi
+# HELP metrics
+</script>/debug/pprof/ goroutine Apache Server Status <configuration create table ref: refs/</html>`))
+	}))
+	defer srv.Close()
+	for _, f := range webScan(t, srv) {
+		if strings.Contains(f.Title, "public") {
+			t.Errorf("%q was reported for an ordinary page", f.Title)
+		}
+	}
+}
+
+func TestWebScanStaysOnTheTarget(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("another website was scanned") }))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, strings.Replace(other.URL, "127.0.0.1", "localhost", 1), http.StatusFound)
+	}))
+	defer srv.Close()
+	webScan(t, srv)
+}
+
+func TestWebScanRefusesOtherAddresses(t *testing.T) {
+	for _, address := range []string{"", "ftp://example.org", "https://user:pass@example.org", "https://169.254.169.254/latest/meta-data", "file:///etc/passwd"} {
+		if run, err := RunWebScan(context.Background(), WebOptions{TargetURL: address}); err == nil || run != nil {
+			t.Errorf("%q should be refused", address)
+		}
+	}
+}
+
+func TestLANScan(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte("SSH-2.0-OpenSSH_9.6p1\x00\r\n"))
+			_ = c.Close()
+		}
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+	run, err := RunLANScan(context.Background(), LANOptions{TargetCIDR: "127.0.0.1", Ports: []int{port}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Target != "127.0.0.1/32" || len(run.Findings) != 1 || !strings.HasSuffix(run.Findings[0].Evidence, "said: SSH-2.0-OpenSSH_9.6p1") {
+		t.Fatalf("got %q with %+v", run.Target, run.Findings)
+	}
+
+	for network, want := range map[string]string{
+		"10.0.0.0/16": "too big", "not-a-network": "write it like", "fe80::/120": "only IPv4", "169.254.0.0/24": "will not scan|not a network Numbat",
+	} {
+		_, err := RunLANScan(context.Background(), LANOptions{TargetCIDR: network})
+		if err == nil || !slices.ContainsFunc(strings.Split(want, "|"), func(w string) bool { return strings.Contains(err.Error(), w) }) {
+			t.Errorf("%s: want %q, got %v", network, want, err)
+		}
+	}
+	hosts, network, err := expandTargetHosts("192.168.1.77/24")
+	if err != nil || network != "192.168.1.0/24" || len(hosts) != 254 || hosts[0] != "192.168.1.1" || hosts[253] != "192.168.1.254" {
+		t.Fatalf("got %d hosts in %s (%v)", len(hosts), network, err)
+	}
+	if hosts, _, err := expandTargetHosts("192.168.1.128/28"); err != nil || len(hosts) != 16 || hosts[0] != "192.168.1.128" {
+		t.Fatalf("a part of a network has no addresses to leave out: %v %v", hosts, err)
+	}
+}
+
+func TestMachinesPutsUnknownOnesFirst(t *testing.T) {
+	run := &store.ScanRun{Findings: []store.ScanFinding{{Host: "10.0.0.9"}, {Host: "10.0.0.21"}, {Host: "10.0.0.201"}, {Host: "10.0.0.9"}}}
+	got := Machines(run, []store.Device{{ID: "d", Hostname: "FIN-01", IPAddress: "10.0.0.9"}})
+	if len(got) != 3 || got[0].Host != "10.0.0.21" || got[1].Host != "10.0.0.201" || !got[2].Enrolled || got[2].Hostname != "FIN-01" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestTwoSitesWithTheSameAddresses(t *testing.T) {
+	run := &store.ScanRun{Findings: []store.ScanFinding{{Host: "192.168.1.9"}}}
+	got := Machines(run, []store.Device{{ID: "s", Hostname: "SYD-01", IPAddress: "192.168.1.9"}, {ID: "p", Hostname: "PER-01", IPAddress: "192.168.1.9"}})
+	if len(got) != 1 || !got[0].Enrolled || got[0].DeviceID != "" || got[0].Hostname != "PER-01 or SYD-01" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestSaveKeepsWhatCouldNotBeChecked(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	scan := func(at time.Time, missed []string, findings ...store.ScanFinding) *ScanDiff {
+		t.Helper()
+		run := finish("external", "portal.agency.gov.au", "", at, map[string]any{notChecked: missed}, findings)
+		run.CompletedAt = at
+		diff, err := Save(ctx, st, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return diff
+	}
+	dmarc := store.ScanFinding{Severity: "high", Category: "dns_email", Title: "There is no DMARC policy"}
+	rdp := store.ScanFinding{Severity: "high", Category: "port", Title: "RDP is open", Port: 3389}
+	first := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if diff := scan(first, nil, dmarc, rdp); diff != nil {
+		t.Fatalf("there is nothing to compare the first scan with: %+v", diff)
+	}
+
+	// DNS does not answer the second time. The port really has been closed.
+	for i := 1; i <= 2; i++ {
+		diff := scan(first.AddDate(0, 0, i), []string{"dns_email"})
+		if len(diff.NewFindings) != 0 || (i == 1) != (len(diff.ResolvedFindings) == 1) {
+			t.Fatalf("scan %d: only the port was fixed, got %+v", i+1, diff)
+		}
+		latest, _ := st.LatestScanRuns(ctx)
+		if len(latest[0].Findings) != 1 || latest[0].Findings[0].Title != dmarc.Title || latest[0].Findings[0].Metadata["last_seen"] != first.Format(time.RFC3339) {
+			t.Fatalf("the DMARC problem should stay, with the day it was really seen: %+v", latest[0].Findings)
+		}
+	}
+
+	if diff := scan(first.AddDate(0, 0, 3), nil); len(diff.ResolvedFindings) != 1 {
+		t.Fatalf("once it is checked and gone, it is fixed: %+v", diff)
+	}
+}

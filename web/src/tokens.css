@@ -1,0 +1,76 @@
+/* Hallmark · genre: modern-minimal · macrostructure: Workbench · design-system: design.md · designed-as-app */
+
+/*
+ * Every colour, typeface and corner in the console comes from here. Tailwind's own palette is switched off, so a class
+ * such as bg-blue-500 does nothing: add a token instead. design.md says what each one is for.
+ */
+@theme {
+  --color-*: initial;
+
+  /* Surfaces, from the page up */
+  --color-paper: oklch(97.4% 0.004 255);
+  --color-paper-2: oklch(95% 0.007 255);
+  --color-paper-3: oklch(91.8% 0.01 255);
+  --color-surface: oklch(100% 0 0);
+
+  /* Text */
+  --color-ink: oklch(24% 0.04 262);
+  --color-ink-2: oklch(36% 0.034 260);
+  --color-muted: oklch(47% 0.028 258);
+
+  /* Lines */
+  --color-rule: oklch(90.5% 0.009 255);
+  --color-rule-strong: oklch(80% 0.016 255);
+  --color-rule-field: oklch(63% 0.022 257);
+
+  /* Anything you can act on */
+  --color-accent: oklch(45% 0.17 261);
+  --color-accent-strong: oklch(37% 0.155 262);
+  --color-accent-tint: oklch(95.4% 0.021 261);
+  --color-accent-rule: oklch(80% 0.075 261);
+  --color-on-accent: oklch(100% 0 0);
+  --color-focus: oklch(55% 0.2 261);
+
+  /* The bar across the top, the sign-in panel and code */
+  --color-navy: oklch(24% 0.055 262);
+  --color-navy-2: oklch(31% 0.06 262);
+  --color-navy-3: oklch(42% 0.055 262);
+  --color-on-navy: oklch(97% 0.008 258);
+  --color-on-navy-2: oklch(82% 0.03 259);
+
+  /* The logo, and nothing else */
+  --color-ochre: oklch(58.6% 0.146 47);
+  --color-cream: oklch(97% 0.014 62);
+
+  /* How serious something is */
+  --color-critical: oklch(46% 0.175 27);
+  --color-critical-strong: oklch(39% 0.155 27);
+  --color-critical-tint: oklch(95.6% 0.02 22);
+  --color-critical-rule: oklch(84% 0.075 24);
+  --color-warning: oklch(45% 0.098 62);
+  --color-warning-mark: oklch(68% 0.155 62);
+  --color-warning-tint: oklch(96.2% 0.034 82);
+  --color-warning-rule: oklch(84% 0.09 78);
+  --color-good: oklch(42% 0.095 158);
+  --color-good-mark: oklch(58% 0.13 158);
+  --color-good-tint: oklch(95.8% 0.026 160);
+  --color-good-rule: oklch(83% 0.07 160);
+
+  --font-sans: "IBM Plex Sans Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+
+  --shadow-panel: 0 1px 2px oklch(24% 0.04 262 / 0.05);
+  --shadow-float: 0 1px 2px oklch(24% 0.04 262 / 0.1), 0 12px 32px -8px oklch(24% 0.04 262 / 0.28);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root {
+  --open-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23525c70' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.500-3.500'/%3E%3C/svg%3E");
+}

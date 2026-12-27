@@ -1,0 +1,13 @@
+# What the image does not need, and what must not get into it by accident.
+.git
+.github
+.claude
+**/node_modules
+**/dist
+**/*.log
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/.env*
+web/playwright-report
+web/test-results

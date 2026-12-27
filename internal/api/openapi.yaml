@@ -1,0 +1,968 @@
+openapi: 3.1.0
+info:
+  title: Numbat Sovereign Cyber & Auto-Heal API
+  version: 1.0.0
+  description: |
+    Self-hosted, single-tenant Microsoft-native Vulnerability Management, Attack Surface,
+    Compliance, and Ed25519-Signed Auto-Heal Remediation API.
+servers:
+  - url: http://127.0.0.1:8480
+    description: Local sovereign deployment
+paths:
+  /api/v1/health:
+    get:
+      summary: Liveness probe. Returns 503 if the database is not available
+      responses:
+        '200':
+          description: Healthy server response
+  /api/v1/openapi.yaml:
+    get:
+      summary: Retrieve the embedded OpenAPI 3.1 sovereign API specification
+      responses:
+        '200':
+          description: OpenAPI 3.1 YAML specification
+  /api/v1/auth/sessions:
+    get:
+      summary: List everyone who is signed in (admin)
+      responses:
+        '200':
+          description: Open sessions, most recently used first
+  /api/v1/auth/sessions/{id}:
+    delete:
+      summary: Sign out one browser, or every browser that person is using with ?everywhere=true (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: everywhere, in: query, schema: { type: boolean } }
+      responses:
+        '200':
+          description: How many sessions were ended
+  /api/v1/auth/tokens:
+    get:
+      summary: List API tokens for scanners and pipelines (admin)
+      responses:
+        '200':
+          description: Tokens, without their secrets
+    post:
+      summary: Create an API token with the collector, viewer or analyst role (admin). The secret is returned once
+      responses:
+        '201':
+          description: The token and its secret
+  /api/v1/auth/tokens/{id}:
+    delete:
+      summary: Revoke an API token (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Token revoked
+  /api/v1/metrics:
+    get:
+      summary: Authenticated Prometheus text exposition metrics for estate health, overdue fixes, and audit chain integrity
+      responses:
+        '200':
+          description: Prometheus text/plain metrics
+  /api/v1/settings:
+    get:
+      summary: Retrieve tenant organisation metadata, deployment region, CVE feed mode, and active Ed25519 verification public key
+      responses:
+        '200':
+          description: Tenant settings summary
+  /api/v1/settings/database-backups:
+    get:
+      summary: List the daily copies of the database, newest first (admin)
+      responses:
+        '200':
+          description: Backups, and the folder they are in
+    post:
+      summary: Back up the whole database now (admin)
+      responses:
+        '201':
+          description: The new backup
+  /api/v1/settings/copy:
+    post:
+      summary: Download a copy of the settings, without secrets. The checksum of the file is recorded in the audit log
+      responses:
+        '200':
+          description: Settings as JSON
+  /api/v1/settings/compare:
+    post:
+      summary: List what has changed since a settings copy was made. This changes nothing
+      responses:
+        '200':
+          description: How many items were added, removed and changed in each section
+  /api/v1/settings/health:
+    get:
+      summary: Check whether this server is set up properly and working
+      responses:
+        '200':
+          description: Each check, worst first
+  /api/v1/auth/config:
+    get:
+      summary: Entra ID OIDC SSO configuration, RBAC matrix, and local demo auth availability
+      responses:
+        '200':
+          description: Auth configuration summary
+  /api/v1/auth/demo-login:
+    post:
+      summary: Local dev/demo RBAC persona sign-in
+      responses:
+        '200':
+          description: Session cookie and bearer token issued
+  /api/v1/auth/logout:
+    post:
+      summary: Clear active session cookie and record sign-out in the tamper-evident audit ledger
+      responses:
+        '200':
+          description: Session cleared
+  /api/v1/auth/oidc/login:
+    get:
+      summary: Initiate Microsoft Entra ID OIDC PKCE S256 sign-in flow
+      responses:
+        '302':
+          description: Redirect to Microsoft Entra ID authorisation endpoint
+  /api/v1/auth/oidc/callback:
+    get:
+      summary: Verify Entra ID RS256 JWKS id_token, map Entra groups to sovereign RBAC roles, and issue session cookie
+      responses:
+        '302':
+          description: Redirect to Command Desk with authenticated HttpOnly session cookie
+  /api/v1/auth/me:
+    get:
+      summary: Return current authenticated principal identity, RBAC role, and granted permissions
+      responses:
+        '200':
+          description: Current authenticated principal
+  /api/v1/dashboard:
+    get:
+      summary: Estate health counters, overdue fixes and attack paths
+      responses:
+        '200':
+          description: Executive dashboard summary
+  /api/v1/search:
+    get:
+      summary: Search endpoints, vulnerabilities, attack paths, the fixes that break them, and Auto-Heal fixes
+      responses:
+        '200':
+          description: What matches, and the page to open for each
+  /api/v1/attack-paths:
+    get:
+      summary: Live directed security graph analysis discovering multi-hop attack paths and choke points
+      responses:
+        '200':
+          description: Attack path graph, reachability matrix, choke points, and scan history
+  /api/v1/attack-paths/hosts:
+    get:
+      summary: How many attack paths go through each host and each CVE
+      responses:
+        '200':
+          description: Hosts and CVE counts
+  /api/v1/attack-paths/scan:
+    post:
+      summary: Execute live multi-vector Attack Path Discovery Scan (optional External, LAN, OWASP, CVE & M365 refresh)
+      responses:
+        '201':
+          description: Discovered attack paths, choke points, and diff against previous scan
+  /api/v1/attack-paths/simulate:
+    post:
+      summary: Run non-destructive What-If Choke-Point remediation simulation returning projected before/after exposure metrics
+      responses:
+        '200':
+          description: Projected before and after attack path summary and broken path identifiers
+  /api/v1/attack-paths/optimize:
+    post:
+      summary: Compute greedy weighted set-cover minimum remediation sequence maximising attack-path risk elimination within budget
+      responses:
+        '200':
+          description: Ordered optimal remediation steps, cumulative exposure waterfall, and matching What-If simulation
+  /api/v1/attack-paths/plan-remediations:
+    post:
+      summary: Stage batch Dry-Run or approval-gated Auto-Heal jobs directly from selected Attack Path choke points
+      responses:
+        '201':
+          description: Staged Auto-Heal jobs, manual cloud/perimeter checklist items, and projected risk impact
+  /api/v1/attack-paths/cab-pack:
+    post:
+      summary: Generate Change Advisory Board (CAB) Markdown Change Request Pack with before/after risk drop, rollback plan, and verification KQL
+      responses:
+        '200':
+          description: Downloadable Markdown CAB Change Request Pack
+  /api/v1/attack-paths/work-items:
+    post:
+      summary: Export selected Attack Path choke points as Azure DevOps Boards (ado) or Jira (jira) import-ready remediation backlog CSV
+      responses:
+        '200':
+          description: RFC 4180 CSV remediation work items
+  /api/v1/attack-paths/assignments:
+    put:
+      summary: Assign an accountable owner, remediation status, and SLA due window to a discovered Attack Path
+      responses:
+        '200':
+          description: Saved Attack Path assignment
+  /api/v1/attack-paths/assignments/bulk:
+    post:
+      summary: Bulk assign an accountable owner, status, and SLA due window across multiple filtered Attack Paths in one audited operation
+      responses:
+        '200':
+          description: Bulk Attack Path assignment summary
+  /api/v1/attack-paths/assignments/{pathId}:
+    delete:
+      summary: Clear the owner assignment for a specific Attack Path
+      responses:
+        '200':
+          description: Cleared assignment confirmation
+  /api/v1/attack-paths/policy:
+    get:
+      summary: Retrieve tenant Attack Path detection vector toggles and Crown-Jewel risk weighting policy
+      responses:
+        '200':
+          description: Current Attack Path policy
+    put:
+      summary: Update tenant Attack Path engine detectors and Crown-Jewel risk weighting (audited)
+      responses:
+        '200':
+          description: Updated Attack Path policy
+  /api/v1/attack-paths/profiles:
+    get:
+      summary: List reusable 1-click multi-vector Attack Path discovery scan profiles
+      responses:
+        '200':
+          description: Attack path scan profiles
+    post:
+      summary: Save or update a reusable Attack Path discovery scan profile
+      responses:
+        '201':
+          description: Saved scan profile
+  /api/v1/attack-paths/profiles/{id}:
+    delete:
+      summary: Delete a saved Attack Path scan profile by ID
+      responses:
+        '200':
+          description: Deleted profile confirmation
+  /api/v1/attack-paths/suppressions:
+    get:
+      summary: List time-bound Attack Path suppressions / accepted exposures
+      responses:
+        '200':
+          description: Attack path suppressions with live expiry status
+    post:
+      summary: Create an audited time-bound Attack Path suppression with compensating controls
+      responses:
+        '201':
+          description: Created suppression record
+  /api/v1/attack-paths/suppressions/{id}:
+    delete:
+      summary: Revoke an Attack Path suppression and restore the path to active scoring
+      responses:
+        '200':
+          description: Deleted suppression confirmation
+  /api/v1/attack-paths/export:
+    get:
+      summary: Export Pen-Test Brief (markdown), Executive Board Brief (html), OASIS SARIF 2.1.0 (sarif), MITRE ATT&CK Navigator v4.5 layer (navigator), directed graph (json), Mermaid (mermaid), or Graphviz DOT (dot)
+      responses:
+        '200':
+          description: Attack path export artefact
+  /api/v1/attack-paths/{pathId}/runbook:
+    get:
+      summary: Export a tailored Markdown Incident Containment Runbook for a single discovered or suppressed Attack Path
+      responses:
+        '200':
+          description: Tailored Markdown incident containment runbook
+  /api/v1/devices:
+    get:
+      summary: List monitored endpoints and security posture
+      responses:
+        '200':
+          description: Device list
+  /api/v1/devices/bulk-update:
+    post:
+      summary: Change the group, Auto-Heal permission, a tag or a domain of ASD Essentials on up to 200 endpoints at once
+      responses:
+        '200':
+          description: Bulk device update summary
+  /api/v1/devices/{id}:
+    get:
+      summary: Retrieve endpoint hardware, software inventory, benchmarks, and matched CVEs
+      responses:
+        '200':
+          description: Endpoint details
+    patch:
+      summary: Update the group, Auto-Heal permission, criticality, internet exposure, tags, or the domains of ASD Essentials that it is in
+      responses:
+        '200':
+          description: Updated device
+    delete:
+      summary: Permanently decommission an endpoint and cascade-delete its software, findings, and tasks
+      responses:
+        '200':
+          description: Decommissioned endpoint confirmation
+  /api/v1/devices/{id}/join-older:
+    post:
+      summary: Fold the earlier records of an endpoint that enrolled again into this one, and remove them
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: How many records were joined
+        '409':
+          description: There is no older record of this endpoint
+  /api/v1/devices/{id}/sbom:
+    get:
+      summary: Export single-endpoint CycloneDX 1.5 JSON Software Bill of Materials (SBOM)
+      responses:
+        '200':
+          description: CycloneDX 1.5 JSON SBOM
+  /api/v1/devices/{id}/report:
+    get:
+      summary: Everything about one endpoint as one HTML file, including what is wrong, what to update and how an attacker could use it
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Endpoint report
+  /api/v1/software:
+    get:
+      summary: Fleet-wide aggregated software catalogue with EOL and vulnerability rollups
+      responses:
+        '200':
+          description: Aggregated fleet software inventory
+  /api/v1/software/sbom:
+    get:
+      summary: Export fleet-wide CycloneDX 1.5 JSON Software Bill of Materials (SBOM)
+      responses:
+        '200':
+          description: CycloneDX 1.5 JSON SBOM
+  /api/v1/vulns:
+    get:
+      summary: List vulnerabilities, highest risk first, with the deadline for each fix
+      responses:
+        '200':
+          description: Ranked vulnerability findings
+  /api/v1/vulns/updates:
+    get:
+      summary: List the updates that would fix unresolved findings, most urgent first, with the endpoints that need each one
+      responses:
+        '200':
+          description: Updates, each with its endpoints
+  /api/v1/vulns/export:
+    get:
+      summary: Export vulnerability findings in SARIF 2.1.0 JSON or RFC 4180 CSV format
+      responses:
+        '200':
+          description: SARIF 2.1.0 or CSV export
+  /api/v1/vulns/feeds:
+    get:
+      summary: List cached sovereign CVE/KEV/EPSS/ARTEX advisories and feed synchronisation metadata
+      responses:
+        '200':
+          description: Advisory cache and sync status
+  /api/v1/vulns/exceptions:
+    get:
+      summary: Risks that have been accepted, and until when
+      responses:
+        '200':
+          description: Accepted risks
+    post:
+      summary: Accept the risk of a vulnerability until a date, on one endpoint or all of them (approver or admin)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cve_id, reason, ttl_days]
+              properties:
+                cve_id: { type: string }
+                device_id: { type: string, description: Only on this endpoint }
+                software_name: { type: string, description: Only in this software }
+                reason: { type: string, minLength: 10 }
+                compensating_control: { type: string }
+                ttl_days: { type: integer, minimum: 1, maximum: 180 }
+      responses:
+        '201':
+          description: The decision
+        '400':
+          description: Something is missing, or there is nothing open that this would cover
+  /api/v1/vulns/exceptions/{id}:
+    delete:
+      summary: Stop accepting a risk, and reopen what it covered
+      responses:
+        '200':
+          description: No longer accepted
+  /api/v1/vulns/sync:
+    post:
+      summary: Refresh sovereign CVE/KEV/EPSS/OSV feeds and re-evaluate estate
+      responses:
+        '200':
+          description: Feed sync summary
+  /api/v1/vulns/feeds/export:
+    get:
+      summary: Export SHA-256 checksummed sovereign CVE feed bundle for air-gapped transfer
+      responses:
+        '200':
+          description: Sovereign CVE feed JSON bundle
+  /api/v1/vulns/feeds/import:
+    post:
+      summary: Verify and import an offline air-gapped CVE feed bundle and re-evaluate estate
+      responses:
+        '200':
+          description: Import summary
+  /api/v1/vulns/dataset:
+    put:
+      summary: Replace the vulnerability dataset with a file made by numbat-feeds, for servers without internet access. Older files are refused.
+      requestBody:
+        required: true
+        content:
+          application/gzip:
+            schema: { type: string, format: binary }
+      responses:
+        '202':
+          description: The file is good, and is being put into use. Follow it through GET /api/v1/vulns/feeds
+        '400':
+          description: The file is damaged, older than the current data, or in a format this version cannot read
+        '409':
+          description: The data is already being updated
+  /api/v1/vulns/advisories:
+    post:
+      summary: Register a custom sovereign or ACSC zero-day advisory offline and immediately re-evaluate the estate
+      responses:
+        '201':
+          description: Registered custom advisory and matched finding count
+  /api/v1/heal/catalogues:
+    get:
+      summary: Retrieve curated Microsoft Winget packages, allowlisted benchmark hardening fixes, and active Ed25519 public key
+      responses:
+        '200':
+          description: Auto-Heal package and hardening catalogues
+  /api/v1/heal/policies:
+    get:
+      summary: List saved Auto-Heal compliance policy templates
+      responses:
+        '200':
+          description: Policy templates
+    post:
+      summary: Create or update a saved Auto-Heal policy template
+      responses:
+        '200':
+          description: Saved policy
+  /api/v1/heal/policies/{id}:
+    delete:
+      summary: Delete a saved fix (admin). Rollouts already asked for are not affected.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Saved fix deleted
+  /api/v1/heal/policies/{id}/run:
+    post:
+      summary: Ask for a saved fix, or plan it without changing anything
+      responses:
+        '201':
+          description: Created job from policy
+  /api/v1/heal/jobs/preflight:
+    post:
+      summary: Say what a fix would change, and when it would run, without changing anything
+      responses:
+        '200':
+          description: Endpoints, command, maintenance window, vulnerabilities closed and how to undo it
+  /api/v1/heal/windows:
+    get:
+      summary: List maintenance windows, and whether each is open now
+      responses:
+        '200':
+          description: Maintenance windows list
+    post:
+      summary: Create or update a maintenance window (admin). Refuses an unknown time zone or day.
+      responses:
+        '200':
+          description: Saved maintenance window
+  /api/v1/heal/windows/{id}:
+    delete:
+      summary: Delete a maintenance window (admin). Refused while a saved fix or an unfinished rollout relies on it.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Maintenance window deleted
+        '409':
+          description: Still in use
+  /api/v1/heal/psa:
+    get:
+      summary: List configured PSA/ITSM connectors (Jira, ServiceNow, Zendesk, Webhook) and logged failure tickets
+      responses:
+        '200':
+          description: PSA connector configs and ticket log
+    post:
+      summary: Create or update a PSA/ITSM failure ticketing connector (audited)
+      responses:
+        '201':
+          description: Saved PSA connector
+  /api/v1/heal/psa/{id}:
+    delete:
+      summary: Remove a ticketing system (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Ticketing system removed
+  /api/v1/heal/psa/tickets/{id}/retry:
+    post:
+      summary: Try to create a ticket again (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Ticketing systems and tickets
+  /api/v1/heal/psa/test:
+    post:
+      summary: Log a synthetic PSA failure ticket to verify Jira/ServiceNow/Zendesk connectivity
+      responses:
+        '201':
+          description: Test tickets created
+  /api/v1/scans:
+    get:
+      summary: The newest scan of each target, what changed since the one before, and for a network which machines are enrolled
+      parameters:
+        - { name: type, in: query, schema: { type: string, enum: [external, lan, owasp] } }
+      responses:
+        '200':
+          description: Scans, newest first
+    delete:
+      summary: Remove every scan of a target
+      parameters:
+        - { name: type, in: query, required: true, schema: { type: string, enum: [external, lan, owasp] } }
+        - { name: target, in: query, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: How many scans were removed
+        '404':
+          description: There are no scans of that target
+  /api/v1/scans/schedules:
+    get:
+      summary: List recurring external, LAN, and OWASP scan schedules
+      responses:
+        '200':
+          description: Scan schedules
+    post:
+      summary: Create or update a recurring scan schedule
+      responses:
+        '201':
+          description: Saved scan schedule
+  /api/v1/scans/schedules/{id}:
+    delete:
+      summary: Delete a recurring attack surface scan schedule by ID
+      responses:
+        '200':
+          description: Deleted schedule confirmation
+  /api/v1/scans/schedules/{id}/run-now:
+    post:
+      summary: Run a scheduled scan now. Sends an alert if it finds something new and serious
+      responses:
+        '201':
+          description: The scan, what changed since the last one, and the schedule
+  /api/v1/reports/evidence-pack:
+    post:
+      summary: Make an evidence pack for an auditor, as a ZIP. The checksum of the file is recorded in the audit log
+      responses:
+        '200':
+          description: Auditor evidence ZIP archive
+  /api/v1/heal/jobs:
+    get:
+      summary: List Auto-Heal remediation jobs, approval gates, and ring tasks
+      responses:
+        '200':
+          description: Auto-Heal jobs
+    post:
+      summary: Create a Dry-Run Plan or approval-gated Auto-Heal job
+      responses:
+        '201':
+          description: Created job
+  /api/v1/heal/jobs/{id}/evidence:
+    get:
+      summary: The change record of a fix, as Markdown. Its checksum is recorded in the audit log
+      responses:
+        '200':
+          description: Change record
+  /api/v1/heal/jobs/{id}/approve:
+    post:
+      summary: Approve a pending Auto-Heal job. The requester cannot approve their own job. Queued tasks are signed when an agent collects them inside the maintenance window.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, description: 'Required, at least 10 characters, when an override is used' }
+                change_ticket_id: { type: string }
+                force_outside_window: { type: boolean, default: false }
+                self_approval: { type: boolean, default: false, description: Only honoured for admins when NUMBAT_ALLOW_SELF_APPROVAL is true }
+      responses:
+        '200':
+          description: Approved job
+        '400':
+          description: Approval refused, with the reason
+  /api/v1/heal/jobs/{id}/reject:
+    post:
+      summary: Reject a pending Auto-Heal job and halt all queued tasks with audited rationale
+      responses:
+        '200':
+          description: Rejected job
+  /api/v1/heal/jobs/{id}/simulate-ring:
+    post:
+      summary: Simulate seeded demo endpoints running the current ring. Demo mode only, and never for a device with an enrolled agent.
+      responses:
+        '200':
+          description: Ring execution result and any logged PSA failure tickets
+  /api/v1/heal/jobs/{id}/cancel:
+    post:
+      summary: Emergency abort an Auto-Heal job and halt all queued or pending tasks across rings
+      responses:
+        '200':
+          description: Cancelled job
+  /api/v1/heal/jobs/{id}/pause:
+    post:
+      summary: Pause an active Auto-Heal rollout so agents stop polling queued tasks
+      responses:
+        '200':
+          description: Paused job
+  /api/v1/heal/jobs/{id}/resume:
+    post:
+      summary: Resume a paused Auto-Heal rollout and re-sign suspended tasks
+      responses:
+        '200':
+          description: Resumed job
+  /api/v1/heal/jobs/{id}/retry-failed:
+    post:
+      summary: Re-sign fresh Ed25519 manifests for all failed tasks in an approved Auto-Heal job
+      responses:
+        '200':
+          description: Retried job and retried task count
+  /api/v1/heal/jobs/{id}/promote:
+    post:
+      summary: Start the next group. Refused until at least one endpoint in the current group is confirmed as changed and none is waiting to be checked
+      responses:
+        '200':
+          description: The rollout, now in its next group
+  /api/v1/heal/jobs/{id}/promote-without-proof:
+    post:
+      summary: Start the next group before the current one is confirmed. Needs an approver or admin who did not ask for the fix, and a written reason
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 10 }
+      responses:
+        '200':
+          description: The rollout, now in its next group
+  /api/v1/scans/external:
+    post:
+      summary: Execute External Attack Surface scan (ports, TLS, HTTP headers, SPF/DKIM/DMARC)
+      responses:
+        '201':
+          description: External scan run and findings
+  /api/v1/scans/lan:
+    post:
+      summary: Execute Internal LAN discovery and service scan
+      responses:
+        '201':
+          description: LAN scan run and findings
+  /api/v1/scans/owasp:
+    post:
+      summary: Execute OWASP baseline web application header and misconfiguration scan
+      responses:
+        '201':
+          description: OWASP scan run and findings
+  /api/v1/scans/upload:
+    post:
+      summary: Upload scan findings from a customer-hosted numbat-scanner collector running inside a private LAN or DMZ
+      responses:
+        '201':
+          description: Stored collector scan run
+  /api/v1/m365:
+    get:
+      summary: Retrieve Microsoft 365, Entra ID, Intune, Defender, and Exchange Online snapshot (or export Defender TVM vs Numbat CVE Correlation CSV with ?format=defender-csv)
+      responses:
+        '200':
+          description: M365 posture snapshot or Defender correlation CSV
+  /api/v1/m365/sync:
+    post:
+      summary: Trigger on-demand Microsoft Graph, Intune, Defender, and Exchange Online posture refresh
+      responses:
+        '200':
+          description: Refreshed M365 posture snapshot and correlations
+  /api/v1/m365/ca-templates:
+    get:
+      summary: Generate safe Report-Only Microsoft Graph Conditional Access baseline JSON templates or auditable PowerShell deployer script (?format=ps1) with mandatory break-glass exclusions
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, ps1]
+      responses:
+        '200':
+          description: Report-only Conditional Access Graph templates or PowerShell deployment script
+  /api/v1/compliance:
+    get:
+      summary: Evaluate ASD Essential Eight (ML1-ML3), ISM, CIS, ISO 27001, NIST CSF, and Cyber Essentials
+      responses:
+        '200':
+          description: Compliance posture and attack paths
+  /api/v1/compliance/export:
+    get:
+      summary: Export a filtered per-framework or full compliance control evidence matrix as RFC 4180 CSV
+      responses:
+        '200':
+          description: Compliance control matrix CSV
+  /api/v1/compliance/attestations:
+    get:
+      summary: List attestations for Essential Eight requirements, newest first
+      responses:
+        '200':
+          description: Attestation history
+    post:
+      summary: Attest to Essential Eight requirements that Numbat cannot check. Needs compliance:attest (approver or admin). Live evidence of a failure takes priority.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [controls, outcome, statement]
+              properties:
+                controls: { type: array, items: { type: string, example: ISM-1511 } }
+                outcome: { type: string, enum: [met, not_met, not_applicable] }
+                statement: { type: string, minLength: 20 }
+                evidence_ref: { type: string }
+                valid_days: { type: integer, minimum: 1, maximum: 365, default: 365 }
+      responses:
+        '201':
+          description: Saved attestations
+        '400':
+          description: Unknown requirement, or the statement or expiry is not acceptable
+  /api/v1/compliance/essentials:
+    get:
+      summary: ASD Essentials for enterprise IT, with every rating and what Numbat knows about the controls that ASD lists
+      responses:
+        '200':
+          description: The framework, the result for each domain, and the evidence
+  /api/v1/compliance/essentials/ratings:
+    post:
+      summary: Rate one action of ASD Essentials in one domain. Needs compliance:attest (approver or admin). Earlier ratings are kept as history.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, domain, rating, reason]
+              properties:
+                action: { type: string, example: IT.PRO-06.2 }
+                domain: { type: string, example: identity-services }
+                rating: { type: string, enum: [not_effective, partially_effective, fully_effective, not_assessed] }
+                statements: { type: array, items: { type: string, example: FE-1 }, description: "The indicators of good practice that are true" }
+                reason: { type: string, minLength: 20 }
+                evidence_ref: { type: string }
+                valid_days: { type: integer, minimum: 1, maximum: 365, default: 365 }
+      responses:
+        '201':
+          description: The framework again, with the new rating counted
+        '400':
+          description: The action does not apply to that domain, or the reason or review date is not acceptable
+  /api/v1/compliance/kql:
+    get:
+      summary: Generate 6 tailored Microsoft Defender XDR and Sentinel KQL hunting queries (JSON default, or downloadable .kql pack via ?format=kql)
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, kql]
+      responses:
+        '200':
+          description: KQL hunting query pack JSON or .kql script
+  /api/v1/reports:
+    post:
+      summary: Make a report. The checksum of the file is recorded in the audit log
+      parameters:
+        - in: query
+          name: format
+          required: true
+          schema:
+            type: string
+            enum: [html, csv, json]
+      responses:
+        '200':
+          description: Report artefact
+  /api/v1/intune/bundle:
+    post:
+      summary: Make the scripts that install the agent on Windows, macOS and Linux, as JSON or a ZIP
+      responses:
+        '200':
+          description: Script preview JSON or ZIP archive
+  /api/v1/intune/proactive-remediations:
+    get:
+      summary: List the pairs of PowerShell scripts for Intune Remediations. One finds endpoints that need a fix, and one makes it
+      responses:
+        '200':
+          description: Intune Proactive Remediation script pairs
+  /api/v1/intune/binaries:
+    get:
+      summary: List compiled cross-platform numbat-agent binaries hosted inside this sovereign tenant with verified SHA-256 checksums
+      responses:
+        '200':
+          description: Hosted agent binary inventory and SHA-256 digests
+  /downloads/{filename}:
+    get:
+      summary: Download an allowlisted sovereign numbat-agent binary or SHA256SUMS.txt with X-Numbat-SHA256 verification header
+      responses:
+        '200':
+          description: Compiled agent binary or SHA256SUMS.txt
+  /api/v1/intune/tokens:
+    get:
+      summary: List scoped Intune agent enrolment tokens (prefix, ring, Auto-Heal opt-in, expiry, revocation status)
+      responses:
+        '200':
+          description: Enrolment tokens list
+    post:
+      summary: Mint a new scoped Intune enrolment token (returns plaintext once; stores SHA-256 hash only)
+      responses:
+        '201':
+          description: Created token and one-time plaintext value
+  /api/v1/intune/tokens/{id}/revoke:
+    post:
+      summary: Immediately revoke an Intune enrolment token
+      responses:
+        '200':
+          description: Revoked token confirmation
+  /api/v1/settings/rotate-signing-key:
+    post:
+      summary: Rotate tenant Ed25519 Auto-Heal task signing keypair and record tamper-evident audit entry
+      responses:
+        '200':
+          description: New and previous Ed25519 verification public keys
+  /api/v1/audit:
+    get:
+      summary: Audit log entries, newest first, each with what happened in words
+      parameters:
+        - { name: search, in: query, schema: { type: string } }
+        - { name: kind, in: query, schema: { type: string, enum: [attack-paths, endpoints, fixes, microsoft-365, reports, scans, settings, sign-in, vulnerabilities] } }
+        - { name: problems, in: query, schema: { type: boolean }, description: Only what was refused, or did not work }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time }, description: Up to, but not including }
+        - { name: limit, in: query, schema: { type: integer, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer } }
+      responses:
+        '200':
+          description: One page of entries, and how many match in total
+  /api/v1/audit/verify:
+    post:
+      summary: Check that no audit log entry has been changed or removed
+      responses:
+        '200':
+          description: The result, with the first entry that is wrong if there is one
+  /api/v1/audit/files/{sha256}:
+    get:
+      summary: Find out whether Numbat made a file with this checksum, and who for
+      parameters:
+        - in: path
+          name: sha256
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The file's name, and when and for whom it was made
+  /api/v1/audit/export:
+    get:
+      summary: Every matching audit log entry as a file, or a report on whether the log has been changed. The download is itself recorded
+      parameters:
+        - { name: format, in: query, schema: { type: string, enum: [csv, jsonl, cef, certificate], default: jsonl } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: kind, in: query, schema: { type: string, enum: [attack-paths, endpoints, fixes, microsoft-365, reports, scans, settings, sign-in, vulnerabilities] } }
+        - { name: problems, in: query, schema: { type: boolean }, description: Only what was refused, or did not work }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time }, description: Up to, but not including }
+      responses:
+        '200':
+          description: Exported cryptographic audit ledger
+  /api/v1/alerts:
+    get:
+      summary: List configured Microsoft Teams / HMAC webhook alert channels and dispatched events
+      responses:
+        '200':
+          description: Alert channels and recent alert events
+  /api/v1/alerts/preview:
+    get:
+      summary: Preview the exact Microsoft Teams Adaptive Card 1.4 or generic HMAC webhook JSON schema with a non-secret sample signature header
+      responses:
+        '200':
+          description: Sample formatted alert payload and signature header preview
+  /api/v1/alerts/channels:
+    post:
+      summary: Create or update a Microsoft Teams or HMAC-SHA256 webhook alert channel
+      responses:
+        '201':
+          description: Saved alert channel
+  /api/v1/alerts/channels/{id}:
+    delete:
+      summary: Delete an alert channel by ID
+      responses:
+        '200':
+          description: Deleted channel identifier
+  /api/v1/alerts/events/{id}/retry:
+    post:
+      summary: Try to send an alert again (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Alert channels and recent alerts
+  /api/v1/alerts/test:
+    post:
+      summary: Dispatch a synthetic verification alert to all enabled alert channels
+      responses:
+        '201':
+          description: Recorded test alert events
+  /api/v1/agent/enrol:
+    post:
+      summary: Open-protocol endpoint agent enrolment returning bearer token and Ed25519 verification key
+      responses:
+        '201':
+          description: Enrolment response
+  /api/v1/agent/enrolment:
+    get:
+      summary: Tell an agent whether the server still knows its endpoint, and which key signs fixes. Does not count as a check-in
+      responses:
+        '200':
+          description: The endpoint ID and the signing key
+        '401':
+          description: The server does not know this endpoint, so it has to enrol again
+  /api/v1/agent/heartbeat:
+    post:
+      summary: Authenticated endpoint heartbeat returning current rollout ring, Auto-Heal permission, and rotated Ed25519 public verification key
+      responses:
+        '200':
+          description: Heartbeat policy and signing key sync response
+  /api/v1/agent/telemetry:
+    post:
+      summary: Ingest read-only endpoint telemetry snapshot and trigger real-time CVE evaluation
+      responses:
+        '200':
+          description: Telemetry ingestion summary
+  /api/v1/agent/tasks:
+    get:
+      summary: Poll Ed25519-signed Auto-Heal task manifests for opted-in endpoints
+      responses:
+        '200':
+          description: Signed task manifests
+  /api/v1/agent/tasks/{id}/result:
+    post:
+      summary: Report Auto-Heal task result (triggers closed-loop CVE closure or PSA failure ticketing)
+      responses:
+        '200':
+          description: Updated job status
