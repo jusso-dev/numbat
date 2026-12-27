@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -47,6 +48,15 @@ var (
 	devopsOpenSecrets = Check{ID: "DO-VARIABLES-SECRET", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "Passwords in variable groups are kept secret", Problem: "A variable group shows what looks like a password",
 		Why: "Everybody who can see the group can read the value, and it ends up in build logs.",
 		Fix: "Change the value where it is used, because people have seen it. Then keep the new one in Key Vault, or lock the variable.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/process/set-secret-variables"}
+	devopsVariablesOpen = Check{ID: "DO-VARIABLES-OPEN", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "A pipeline has to be allowed to use a variable group", Problem: "Any pipeline can read a variable group",
+		Why: "Whoever can add or edit a pipeline in the project can then read every variable and secret in the group.",
+		Fix: "In Library, open the variable group, choose Pipeline permissions, and restrict access so only the pipelines that need it can read it.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/library/variable-groups"}
+	devopsEnvOpen = Check{ID: "DO-ENV-OPEN", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "A pipeline has to be allowed to deploy to an environment", Problem: "Any pipeline can deploy to an environment",
+		Why: "Whoever can add or edit a pipeline in the project can then deploy straight into that environment.",
+		Fix: "In Pipelines, Environments, open the environment, choose Security, and restrict pipeline permissions to only the deployment pipelines that need it.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/process/environments"}
+	devopsEnvChecks = Check{ID: "DO-ENV-CHECKS", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "Deployment environments enforce approval, branch or template checks", Problem: "An environment has no approval, branch or template check",
+		Why: "Without an active approval, branch control or required template check, an unreviewed build or untrusted branch can deploy directly into the environment.",
+		Fix: "In Pipelines, Environments, open the environment, choose Approvals and checks, and add an enabled Approval, Branch control or Required template check.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/process/approvals"}
 	devopsForks = Check{ID: "DO-PIPELINE-FORKS", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "Builds of forks get no secrets", Problem: "Builds of forks can get your secrets",
 		Why: "Somebody can fork the repository, change the build, and have it send your secrets to them.",
 		Fix: "Under Project settings, Pipelines, Settings, limit building pull requests from forked repositories, and do not make secrets available to them.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/security/misc#dont-provide-secrets-to-fork-builds"}
@@ -72,6 +82,11 @@ const (
 	reviewersPolicy       = "fa4e907d-c16b-4a4c-9dfa-4906e5d171dd"
 	commentPolicy         = "c6a1889d-b943-4856-b76f-9e46bb6b0df2"
 	buildValidationPolicy = "0609b952-1397-4640-95ec-e00a01b2c241"
+
+	approvalCheckType   = "8c6f20a7-a545-4486-9777-f762fafe0d4d"
+	taskCheckType       = "fe1de3ee-a436-41b4-bb20-f6eb4cb879a7"
+	branchControlTaskID = "86b05a0c-73e6-4f7d-b3cf-e38f3b39a75b"
+	extendsCheckType    = "13497468-0f18-4962-b1a6-57900d2570e1"
 )
 
 // DevOpsConfig is an organisation in Azure DevOps. Numbat signs in to it with the same app as to Azure.
@@ -139,12 +154,53 @@ func (r *devopsRepository) at() Resource {
 
 type devopsVariables struct {
 	project   string
+	open      *bool
 	ID        int    `json:"id"`
 	Name      string `json:"name"`
 	Variables map[string]struct {
 		Value  json.RawMessage `json:"value"`
 		Secret bool            `json:"isSecret"`
 	} `json:"variables"`
+}
+
+type devopsEnvironment struct {
+	project    string
+	open       *bool
+	checksRead bool
+	guarded    bool
+	ID         int    `json:"id"`
+	Name       string `json:"name"`
+}
+
+type devopsCheckConfig struct {
+	Disabled bool `json:"isDisabled"`
+	Type     struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"type"`
+	Settings struct {
+		DefinitionRef struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"definitionRef"`
+	} `json:"settings"`
+}
+
+func (c *devopsCheckConfig) guardsDeployment() bool {
+	if c.Disabled {
+		return false
+	}
+	if strings.EqualFold(c.Type.ID, approvalCheckType) || strings.EqualFold(c.Type.Name, "Approval") {
+		return true
+	}
+	if (strings.EqualFold(c.Type.ID, taskCheckType) || strings.EqualFold(c.Type.Name, "Task Check")) &&
+		(strings.EqualFold(c.Settings.DefinitionRef.ID, branchControlTaskID) || strings.EqualFold(c.Settings.DefinitionRef.Name, "evaluatebranchprotection")) {
+		return true
+	}
+	if strings.EqualFold(c.Type.ID, extendsCheckType) || strings.EqualFold(c.Type.Name, "ExtendsCheck") {
+		return true
+	}
+	return false
 }
 
 type devopsPolicy struct {
@@ -264,19 +320,24 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 			d.settings = append(d.settings, settings)
 		}
 
-		connections, err := every[devopsConnection](ctx, client, base+in+"serviceendpoint/endpoints?api-version=7.1", header)
-		fail("service connections", err)
-		for _, c := range connections {
-			c.project, c.projectID = p.Name, p.ID
+		pipelineOpen := func(kind, id string) *bool {
 			var may struct {
 				All *struct {
 					Authorized bool `json:"authorized"`
 				} `json:"allPipelines"`
 			}
-			if err := ask(in+"pipelines/pipelinepermissions/endpoint/"+url.PathEscape(c.ID)+"?api-version=7.1-preview.1", &may); err == nil {
+			if err := ask(in+"pipelines/pipelinepermissions/"+kind+"/"+url.PathEscape(id)+"?api-version=7.1-preview.1", &may); err == nil {
 				open := may.All != nil && may.All.Authorized
-				c.open = &open
+				return &open
 			}
+			return nil
+		}
+
+		connections, err := every[devopsConnection](ctx, client, base+in+"serviceendpoint/endpoints?api-version=7.1", header)
+		fail("service connections", err)
+		for _, c := range connections {
+			c.project, c.projectID = p.Name, p.ID
+			c.open = pipelineOpen("endpoint", c.ID)
 			d.connections = append(d.connections, c)
 		}
 
@@ -284,7 +345,26 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 		fail("variable groups", err)
 		for _, g := range groups {
 			g.project = p.Name
+			g.open = pipelineOpen("variablegroup", strconv.Itoa(g.ID))
 			d.variables = append(d.variables, g)
+		}
+
+		envs, err := every[devopsEnvironment](ctx, client, base+in+"distributedtask/environments?api-version=7.1", header)
+		fail("environments", err)
+		for _, e := range envs {
+			e.project = p.Name
+			e.open = pipelineOpen("environment", strconv.Itoa(e.ID))
+			checks, cerr := every[devopsCheckConfig](ctx, client, base+in+"pipelines/checks/configurations?resourceType=environment&resourceId="+url.QueryEscape(strconv.Itoa(e.ID))+"&$expand=settings&api-version=7.1-preview.1", header)
+			if cerr == nil {
+				e.checksRead = true
+				for i := range checks {
+					if checks[i].guardsDeployment() {
+						e.guarded = true
+						break
+					}
+				}
+			}
+			d.environments = append(d.environments, e)
 		}
 
 		repositories, err := every[devopsRepository](ctx, client, base+in+"git/repositories?api-version=7.1", header)
@@ -360,6 +440,7 @@ type devopsData struct {
 	settings     []devopsSettings
 	connections  []devopsConnection
 	variables    []devopsVariables
+	environments []devopsEnvironment
 	repositories []devopsRepository
 	failed       map[string]error
 }
@@ -453,6 +534,37 @@ func (d *devopsData) findings() []Finding {
 			}
 			return good, Resource{}
 		}), d.failed["variable groups"]),
+		partly(judge(devopsVariablesOpen, "variable group that the app can see", "variable groups that the app can see", d.variables, nil, func(v devopsVariables) (verdict, Resource) {
+			at := Resource{ID: fmt.Sprint(v.ID), Name: v.Name, Where: v.project}
+			switch {
+			case v.open == nil:
+				return unsure, at
+			case *v.open:
+				return wrong, at
+			}
+			return good, at
+		}), d.failed["variable groups"]),
+		partly(judge(devopsEnvOpen, "environment that the app can see", "environments that the app can see", d.environments, nil, func(e devopsEnvironment) (verdict, Resource) {
+			at := Resource{ID: fmt.Sprint(e.ID), Name: e.Name, Where: e.project}
+			switch {
+			case e.open == nil:
+				return unsure, at
+			case *e.open:
+				return wrong, at
+			}
+			return good, at
+		}), d.failed["environments"]),
+		partly(judge(devopsEnvChecks, "environment that the app can see", "environments that the app can see", d.environments, nil, func(e devopsEnvironment) (verdict, Resource) {
+			at := Resource{ID: fmt.Sprint(e.ID), Name: e.Name, Where: e.project}
+			switch {
+			case !e.checksRead:
+				return unsure, at
+			case !e.guarded:
+				at.Note = "No active approval, branch control or required template check"
+				return wrong, at
+			}
+			return good, at
+		}), d.failed["environments"]),
 		settings(devopsForks, func(s devopsSettings) (bad, unknown []string) {
 			if s.Forks != nil && !*s.Forks {
 				return nil, nil // forks are not built at all
