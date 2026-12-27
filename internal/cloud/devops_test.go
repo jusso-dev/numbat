@@ -145,6 +145,12 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 		"badges omitted":               {"", "", devopsBadges.ID, NotKnown},
 		"badges null":                  {settings, `{"statusBadgesArePrivate":null}`, devopsBadges.ID, NotKnown},
 		"badges settings unreadable":   {settings, "403", devopsBadges.ID, NotKnown},
+		"classic pipelines disabled":   {settings, `{"disableClassicBuildPipelineCreation":true,"disableClassicReleasePipelineCreation":true}`, devopsClassic.ID, Pass},
+		"classic build allowed":        {settings, `{"disableClassicBuildPipelineCreation":false,"disableClassicReleasePipelineCreation":true}`, devopsClassic.ID, Fail},
+		"classic release allowed":      {settings, `{"disableClassicBuildPipelineCreation":true,"disableClassicReleasePipelineCreation":false}`, devopsClassic.ID, Fail},
+		"classic settings omitted":     {"", "", devopsClassic.ID, NotKnown},
+		"classic release null":         {settings, `{"disableClassicBuildPipelineCreation":true,"disableClassicReleasePipelineCreation":null}`, devopsClassic.ID, NotKnown},
+		"classic settings unreadable":  {settings, "403", devopsClassic.ID, NotKnown},
 	} {
 		snap, err := readDevOps(t.Context(), http.DefaultClient, organisation(t, map[string]string{c.path: c.answer}), time.Now())
 		if err != nil {

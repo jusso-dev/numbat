@@ -59,6 +59,9 @@ var (
 	devopsBadges = Check{ID: "DO-PIPELINE-BADGES", Service: DevOps, Area: "Pipelines", Severity: "medium", Title: "Pipeline status badges require signing in", Problem: "Pipeline status badges are visible without signing in",
 		Why: "Public status badges reveal pipeline names and build health to anyone on the internet, which helps attackers map internal projects.",
 		Fix: "Under Project settings, Pipelines, Settings, turn on Disable anonymous access to badges.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/security/misc"}
+	devopsClassic = Check{ID: "DO-PIPELINE-CLASSIC", Service: DevOps, Area: "Pipelines", Severity: "medium", Title: "Classic build and release pipeline creation is disabled", Problem: "Classic build or release pipelines can still be created",
+		Why: "Classic pipelines edited in the portal bypass Git pull-request review, branch policies and version-controlled history.",
+		Fix: "Under Project settings, Pipelines, Settings, disable creation of classic build and classic release pipelines so changes go through reviewed YAML.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/security/misc#disable-creation-of-classic-build-and-classic-release-pipelines"}
 )
 
 // Branch policy type IDs are the same in every Azure DevOps organisation.
@@ -86,16 +89,18 @@ type devopsProject struct {
 }
 
 type devopsSettings struct {
-	project        string
-	JobScope       *bool `json:"enforceJobAuthScope"`
-	ReleaseScope   *bool `json:"enforceJobAuthScopeForReleases"`
-	RepoScope      *bool `json:"enforceReferencedRepoScopedToken"`
-	SettableVars   *bool `json:"enforceSettableVar"`
-	CleanArguments *bool `json:"enableShellTasksArgsSanitizing"`
-	Forks          *bool `json:"buildsEnabledForForks"`
-	NoForkSecrets  *bool `json:"enforceNoAccessToSecretsFromForks"`
-	ForkLimits     *bool `json:"forkProtectionEnabled"` // without it, each pipeline decides
-	BadgesPrivate  *bool `json:"statusBadgesArePrivate"`
+	project               string
+	JobScope              *bool `json:"enforceJobAuthScope"`
+	ReleaseScope          *bool `json:"enforceJobAuthScopeForReleases"`
+	RepoScope             *bool `json:"enforceReferencedRepoScopedToken"`
+	SettableVars          *bool `json:"enforceSettableVar"`
+	CleanArguments        *bool `json:"enableShellTasksArgsSanitizing"`
+	Forks                 *bool `json:"buildsEnabledForForks"`
+	NoForkSecrets         *bool `json:"enforceNoAccessToSecretsFromForks"`
+	ForkLimits            *bool `json:"forkProtectionEnabled"` // without it, each pipeline decides
+	BadgesPrivate         *bool `json:"statusBadgesArePrivate"`
+	DisableClassicBuild   *bool `json:"disableClassicBuildPipelineCreation"`
+	DisableClassicRelease *bool `json:"disableClassicReleasePipelineCreation"`
 }
 
 type devopsConnection struct {
@@ -460,6 +465,12 @@ func (d *devopsData) findings() []Finding {
 		}),
 		settings(devopsBadges, func(s devopsSettings) (bad, unknown []string) {
 			return need(s.BadgesPrivate, "anonymous access to badges", "Pipeline status badges can be viewed without signing in")
+		}),
+		settings(devopsClassic, func(s devopsSettings) (bad, unknown []string) {
+			return need(
+				s.DisableClassicBuild, "classic build pipeline creation", "Classic build pipelines can still be created",
+				s.DisableClassicRelease, "classic release pipeline creation", "Classic release pipelines can still be created",
+			)
 		}),
 	}
 }

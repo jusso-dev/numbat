@@ -125,9 +125,9 @@ func sampleDevOps(now time.Time) *Snapshot {
 	d := &devopsData{
 		projects: []devopsProject{{Name: "Citizen portal", Visibility: "private"}, {Name: "Records", Visibility: "private"}, {Name: "Open data", Visibility: "public"}},
 		settings: []devopsSettings{
-			{project: "Citizen portal", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: off, Forks: off, NoForkSecrets: on, BadgesPrivate: on},
-			{project: "Records", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: off, NoForkSecrets: on, BadgesPrivate: on},
-			{project: "Open data", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: on, NoForkSecrets: on, ForkLimits: on, BadgesPrivate: on},
+			{project: "Citizen portal", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: off, Forks: off, NoForkSecrets: on, BadgesPrivate: on, DisableClassicBuild: on, DisableClassicRelease: on},
+			{project: "Records", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: off, NoForkSecrets: on, BadgesPrivate: on, DisableClassicBuild: on, DisableClassicRelease: on},
+			{project: "Open data", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: on, NoForkSecrets: on, ForkLimits: on, BadgesPrivate: on, DisableClassicBuild: on, DisableClassicRelease: on},
 		},
 		connections: []devopsConnection{link("Production subscription", "azurerm", "ServicePrincipal", on), link("Development subscription", "azurerm", "WorkloadIdentityFederation", off), link("Container registry", "dockerregistry", "UsernamePassword", off)},
 		variables:   []devopsVariables{{project: "Records", ID: 4, Name: "records-release"}},

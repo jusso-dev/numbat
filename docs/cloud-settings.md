@@ -60,7 +60,7 @@ Numbat checks that:
 | Projects | No project is public |
 | Code | Every change to the default branch of a repository needs a reviewer, whoever changed it last cannot be the one who approves it, approvals reset when new commits are pushed, pull request comments must be resolved before merging, and pull requests pass a required build validation check |
 | Connections | Each pipeline has to be allowed to use a service connection, and connections to Azure have no stored secret |
-| Pipelines | Pipelines only reach their own project and the repositories that they name, builds of forks get no secrets, nobody can slip commands into a pipeline, and status badges require signing in |
+| Pipelines | Pipelines only reach their own project and the repositories that they name, builds of forks get no secrets, nobody can slip commands into a pipeline, status badges require signing in, and classic build and release pipeline creation is disabled |
 | Variables | Nothing in a variable group that is named like a password can be read |
 
 - A branch policy only counts when it stops a change, and when people cannot approve a pull request that they opened. Who may bypass the policies is not checked.
