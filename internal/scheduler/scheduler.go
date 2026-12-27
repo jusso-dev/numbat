@@ -12,6 +12,7 @@ import (
 
 	"github.com/jusso-dev/numbat/internal/attackpath"
 	"github.com/jusso-dev/numbat/internal/audit"
+	"github.com/jusso-dev/numbat/internal/cloud"
 	"github.com/jusso-dev/numbat/internal/compliance"
 	"github.com/jusso-dev/numbat/internal/feeds"
 	"github.com/jusso-dev/numbat/internal/heal"
@@ -30,6 +31,7 @@ type Runner struct {
 	Store      *store.Store
 	Vuln       *vuln.Engine
 	M365       *m365.Connector
+	Cloud      *cloud.Connector
 	Compliance *compliance.Engine
 	Audit      *audit.Logger
 	Notify     *notify.Dispatcher
@@ -51,6 +53,7 @@ func (r *Runner) Tick(ctx context.Context, now time.Time) error {
 	}
 
 	r.refreshM365(ctx, now)
+	r.refreshCloud(ctx, now)
 	r.refreshFeeds(ctx, now)
 
 	// 1. Capture today's posture snapshot for executive trend graphs and check for fixes past their 48-hour deadline.
@@ -212,6 +215,24 @@ func (r *Runner) refreshM365(ctx context.Context, now time.Time) {
 			Title:     "Microsoft 365 sync failed",
 			Summary:   "Numbat could not read Microsoft 365, so it is still showing the last good snapshot. Error: " + err.Error(),
 			Timestamp: now,
+		})
+	}
+}
+
+// refreshCloud reads the cloud services once a day. A failure keeps what was found before, and raises one alert a day.
+func (r *Runner) refreshCloud(ctx context.Context, now time.Time) {
+	if r.Cloud == nil || !r.Cloud.Live() || !r.Cloud.Due(ctx, now, m365RefreshInterval) {
+		return
+	}
+	err := r.Cloud.Sync(ctx)
+	if err == nil {
+		return
+	}
+	log.Printf("cloud services: %v", err)
+	if r.Notify != nil && !r.alreadyAlertedToday(ctx, "cloud.read_failed", now) {
+		_, _ = r.Notify.Dispatch(ctx, notify.Event{
+			EventType: "cloud.read_failed", Severity: "high", Title: "Numbat could not read a cloud service",
+			Summary: "It still shows what it found before. The reason was: " + err.Error() + ".", Timestamp: now,
 		})
 	}
 }

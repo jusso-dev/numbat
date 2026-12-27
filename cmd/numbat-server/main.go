@@ -18,6 +18,7 @@ import (
 	"github.com/jusso-dev/numbat/internal/api"
 	"github.com/jusso-dev/numbat/internal/audit"
 	"github.com/jusso-dev/numbat/internal/auth"
+	"github.com/jusso-dev/numbat/internal/cloud"
 	"github.com/jusso-dev/numbat/internal/compliance"
 	"github.com/jusso-dev/numbat/internal/deliver"
 	"github.com/jusso-dev/numbat/internal/feeds"
@@ -207,6 +208,17 @@ func main() {
 		ClientSecret: os.Getenv("NUMBAT_GRAPH_CLIENT_SECRET"),
 	})
 	m365Conn.SetDemoMode(*demoMode)
+	var azure cloud.AzureConfig
+	if envBool("NUMBAT_AZURE", false) {
+		azure = cloud.AzureConfig{TenantID: os.Getenv("NUMBAT_GRAPH_TENANT_ID"), ClientID: os.Getenv("NUMBAT_GRAPH_CLIENT_ID"), ClientSecret: os.Getenv("NUMBAT_GRAPH_CLIENT_SECRET")}
+		if azure.TenantID == "" || azure.ClientID == "" || azure.ClientSecret == "" {
+			log.Fatal("NUMBAT_AZURE needs the app registration for Microsoft 365 as well: NUMBAT_GRAPH_TENANT_ID, NUMBAT_GRAPH_CLIENT_ID and NUMBAT_GRAPH_CLIENT_SECRET")
+		}
+	}
+	cloudConn := cloud.NewConnector(st, azure)
+	if *demoMode {
+		cloudConn.UseSample()
+	}
 	compEng := compliance.NewEngine(st, vulnEng, m365Conn, auditLog)
 
 	if *dbPath == ":memory:" || *demoMode {
@@ -224,6 +236,7 @@ func main() {
 		Vuln:         vulnEng,
 		Heal:         healEng,
 		M365:         m365Conn,
+		Cloud:        cloudConn,
 		Compliance:   compEng,
 		Notify:       notifier,
 		Tickets:      psaClient,
@@ -254,6 +267,7 @@ func main() {
 		Store:       st,
 		Vuln:        vulnEng,
 		M365:        m365Conn,
+		Cloud:       cloudConn,
 		Compliance:  compEng,
 		Audit:       auditLog,
 		Notify:      notifier,

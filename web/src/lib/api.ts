@@ -31,6 +31,7 @@ import type {
   HealPolicy,
   HealPreflightReport,
   IntuneProactiveRemediation,
+  CloudService,
   M365Snapshot,
   MaintenanceWindow,
   OptimalRemediationPlan,
@@ -562,6 +563,8 @@ export const api = {
   deleteScanSchedule: (id: string) =>
     request<unknown>(`/api/v1/scans/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
+  cloud: () => request<{ services: CloudService[] }>('/api/v1/cloud'),
+  readCloud: () => request<{ services: CloudService[] }>('/api/v1/cloud/sync', { method: 'POST' }),
   m365: () => request<M365Data>('/api/v1/m365'),
   syncM365: () => request<M365Data>('/api/v1/m365/sync', { method: 'POST' }),
   m365CATemplates: () => request<{ templates: ConditionalAccessTemplate[] }>('/api/v1/m365/ca-templates'),

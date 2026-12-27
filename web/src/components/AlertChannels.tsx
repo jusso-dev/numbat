@@ -17,6 +17,7 @@ const EVENTS = [
   { id: 'heal.ring_halted', label: 'Auto-Heal stopped a rollout' },
   { id: 'heal.approval_invalid', label: 'The approval of a fix does not match it' },
   { id: 'm365.sync_failed', label: 'Microsoft 365 could not be read' },
+  { id: 'cloud.read_failed', label: 'A cloud service could not be read' },
   { id: 'vuln.feeds_stale', label: 'Vulnerability data is out of date' },
   { id: 'backup.failed', label: 'The database could not be backed up' },
 ]

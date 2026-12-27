@@ -24,6 +24,7 @@ import (
 	"github.com/jusso-dev/numbat/internal/attackpath"
 	"github.com/jusso-dev/numbat/internal/audit"
 	"github.com/jusso-dev/numbat/internal/auth"
+	"github.com/jusso-dev/numbat/internal/cloud"
 	"github.com/jusso-dev/numbat/internal/compliance"
 	"github.com/jusso-dev/numbat/internal/endpoint"
 	"github.com/jusso-dev/numbat/internal/essentials"
@@ -54,6 +55,7 @@ type Dependencies struct {
 	Vuln         *vuln.Engine
 	Heal         *heal.Engine
 	M365         *m365.Connector
+	Cloud        *cloud.Connector
 	Compliance   *compliance.Engine
 	Notify       *notify.Dispatcher
 	Tickets      *heal.PSAClient
@@ -211,6 +213,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/scans/upload", s.requireAuth(auth.PermScansUpload, s.handleUploadCollectorScan))
 
 	// Microsoft 365, Entra ID, Intune & Defender Hub
+	s.mux.HandleFunc("GET /api/v1/cloud", s.requireAuth(auth.PermM365Read, s.handleGetCloud))
+	s.mux.HandleFunc("POST /api/v1/cloud/sync", s.requireAuth(auth.PermM365Sync, s.handleSyncCloud))
 	s.mux.HandleFunc("GET /api/v1/m365", s.requireAuth(auth.PermM365Read, s.handleGetM365))
 	s.mux.HandleFunc("GET /api/v1/m365/ca-templates", s.requireAuth(auth.PermM365Read, s.handleGetM365CATemplates))
 	s.mux.HandleFunc("POST /api/v1/m365/sync", s.requireAuth(auth.PermM365Sync, s.handleSyncM365))

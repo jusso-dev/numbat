@@ -13,6 +13,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Wrench,
 } from 'lucide-react'
 import { AccountMenu } from './components/AccountMenu'
@@ -45,6 +46,7 @@ const DevicesPage = lazy(() =>
 const IntunePage = lazy(() =>
   import('./pages/IntunePage').then((m) => ({ default: m.IntunePage })),
 )
+const CloudPage = lazy(() => import('./pages/CloudPage').then((m) => ({ default: m.CloudPage })))
 const M365Page = lazy(() => import('./pages/M365Page').then((m) => ({ default: m.M365Page })))
 const ReportsPage = lazy(() =>
   import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })),
@@ -76,6 +78,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'attack-paths', label: 'Attack paths', path: '/attack-paths', group: 'Risk', icon: GitBranch },
   { id: 'devices', label: 'Endpoints', path: '/endpoints', group: 'Risk', icon: Laptop },
   { id: 'scanners', label: 'Scans', path: '/scans', group: 'Risk', icon: Globe },
+  { id: 'cloud', label: 'Cloud settings', path: '/cloud-settings', group: 'Risk', icon: SlidersHorizontal },
   { id: 'm365', label: 'Microsoft 365', path: '/microsoft-365', group: 'Risk', icon: Cloud },
   { id: 'auto-heal', label: 'Auto-Heal', path: '/auto-heal', group: 'Fixes', icon: Wrench },
   { id: 'compliance', label: 'Compliance', path: '/compliance', group: 'Assurance', icon: ShieldCheck },
@@ -386,6 +389,7 @@ export default function App() {
             {currentNav.id === 'scanners' && (
               <ScannersPage principal={principal} onInspectAttackPaths={handleInspectAttackPaths} />
             )}
+            {currentNav.id === 'cloud' && <CloudPage principal={principal} />}
             {currentNav.id === 'm365' && (
               <M365Page principal={principal} onInspectAttackPaths={handleInspectAttackPaths} />
             )}

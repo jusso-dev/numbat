@@ -37,6 +37,7 @@ Numbat sends these alerts:
 | `heal.ring_halted` | Too many failures stopped a rollout, or someone did |
 | `heal.approval_invalid` | Numbat did not run a fix, because its approval was not recorded by this server or the fix was changed afterwards |
 | `m365.sync_failed` | Microsoft 365 could not be read. Once a day |
+| `cloud.read_failed` | A cloud service could not be read. Once a day |
 | `vuln.feeds_stale` | Vulnerability data is over a week old. Once a day |
 
 If the other system does not answer, Numbat tries again for about a day. If it refuses the message, Numbat stops, shows the reason, and you can send it again once you have fixed the cause.

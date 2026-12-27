@@ -1,0 +1,36 @@
+# Cloud settings
+
+Most break-ins to cloud services do not need a vulnerability. They need a setting that somebody left open. Numbat reads how your services are set up once a day, and shows what lets more people in than it should: **Cloud settings**, in the console.
+
+It only reads. It never changes a setting, and has no permission to.
+
+## Azure
+
+Numbat uses the app registration that it has for Microsoft 365.
+
+1. Give the app the **Reader** role on your root management group. For less, give it on single subscriptions. In the Azure portal, that is under **Access control (IAM)**.
+2. Set `NUMBAT_AZURE=true` and restart the server.
+
+It asks [Azure Resource Graph](https://learn.microsoft.com/azure/governance/resource-graph/overview), so allow HTTPS to `management.azure.com`. Reader can see how things are set up. It cannot see what is in your storage, databases or key vaults.
+
+Numbat checks:
+
+| Area | What should be true |
+| --- | --- |
+| Network | Remote access, databases and file shares are not open to the internet |
+| Storage | No anonymous access, encrypted connections only, and access limited to the networks that need it. Nothing opens with a key |
+| Secrets | Deleted secrets can always be brought back, and key vaults only answer the networks that need them |
+| Databases | SQL servers cannot be reached from the internet, and only accept sign-ins from Entra ID |
+| Containers | Images cannot be downloaded without signing in, and registries have no shared administrator |
+| Web apps | Only encrypted connections |
+| Access | No more than three owners for each subscription, and no app among them |
+| Defender for Cloud | The plan is on for each kind of resource that you run |
+
+It also lists what Defender for Cloud itself recommends.
+
+### How it is judged
+
+- **What does not say is not counted as good.** A storage account can have no value for anonymous access, and an older one may then allow it. [Microsoft's own script](https://learn.microsoft.com/azure/storage/blobs/anonymous-read-access-prevent) lists those with the open ones. Numbat shows them as not known, so that you look at them.
+- **Rules for the network are read in order.** Azure uses the first one that fits, so a rule that blocks can come before one that allows. A security group that nothing uses opens nothing.
+- **If Numbat cannot see a single subscription, it says so.** It does not show an empty list as good news.
+- Firewall rules inside SQL servers, and rules of Azure Firewall, are not read. A server that is shown as open to the internet can still have those in front of it.

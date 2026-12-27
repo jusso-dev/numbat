@@ -1,0 +1,61 @@
+package cloud
+
+// The names and defaults of these settings are from Microsoft's reference for each kind of resource, such as
+// https://learn.microsoft.com/en-us/azure/templates/microsoft.storage/storageaccounts.
+var (
+	storagePublic = Check{ID: "AZ-STORAGE-PUBLIC", Service: Azure, Area: "Storage", Severity: "high", Title: "Storage accounts do not allow anonymous access", Problem: "Storage accounts allow anonymous access",
+		Why: "Somebody can then make a container public, and anyone on the internet can read what is in it.",
+		Fix: "In the storage account, under Configuration, turn off Allow Blob anonymous access. Check first that no website reads from it without signing in.", Learn: "https://learn.microsoft.com/azure/storage/blobs/anonymous-read-access-prevent"}
+	storageHTTPS = Check{ID: "AZ-STORAGE-HTTPS", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts only accept encrypted connections", Problem: "Storage accounts accept connections without encryption",
+		Why: "Without encryption, anybody between the two ends can read and change what is sent.",
+		Fix: "In the storage account, under Configuration, turn on Secure transfer required.", Learn: "https://learn.microsoft.com/azure/storage/common/storage-require-secure-transfer"}
+	storageNetwork = Check{ID: "AZ-STORAGE-NETWORK", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts only answer the networks that need them", Problem: "Storage accounts answer every network",
+		Why: "A key or a link that leaks then works from anywhere in the world.",
+		Fix: "In the storage account, under Networking, choose selected networks or private endpoints.", Learn: "https://learn.microsoft.com/azure/storage/common/storage-network-security"}
+	storageKeys = Check{ID: "AZ-STORAGE-KEYS", Service: Azure, Area: "Storage", Severity: "low", Title: "Storage accounts cannot be opened with a key", Problem: "Storage accounts can be opened with a key",
+		Why: "A key opens everything in the account, does not say who used it, and works until somebody changes it.",
+		Fix: "Move what uses a key to Entra ID. Then turn off Allow storage account key access, under Configuration.", Learn: "https://learn.microsoft.com/azure/storage/common/shared-key-authorization-prevent"}
+
+	remoteAccess = Check{ID: "AZ-NETWORK-REMOTE", Service: Azure, Area: "Network", Severity: "critical", Title: "Remote access is not open to the internet", Problem: "Remote access is open to the internet",
+		Why: "Ransomware groups look for open Remote Desktop and SSH all day, and try stolen passwords on them.",
+		Fix: "Remove the rule, or allow only your own addresses. Use Azure Bastion, just-in-time access or a VPN instead.", Learn: "https://learn.microsoft.com/azure/security/fundamentals/network-best-practices#disable-rdpssh-access-to-virtual-machines"}
+	databasePorts = Check{ID: "AZ-NETWORK-DATABASE", Service: Azure, Area: "Network", Severity: "high", Title: "Databases and file shares are not open to the internet", Problem: "Databases or file shares are open to the internet",
+		Why: "They hold your data, and are not made to be reached by strangers.",
+		Fix: "Remove the rule, or allow only the servers that need it.", Learn: "https://learn.microsoft.com/azure/virtual-network/network-security-groups-overview"}
+
+	vaultPurge = Check{ID: "AZ-VAULT-PURGE", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Deleted secrets can always be brought back", Problem: "Deleted secrets can be lost for good",
+		Why: "Somebody who gets in can delete your keys for good, and with them everything that they encrypt.",
+		Fix: "In the key vault, under Properties, turn on purge protection. It cannot be turned off again.", Learn: "https://learn.microsoft.com/azure/key-vault/general/soft-delete-overview#purge-protection"}
+	vaultNetwork = Check{ID: "AZ-VAULT-NETWORK", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Key vaults only answer the networks that need them", Problem: "Key vaults answer every network",
+		Why: "A stolen sign-in then works on your secrets from anywhere in the world.",
+		Fix: "In the key vault, under Networking, choose selected networks or private endpoints.", Learn: "https://learn.microsoft.com/azure/key-vault/general/network-security"}
+
+	sqlNetwork = Check{ID: "AZ-SQL-NETWORK", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL servers cannot be reached from the internet", Problem: "SQL servers can be reached from the internet",
+		Why: "Only the firewall rules of the server are then between the internet and your data.",
+		Fix: "Use a private endpoint. Then turn off public network access on the server, under Networking.", Learn: "https://learn.microsoft.com/azure/azure-sql/database/connectivity-settings"}
+	sqlEntra = Check{ID: "AZ-SQL-ENTRA", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL servers only accept sign-ins from Entra ID", Problem: "SQL servers accept passwords",
+		Why: "A SQL password has no MFA, and still works after somebody leaves.",
+		Fix: "On the server, under Microsoft Entra ID, set an administrator. Then turn on support for only Microsoft Entra authentication.", Learn: "https://learn.microsoft.com/azure/azure-sql/database/authentication-azure-ad-only-authentication"}
+
+	registryAnonymous = Check{ID: "AZ-REGISTRY-ANONYMOUS", Service: Azure, Area: "Containers", Severity: "high", Title: "Container images cannot be downloaded without signing in", Problem: "Anyone can download container images",
+		Why: "Anyone can download your images, with the code and sometimes the passwords in them.",
+		Fix: "Run: az acr update --name <registry> --anonymous-pull-enabled false", Learn: "https://learn.microsoft.com/azure/container-registry/anonymous-pull-access"}
+	registryAdmin = Check{ID: "AZ-REGISTRY-ADMIN", Service: Azure, Area: "Containers", Severity: "medium", Title: "Container registries have no shared administrator", Problem: "Container registries have a shared administrator",
+		Why: "Everybody shares one password, which can replace the images that you run.",
+		Fix: "Give each person or app its own role. Then turn off Admin user, under Access keys.", Learn: "https://learn.microsoft.com/azure/container-registry/container-registry-authentication#admin-account"}
+
+	webHTTPS = Check{ID: "AZ-WEB-HTTPS", Service: Azure, Area: "Web apps", Severity: "medium", Title: "Web apps only accept encrypted connections", Problem: "Web apps accept connections without encryption",
+		Why: "Without encryption, anybody between the two ends can read passwords and take over sessions.",
+		Fix: "In the app, under Configuration or TLS/SSL settings, turn on HTTPS Only.", Learn: "https://learn.microsoft.com/azure/app-service/configure-ssl-bindings#enforce-https"}
+
+	fewOwners = Check{ID: "AZ-ACCESS-OWNERS", Service: Azure, Area: "Access", Severity: "high", Title: "No more than three owners for each subscription", Problem: "Subscriptions have more than three owners",
+		Why: "An owner can delete everything and let others in. Each one is another account to phish.",
+		Fix: "Give people the role that they need. Use Privileged Identity Management for the few who are owners now and then.", Learn: "https://learn.microsoft.com/azure/role-based-access-control/best-practices"}
+	ownerApps = Check{ID: "AZ-ACCESS-APPS", Service: Azure, Area: "Access", Severity: "high", Title: "No app is an owner of a subscription", Problem: "An app is an owner of a subscription",
+		Why: "Whoever finds the secret of the app owns the subscription. An app has no MFA.",
+		Fix: "Give the app a smaller role, for only the resource groups that it needs.", Learn: "https://learn.microsoft.com/azure/role-based-access-control/best-practices"}
+
+	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches what you run", Problem: "Defender for Cloud does not watch everything you run",
+		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",
+		Fix: "In Defender for Cloud, under Environment settings, turn on the plans for what you run. Microsoft charges for each of them.", Learn: "https://learn.microsoft.com/azure/defender-for-cloud/defender-for-cloud-introduction"}
+)

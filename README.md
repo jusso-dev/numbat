@@ -12,6 +12,7 @@ Built for organisations that run on Microsoft, and for Australian government.
 - **Attack paths.** Shows how weaknesses chain together from an entry point to something that matters, and which single fix breaks the most paths.
 - **Auto-Heal.** Updates applications with Winget and applies Windows hardening, in rings, with approval.
 - **Attack surface scanning.** Checks your public services, internal networks and web applications.
+- **Cloud settings.** Finds what is set up wrong in Azure: open networks, public storage, too many owners, and Defender plans that are off.
 - **Microsoft 365.** Reviews Conditional Access, MFA, administrator roles, app permissions, Secure Score and email protection.
 - **Compliance.** Assesses the Essential Eight requirement by requirement, and guides an assessment against ASD Essentials, which replaces it. Has evidence for ISM, CIS, ISO 27001, NIST CSF and Cyber Essentials. Anything not assessed is shown as not assessed.
 
@@ -86,6 +87,7 @@ The same tool can fail a build pipeline on new attack paths. See `numbat-scanner
 - [Security and cryptography](docs/security-and-cryptography.md)
 - [Configuration](docs/configuration.md)
 - [Vulnerability data](docs/vulnerability-data.md)
+- [Cloud settings](docs/cloud-settings.md)
 - [Compliance](docs/compliance.md)
 - [Deploying to Azure](docs/azure-container-apps.md)
 - [Deploying the agent with Intune](docs/intune-deployment.md)

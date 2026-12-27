@@ -1,0 +1,268 @@
+package cloud
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jusso-dev/numbat/internal/store"
+)
+
+// fakeAzure answers Resource Graph queries by the kind of resource that they ask for.
+type fakeAzure struct {
+	*httptest.Server
+	rows  map[string]string // the kind of resource, and its rows as JSON
+	fails map[string]int    // the kind of resource, and the HTTP status instead
+	asked []string
+}
+
+func newFakeAzure(t *testing.T) *fakeAzure {
+	t.Helper()
+	retryAfter = time.Millisecond
+	f := &fakeAzure{rows: map[string]string{"microsoft.resources/subscriptions": `{"id":"/subscriptions/s1","name":"Production","subscription":"s1"}`}, fails: map[string]int{}}
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token") {
+			_ = r.ParseForm()
+			if r.Form.Get("client_secret") != "right" || r.Form.Get("scope") != "https://management.azure.com/.default" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = fmt.Fprint(w, `{"access_token":"t"}`)
+			return
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/providers/Microsoft.ResourceGraph/resources" || r.Header.Get("Authorization") != "Bearer t" {
+			t.Errorf("%s %s is not a question to Resource Graph", r.Method, r.URL)
+		}
+		var body struct {
+			Query   string `json:"query"`
+			Options struct {
+				Skip  string `json:"$skipToken"`
+				Scope string `json:"authorizationScopeFilter"`
+			} `json:"options"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.asked = append(f.asked, body.Query)
+		if body.Options.Scope != "AtScopeAboveAndBelow" {
+			t.Error("owners of a management group are left out")
+		}
+		for kind, status := range f.fails {
+			if strings.Contains(body.Query, "'"+kind+"'") {
+				w.WriteHeader(status)
+				_, _ = fmt.Fprint(w, `{"error":{"message":"no"}}`)
+				return
+			}
+		}
+		for kind, rows := range f.rows {
+			if !strings.Contains(body.Query, "'"+kind+"'") {
+				continue
+			}
+			first, rest, more := strings.Cut(rows, "\n") // each line is a page
+			if body.Options.Skip != "" {
+				first, more = rest, false
+			}
+			skip := ""
+			if more {
+				skip = `,"$skipToken":"next"`
+			}
+			_, _ = fmt.Fprintf(w, `{"resultTruncated":"%v","data":[%s]%s}`, more, first, skip)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"resultTruncated":"false","data":[]}`)
+	}))
+	t.Cleanup(f.Close)
+	return f
+}
+
+func (f *fakeAzure) read(t *testing.T, secret string) (*Snapshot, error) {
+	t.Helper()
+	ask, err := AzureConfig{TenantID: "t", ClientID: "c", ClientSecret: secret, AuthorityURL: f.URL, ManagementURL: f.URL}.querier(t.Context(), f.Client())
+	if err != nil {
+		return nil, err
+	}
+	return readAzure(t.Context(), ask, time.Now())
+}
+
+func result(t *testing.T, s *Snapshot, id string) Finding {
+	t.Helper()
+	i := slices.IndexFunc(s.Findings, func(f Finding) bool { return f.ID == id })
+	if i < 0 {
+		t.Fatalf("there is no %s", id)
+	}
+	return s.Findings[i]
+}
+
+func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
+	const at = `"id":"i","name":"n","group":"rg","subscription":"s1"`
+	rules := func(rules ...string) string { return `,"used":true,"rules":[` + strings.Join(rules, ",") + `]` }
+	rule := func(access string, priority int, source, port, more string) string {
+		return fmt.Sprintf(`{"name":"r%d","properties":{"access":%q,"direction":"Inbound","protocol":"Tcp","priority":%d,"sourceAddressPrefix":%q,"destinationPortRange":%q%s}}`, priority, access, priority, source, port, more)
+	}
+	const storage, groups, vaults, sql, registries, web = "microsoft.storage/storageaccounts", "microsoft.network/networksecuritygroups", "microsoft.keyvault/vaults", "microsoft.sql/servers", "microsoft.containerregistry/registries", "microsoft.web/sites"
+	for name, c := range map[string]struct{ kind, row, check, want string }{
+		"anonymous access is allowed":    {storage, `,"public":true`, storagePublic.ID, Fail},
+		"it is not":                      {storage, `,"public":false`, storagePublic.ID, Pass},
+		"an old account does not say":    {storage, `,"public":null`, storagePublic.ID, NotKnown},
+		"plain connections":              {storage, `,"https":false`, storageHTTPS.ID, Fail},
+		"every network":                  {storage, `,"network":"Enabled","fallback":"Allow"`, storageNetwork.ID, Fail},
+		"every network, by default":      {storage, `,"network":"","fallback":"Allow"`, storageNetwork.ID, Fail},
+		"some networks":                  {storage, `,"network":"Enabled","fallback":"Deny"`, storageNetwork.ID, Pass},
+		"no network":                     {storage, `,"network":"Disabled","fallback":"Allow"`, storageNetwork.ID, Pass},
+		"keys work unless it says no":    {storage, ``, storageKeys.ID, Fail},
+		"keys do not work":               {storage, `,"keys":false`, storageKeys.ID, Pass},
+		"Remote Desktop for all":         {groups, rules(rule("Allow", 100, "*", "3389", "")), remoteAccess.ID, Fail},
+		"in a range":                     {groups, rules(rule("Allow", 100, "Internet", "3000-4000", "")), remoteAccess.ID, Fail},
+		"in a list":                      {groups, rules(rule("Allow", 100, "", "", `,"sourceAddressPrefixes":["10.0.0.0/8","0.0.0.0/0"],"destinationPortRanges":["443","22"]`)), remoteAccess.ID, Fail},
+		"for one address":                {groups, rules(rule("Allow", 100, "203.0.113.7", "3389", "")), remoteAccess.ID, Pass},
+		"blocked before it is allowed":   {groups, rules(rule("Allow", 200, "*", "*", ""), rule("Deny", 100, "Internet", "3389", ""), rule("Deny", 110, "*", "22", ""), rule("Deny", 120, "*", "5985-5986", "")), remoteAccess.ID, Pass},
+		"allowed before it is blocked":   {groups, rules(rule("Allow", 100, "*", "3389", ""), rule("Deny", 200, "*", "*", "")), remoteAccess.ID, Fail},
+		"only one address is blocked":    {groups, rules(rule("Deny", 100, "203.0.113.7", "3389", ""), rule("Allow", 200, "*", "3389", "")), remoteAccess.ID, Fail},
+		"only the web":                   {groups, rules(rule("Allow", 100, "*", "443", "")), remoteAccess.ID, Pass},
+		"UDP is something else":          {groups, `,"used":true,"rules":[{"name":"u","properties":{"access":"Allow","direction":"Inbound","protocol":"Udp","priority":1,"sourceAddressPrefix":"*","destinationPortRange":"*"}}]`, remoteAccess.ID, Pass},
+		"going out":                      {groups, `,"used":true,"rules":[{"name":"o","properties":{"access":"Allow","direction":"Outbound","protocol":"*","priority":1,"sourceAddressPrefix":"*","destinationPortRange":"*"}}]`, remoteAccess.ID, Pass},
+		"nothing uses it":                {groups, `,"used":false,"rules":[` + rule("Allow", 100, "*", "*", "") + `]`, remoteAccess.ID, Pass},
+		"a database for all":             {groups, rules(rule("Allow", 100, "0.0.0.0/0", "5432", "")), databasePorts.ID, Fail},
+		"secrets can be lost":            {vaults, `,"purge":null`, vaultPurge.ID, Fail},
+		"a vault without networks":       {vaults, `,"network":"","fallback":""`, vaultNetwork.ID, Fail},
+		"a vault with networks":          {vaults, `,"network":"Enabled","fallback":"Deny"`, vaultNetwork.ID, Pass},
+		"SQL passwords":                  {sql, `,"entra":null`, sqlEntra.ID, Fail},
+		"only Entra ID":                  {sql, `,"entra":true`, sqlEntra.ID, Pass},
+		"a SQL server for all":           {sql, `,"network":"Enabled"`, sqlNetwork.ID, Fail},
+		"a SQL server that does not say": {sql, `,"network":""`, sqlNetwork.ID, NotKnown},
+		"images for all":                 {registries, `,"anonymous":true`, registryAnonymous.ID, Fail},
+		"a shared administrator":         {registries, `,"admin":true`, registryAdmin.ID, Fail},
+		"a site without encryption":      {web, `,"https":false`, webHTTPS.ID, Fail},
+	} {
+		f := newFakeAzure(t)
+		f.rows[c.kind] = "{" + at + c.row + "}"
+		snap, err := f.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := result(t, snap, c.check)
+		if got.Status != c.want || got.LookedAt != 1 || got.Status == Fail && (len(got.Wrong) != 1 || got.Wrong[0].Where != "Production, rg") {
+			t.Errorf("%s: %+v", name, got)
+		}
+		if none := result(t, snap, map[bool]string{true: webHTTPS.ID, false: vaultPurge.ID}[c.kind == vaults]); none.Status != Nothing {
+			t.Errorf("%s: there are none, and it says %+v", name, none)
+		}
+	}
+}
+
+func TestWhoOwnsASubscription(t *testing.T) {
+	assign := func(role, scope, who, kind string) string {
+		return fmt.Sprintf(`{"role":%q,"scope":%q,"who":%q,"kind":%q}`, role, scope, who, kind)
+	}
+	const group = "/providers/microsoft.management/managementgroups/root"
+	for name, c := range map[string]struct {
+		rows        []string
+		owners, app string
+	}{
+		"three":                      {[]string{assign(ownerRole, "/subscriptions/s1", "1", "User"), assign(ownerRole, "/subscriptions/s1", "2", "User"), assign(ownerRole, "/subscriptions/s1", "3", "Group")}, Pass, Pass},
+		"one of them from above":     {[]string{assign(ownerRole, "/subscriptions/s1", "1", "User"), assign(ownerRole, "/subscriptions/s1", "2", "User"), assign(ownerRole, "/subscriptions/s1", "3", "User"), assign(ownerRole, group, "4", "User")}, Fail, Pass},
+		"the same person twice":      {[]string{assign(ownerRole, "/subscriptions/s1", "1", "User"), assign(ownerRole, group, "1", "User"), assign(ownerRole, "/subscriptions/s1", "2", "User"), assign(ownerRole, "/", "3", "User")}, Pass, Pass},
+		"only of a resource group":   {[]string{assign(ownerRole, "/subscriptions/s1/resourcegroups/rg", "9", "ServicePrincipal")}, Pass, Pass},
+		"an app":                     {[]string{assign(ownerRole, "/subscriptions/s1", "9", "ServicePrincipal")}, Pass, Fail},
+		"an app that lets others in": {[]string{assign(accessAdminRole, "/subscriptions/s1", "9", "ServicePrincipal")}, Pass, Fail},
+		"somebody else's":            {[]string{assign(ownerRole, "/subscriptions/s2", "9", "ServicePrincipal")}, Pass, Pass},
+	} {
+		f := newFakeAzure(t)
+		f.rows["microsoft.authorization/roleassignments"] = strings.Join(c.rows, ",")
+		snap, err := f.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o, a := result(t, snap, fewOwners.ID), result(t, snap, ownerApps.ID); o.Status != c.owners || a.Status != c.app {
+			t.Errorf("%s: owners %s (%+v), apps %s", name, o.Status, o.Wrong, a.Status)
+		}
+	}
+}
+
+// Nothing found has to mean that Numbat looked.
+func TestWhatCannotBeReadIsNotGood(t *testing.T) {
+	f := newFakeAzure(t)
+	if _, err := f.read(t, "wrong"); err == nil || !strings.Contains(err.Error(), "did not accept the sign-in") {
+		t.Errorf("%v", err)
+	}
+	f.fails["microsoft.storage/storageaccounts"] = http.StatusForbidden
+	f.rows["microsoft.web/sites"] = `{"name":"a","subscription":"s1","https":true}` + "\n" + `{"name":"b","subscription":"s1","https":false}`
+	f.rows["microsoft.security/pricings"] = `{"name":"AppServices","subscription":"s1","tier":"Free"}`
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, storagePublic.ID); got.Status != NotKnown || !strings.Contains(got.Found, "not allowed to read") || snap.Unread["storage accounts"] == "" {
+		t.Errorf("%+v, %v", got, snap.Unread)
+	}
+	if got := result(t, snap, webHTTPS.ID); got.LookedAt != 2 || got.WrongTotal != 1 {
+		t.Errorf("the second page is missing: %+v", got)
+	}
+	if got := result(t, snap, defenderPlans.ID); got.Status != Fail || got.Wrong[0].Note != "It does not watch web apps" {
+		t.Errorf("%+v", got)
+	}
+	f.rows["microsoft.resources/subscriptions"] = ""
+	if _, err := f.read(t, "right"); !errors.Is(err, errNoSubscriptions) {
+		t.Errorf("an app that sees no subscription found nothing wrong: %v", err)
+	}
+	for _, q := range f.asked {
+		if strings.ContainsAny(q, ";") || !strings.Contains(q, "| project ") && !strings.Contains(q, "| summarize ") {
+			t.Errorf("it asks for more than it needs: %s", q)
+		}
+	}
+}
+
+func TestAFailedReadingKeepsTheLastOne(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	f := newFakeAzure(t)
+	c := NewConnector(st, AzureConfig{TenantID: "t", ClientID: "c", ClientSecret: "right", AuthorityURL: f.URL, ManagementURL: f.URL})
+	azure := func() Service {
+		t.Helper()
+		s, err := c.Services(context.Background())
+		if err != nil || len(s) != 1 {
+			t.Fatalf("%v, %d services", err, len(s))
+		}
+		return s[0]
+	}
+	if s := azure(); s.Snapshot != nil || !s.Connected || !c.Due(t.Context(), time.Now(), time.Hour) {
+		t.Errorf("%+v", s)
+	}
+	if err := c.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if s := azure(); s.Snapshot == nil || s.Problem != "" || c.Due(t.Context(), time.Now(), time.Hour) || !c.Due(t.Context(), time.Now().Add(2*time.Hour), time.Hour) {
+		t.Errorf("%+v", s)
+	}
+	c.azure.ClientSecret = "expired"
+	if err := c.Sync(t.Context()); err == nil {
+		t.Error("it said that it worked")
+	}
+	if s := azure(); s.Snapshot == nil || !strings.Contains(s.Problem, "sign-in") {
+		t.Errorf("%+v", s)
+	}
+	if err := NewConnector(st, AzureConfig{}).Sync(t.Context()); !errors.Is(err, ErrNotConnected) {
+		t.Error(err)
+	}
+}
+
+func TestTheSampleShowsEveryKindOfResult(t *testing.T) {
+	seen := map[string]int{}
+	for _, f := range sampleAzure(time.Now()).Findings {
+		seen[f.Status]++
+		if f.Title == "" || f.Problem == "" || f.Why == "" || f.Fix == "" || !strings.HasPrefix(f.Learn, "https://learn.microsoft.com/") || !slices.Contains([]string{"critical", "high", "medium", "low"}, f.Severity) {
+			t.Errorf("%s says too little: %+v", f.ID, f.Check)
+		}
+	}
+	if seen[Pass] == 0 || seen[Fail] == 0 || len(seen) < 2 {
+		t.Errorf("%v", seen)
+	}
+}

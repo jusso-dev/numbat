@@ -1,0 +1,57 @@
+package cloud
+
+import "time"
+
+func yes(b bool) *bool { return &b }
+
+// sampleAzure is the Azure of the sample organisation. The same checks judge it.
+func sampleAzure(now time.Time) *Snapshot {
+	const prod, dev = "11111111-0000-4000-8000-000000000001", "11111111-0000-4000-8000-000000000002"
+	rule := func(name, access, source, port string, priority int) azureRule {
+		r := azureRule{Name: name}
+		r.Properties.Access, r.Properties.Direction, r.Properties.Protocol, r.Properties.Source, r.Properties.Port, r.Properties.Priority = access, "Inbound", "Tcp", source, port, priority
+		return r
+	}
+	d := &azureData{
+		subscriptions: map[string]string{prod: "Production", dev: "Development"}, failed: map[string]error{},
+		rows: map[string][]azureRow{
+			"storage accounts": {
+				{Name: "sccspublicforms", Group: "rg-web", Subscription: prod, Public: yes(true), HTTPS: yes(true), Network: "Enabled", Fallback: "Allow"},
+				{Name: "sccsrecords", Group: "rg-records", Subscription: prod, Public: yes(false), HTTPS: yes(true), Keys: yes(false), Network: "Enabled", Fallback: "Deny"},
+				{Name: "sccsbackup2019", Group: "rg-backup", Subscription: prod, HTTPS: yes(true), Network: "Enabled", Fallback: "Allow"},
+				{Name: "devscratch01", Group: "rg-dev", Subscription: dev, Public: yes(true), HTTPS: yes(true), Network: "Enabled", Fallback: "Allow"},
+			},
+			"network security groups": {
+				{Name: "nsg-web", Group: "rg-web", Subscription: prod, Used: yes(true), Rules: []azureRule{rule("allow-https", "Allow", "Internet", "443", 100)}},
+				{Name: "nsg-dev-vm", Group: "rg-dev", Subscription: dev, Used: yes(true), Rules: []azureRule{rule("temp-rdp", "Allow", "*", "3389", 100), rule("sql-from-home", "Allow", "0.0.0.0/0", "1433", 110)}},
+				{Name: "nsg-old-test", Group: "rg-dev", Subscription: dev, Used: yes(false), Rules: []azureRule{rule("everything", "Allow", "*", "*", 100)}},
+			},
+			"key vaults": {
+				{Name: "kv-sccs-prod", Group: "rg-shared", Subscription: prod, Purge: yes(true), Network: "Enabled", Fallback: "Deny"},
+				{Name: "kv-sccs-dev", Group: "rg-dev", Subscription: dev, Purge: yes(true), Network: "Enabled"},
+			},
+			"SQL servers":          {{Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true)}},
+			"container registries": {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false)}},
+			"web apps": {
+				{Name: "citizen-portal", Group: "rg-web", Subscription: prod, HTTPS: yes(true)},
+				{Name: "forms-preview", Group: "rg-dev", Subscription: dev, HTTPS: yes(true)},
+			},
+			"role assignments": {
+				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "1", Kind: "User"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "2", Kind: "User"},
+				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "3", Kind: "Group"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "4", Kind: "User"},
+				{Role: ownerRole, Scope: "/subscriptions/" + dev, Who: "1", Kind: "User"}, {Role: ownerRole, Scope: "/subscriptions/" + dev, Who: "5", Kind: "ServicePrincipal"},
+			},
+			"Defender plans": {
+				{Subscription: prod, Name: "StorageAccounts", Tier: "Standard"}, {Subscription: prod, Name: "KeyVaults", Tier: "Standard"}, {Subscription: prod, Name: "SqlServers", Tier: "Free"},
+				{Subscription: prod, Name: "AppServices", Tier: "Free"}, {Subscription: prod, Name: "Containers", Tier: "Standard"},
+				{Subscription: dev, Name: "StorageAccounts", Tier: "Free"}, {Subscription: dev, Name: "KeyVaults", Tier: "Free"}, {Subscription: dev, Name: "AppServices", Tier: "Free"},
+			},
+			"recommendations": {
+				{Title: "Machines should have vulnerability findings resolved", Severity: "high", Resources: 2},
+				{Title: "Guest accounts with owner permissions on Azure resources should be removed", Severity: "high", Resources: 1},
+				{Title: "Diagnostic logs in Key Vault should be enabled", Severity: "low", Resources: 2},
+			},
+		},
+	}
+	return &Snapshot{Service: Azure, Mode: "sample", SyncedAt: now.UTC(), Scope: []string{"Development", "Production"}, Findings: d.findings(), Advice: d.advice()}
+}

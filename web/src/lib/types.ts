@@ -494,6 +494,45 @@ export interface ScanSchedule {
   created_by: string
 }
 
+export interface CloudResource {
+  id: string
+  name: string
+  where: string
+  note?: string
+}
+
+/** One way that a cloud service should be set up, and what Numbat found. */
+export interface CloudFinding {
+  id: string
+  area: string
+  severity: 'critical' | 'high' | 'medium' | 'low'
+  title: string
+  problem: string
+  why: string
+  fix: string
+  learn: string
+  status: 'pass' | 'fail' | 'not_assessed' | 'not_applicable'
+  found: string
+  wrong: CloudResource[]
+  wrong_total: number
+  unsure: CloudResource[]
+  unsure_total: number
+}
+
+export interface CloudService {
+  id: string
+  name: string
+  connected: boolean
+  /** Why the last reading failed. The snapshot is then from before that. */
+  problem?: string
+  snapshot: {
+    synced_at: string
+    scope: string[]
+    findings: CloudFinding[]
+    advice: Array<{ title: string; severity: 'high' | 'medium' | 'low'; resources: number }>
+  } | null
+}
+
 export type M365Area =
   | 'secure_score'
   | 'intune'

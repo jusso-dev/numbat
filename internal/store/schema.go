@@ -298,6 +298,12 @@ CREATE TABLE IF NOT EXISTS m365_snapshots (
 	snapshot_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS cloud_snapshots (
+	service TEXT PRIMARY KEY,
+	synced_at TEXT NOT NULL,
+	snapshot_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS posture_snapshots (
 	id TEXT PRIMARY KEY,
 	label TEXT NOT NULL,

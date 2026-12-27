@@ -45,6 +45,9 @@ var said = map[string]string{
 	"auth.permission_denied": "Tried something their role does not allow",
 	"auth.session_ended":     "Ended someone's session",
 
+	"cloud.read":        "Read the settings of the cloud services",
+	"cloud.read_failed": "Could not read the settings of the cloud services",
+
 	"compliance.attested":         "Said that a control is met, or not",
 	"compliance.essentials.rated": "Rated an action of ASD Essentials",
 	"compliance.csv.exported":     "Downloaded the compliance results",
@@ -176,7 +179,7 @@ var kinds = map[string][]string{
 	"vulnerabilities": {"vuln."},
 	"attack-paths":    {"attack_paths."},
 	"scans":           {"scan."},
-	"microsoft-365":   {"m365."},
+	"microsoft-365":   {"m365.", "cloud."},
 	"reports":         {"compliance.", "report.", "sbom.", "audit."},
 	"settings":        {"tenant.", "psa.", "alerts.", "request."},
 }

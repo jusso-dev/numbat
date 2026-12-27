@@ -1,0 +1,54 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { CloudFinding, CloudService, Principal } from '../lib/types'
+import { CloudPage } from './CloudPage'
+
+const principal = (...permissions: string[]) => ({ email: 'a@example.org', role: 'analyst', permissions }) as unknown as Principal
+const finding = (over: Partial<CloudFinding>): CloudFinding => ({
+  id: 'X', area: 'Network', severity: 'medium', title: 'It is closed', problem: 'It is open', why: 'Somebody could get in.', fix: 'Close it.', learn: 'https://learn.microsoft.com/x',
+  status: 'fail', found: '1 of 2 things.', wrong: [], wrong_total: 0, unsure: [], unsure_total: 0, ...over,
+})
+const azure = (over: Partial<CloudService>): CloudService => ({ id: 'azure', name: 'Azure', connected: true, snapshot: null, ...over })
+const show = (services: CloudService[], ...permissions: string[]) => {
+  const fetched = vi.fn(async (_path: string, _init?: RequestInit) => new Response(JSON.stringify({ services })))
+  vi.stubGlobal('fetch', fetched)
+  render(<CloudPage principal={principal(...permissions)} />)
+  return fetched
+}
+afterEach(() => vi.unstubAllGlobals())
+
+describe('Cloud settings', () => {
+  it('puts the worst first, and names what to change', async () => {
+    show([azure({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['Production'], advice: [], findings: [
+      finding({ id: 'low', severity: 'low', problem: 'A small thing' }),
+      finding({ id: 'crit', severity: 'critical', problem: 'A door is open', wrong: [{ id: 'r', name: 'nsg-1', where: 'Production, rg', note: 'Remote Desktop (3389)' }], wrong_total: 60 }),
+      finding({ id: 'ok', status: 'pass', title: 'A closed door' }),
+    ] } })])
+    const rows = await screen.findAllByTestId('cloud-finding')
+    expect(rows[0]).toHaveTextContent(/Critical.*A door is open/)
+    expect(screen.getByRole('heading', { name: 'Azure: 2 of 3 checks need attention' })).toBeVisible()
+    fireEvent.click(within(rows[0]).getByText('A door is open'))
+    expect(within(rows[0]).getByText('nsg-1')).toBeVisible()
+    expect(within(rows[0]).getByText('These are the first 1 of 60.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Read again' })).toBeNull()
+  })
+
+  it('does not count what nobody knows as passed', async () => {
+    show([azure({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['Production'], advice: [], findings: [finding({ status: 'not_assessed', found: 'Numbat could not read your storage accounts: the app is not allowed to read this.' })] } })])
+    expect(await screen.findByRole('heading', { name: 'Azure: nothing could be checked' })).toBeVisible()
+    expect(screen.getByText(/not allowed to read this/)).toBeInTheDocument()
+    expect(screen.queryByText(/pass$|passes/)).toBeNull()
+  })
+
+  it('says why a reading failed, and that the results are older', async () => {
+    show([azure({ problem: 'signing in to Azure failed: it did not accept the sign-in', snapshot: { synced_at: '2026-12-01T00:00:00Z', scope: ['Production'], advice: [], findings: [finding({ status: 'pass' })] } })], 'm365:sync')
+    expect(await screen.findByText(/did not accept the sign-in\. You see what was found before that\./)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Read again' })).toBeVisible()
+  })
+
+  it('says how to connect it', async () => {
+    show([azure({ connected: false })], 'm365:sync')
+    expect(await screen.findByRole('heading', { name: 'Azure is not connected' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Read again' })).toBeNull()
+  })
+})

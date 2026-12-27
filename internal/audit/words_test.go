@@ -20,7 +20,7 @@ var notActions = map[string]bool{
 }
 
 func TestEveryActionIsExplained(t *testing.T) {
-	action := regexp.MustCompile(`"((?:agent|alerts|attack_paths|audit|auth|compliance|device|devices|heal|intune|m365|psa|report|request|sbom|scan|security|tenant|vuln)\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)"`)
+	action := regexp.MustCompile(`"((?:agent|alerts|attack_paths|audit|auth|cloud|compliance|device|devices|heal|intune|m365|psa|report|request|sbom|scan|security|tenant|vuln)\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)"`)
 	files := 0
 	for _, dir := range []string{"..", "../../cmd"} {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {

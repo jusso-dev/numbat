@@ -6,7 +6,7 @@ import axe from 'axe-core'
  * program finds less than half of what can be wrong, so this does not replace trying Numbat with a keyboard and a screen reader.
  */
 const RULES = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
-const PAGES = ['Overview', 'Vulnerabilities', 'Attack paths', 'Endpoints', 'Scans', 'Microsoft 365', 'Auto-Heal', 'Compliance', 'Reports', 'Audit log', 'Deploy agents', 'Settings']
+const PAGES = ['Overview', 'Vulnerabilities', 'Attack paths', 'Endpoints', 'Scans', 'Cloud settings', 'Microsoft 365', 'Auto-Heal', 'Compliance', 'Reports', 'Audit log', 'Deploy agents', 'Settings']
 
 async function problems(page: Page, where: string): Promise<string[]> {
   await page.evaluate(axe.source)

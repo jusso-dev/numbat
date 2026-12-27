@@ -1,0 +1,368 @@
+package cloud
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// azureArea is one query to Azure Resource Graph, which answers for every subscription that the app may read.
+// https://learn.microsoft.com/azure/governance/resource-graph/reference/supported-tables-resources
+type azureArea struct{ name, query string }
+
+const thisResource = "id, name, group = resourceGroup, subscription = subscriptionId"
+
+var azureAreas = []azureArea{
+	{"storage accounts", "resources | where type =~ 'microsoft.storage/storageaccounts' | project " + thisResource +
+		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+	{"network security groups", "resources | where type =~ 'microsoft.network/networksecuritygroups' | project " + thisResource +
+		", rules = properties.securityRules, used = coalesce(array_length(properties.networkInterfaces), 0) + coalesce(array_length(properties.subnets), 0) > 0"},
+	{"key vaults", "resources | where type =~ 'microsoft.keyvault/vaults' | project " + thisResource +
+		", purge = properties.enablePurgeProtection, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+	{"SQL servers", "resources | where type =~ 'microsoft.sql/servers' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess), entra = properties.administrators.azureADOnlyAuthentication"},
+	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
+		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled"},
+	{"web apps", "resources | where type =~ 'microsoft.web/sites' | project " + thisResource + ", https = properties.httpsOnly"},
+	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
+		" | where role in ('" + ownerRole + "', '" + accessAdminRole + "') | project id, name, role, scope = tolower(tostring(properties.scope)), who = tostring(properties.principalId), kind = tostring(properties.principalType)"},
+	{"Defender plans", "securityresources | where type =~ 'microsoft.security/pricings' | project id, name, subscription = subscriptionId, tier = tostring(properties.pricingTier)"},
+	{"recommendations", "securityresources | where type =~ 'microsoft.security/assessments' and tostring(properties.status.code) =~ 'Unhealthy'" +
+		" | summarize resources = dcount(tostring(properties.resourceDetails.Id)) by title = tostring(properties.displayName), severity = tolower(tostring(properties.metadata.severity))"},
+}
+
+// These roles have the same ID in every tenant: https://learn.microsoft.com/azure/role-based-access-control/built-in-roles
+const (
+	ownerRole       = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+	accessAdminRole = "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9"
+)
+
+// azureRow is a row of any of the queries. A setting that Azure does not return is nil, which is not the same as false.
+type azureRow struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Group        string `json:"group"`
+	Subscription string `json:"subscription"`
+
+	Public    *bool  `json:"public"`
+	HTTPS     *bool  `json:"https"`
+	Keys      *bool  `json:"keys"`
+	Purge     *bool  `json:"purge"`
+	Entra     *bool  `json:"entra"`
+	Anonymous *bool  `json:"anonymous"`
+	Admin     *bool  `json:"admin"`
+	Network   string `json:"network"`
+	Fallback  string `json:"fallback"`
+
+	Used  *bool       `json:"used"`
+	Rules []azureRule `json:"rules"`
+
+	Role  string `json:"role"`
+	Scope string `json:"scope"`
+	Who   string `json:"who"`
+	Kind  string `json:"kind"`
+	Tier  string `json:"tier"`
+
+	Title     string `json:"title"`
+	Severity  string `json:"severity"`
+	Resources int    `json:"resources"`
+}
+
+type azureRule struct {
+	Name       string `json:"name"`
+	Properties struct {
+		Access    string   `json:"access"`
+		Direction string   `json:"direction"`
+		Protocol  string   `json:"protocol"`
+		Priority  int      `json:"priority"`
+		Source    string   `json:"sourceAddressPrefix"`
+		Sources   []string `json:"sourceAddressPrefixes"`
+		Port      string   `json:"destinationPortRange"`
+		Ports     []string `json:"destinationPortRanges"`
+	} `json:"properties"`
+}
+
+// fromAnywhere reports whether a rule is for every address on the internet.
+func (r *azureRule) fromAnywhere() bool {
+	return slices.ContainsFunc(append([]string{r.Properties.Source}, r.Properties.Sources...), func(s string) bool {
+		switch strings.ToLower(s) {
+		case "*", "internet", "any", "0.0.0.0/0", "::/0":
+			return true
+		}
+		return false
+	})
+}
+
+func (r *azureRule) covers(port int) bool {
+	if p := r.Properties.Protocol; p != "*" && !strings.EqualFold(p, "tcp") {
+		return false
+	}
+	return slices.ContainsFunc(append([]string{r.Properties.Port}, r.Properties.Ports...), func(s string) bool {
+		if s == "*" {
+			return true
+		}
+		low, high, ranged := strings.Cut(s, "-")
+		from, err := strconv.Atoi(strings.TrimSpace(low))
+		if err != nil {
+			return false
+		}
+		if !ranged {
+			return from == port
+		}
+		to, err := strconv.Atoi(strings.TrimSpace(high))
+		return err == nil && from <= port && port <= to
+	})
+}
+
+// open lists which of these ports the internet can reach. Azure uses the first rule that fits, in order of priority, and
+// blocks what comes from outside if none does.
+func open(rules []azureRule, ports map[int]string) []string {
+	inbound := slices.DeleteFunc(slices.Clone(rules), func(r azureRule) bool { return !strings.EqualFold(r.Properties.Direction, "Inbound") })
+	slices.SortStableFunc(inbound, func(a, b azureRule) int { return cmp.Compare(a.Properties.Priority, b.Properties.Priority) })
+	var out []string
+	for _, port := range slices.Sorted(keysOf(ports)) {
+		for i := range inbound {
+			if r := &inbound[i]; r.fromAnywhere() && r.covers(port) {
+				if strings.EqualFold(r.Properties.Access, "Allow") {
+					out = append(out, fmt.Sprintf("%s (%d), by the rule %s", ports[port], port, r.Name))
+				}
+				break
+			}
+		}
+	}
+	return out
+}
+
+func keysOf(m map[int]string) func(func(int) bool) {
+	return func(yield func(int) bool) {
+		for k := range m {
+			if !yield(k) {
+				return
+			}
+		}
+	}
+}
+
+var (
+	remotePorts = map[int]string{22: "SSH", 3389: "Remote Desktop", 5985: "WinRM", 5986: "WinRM"}
+	dataPorts   = map[int]string{445: "file sharing", 1433: "SQL Server", 3306: "MySQL", 5432: "PostgreSQL", 6379: "Redis", 9200: "Elasticsearch", 27017: "MongoDB"}
+
+	// planFor says which Defender plan watches a kind of resource. The names are the ones that Azure uses.
+	planFor = []struct{ plan, says, area string }{
+		{"StorageAccounts", "storage", "storage accounts"}, {"KeyVaults", "key vaults", "key vaults"}, {"SqlServers", "SQL databases", "SQL servers"},
+		{"AppServices", "web apps", "web apps"}, {"Containers", "containers", "container registries"},
+	}
+)
+
+// azureData is what the queries found, and which of them did not work.
+type azureData struct {
+	subscriptions map[string]string // names by ID
+	rows          map[string][]azureRow
+	failed        map[string]error
+}
+
+func (d *azureData) at(r azureRow, note string) Resource {
+	where := cmp.Or(d.subscriptions[r.Subscription], r.Subscription)
+	if r.Group != "" {
+		where += ", " + r.Group
+	}
+	return Resource{ID: r.ID, Name: r.Name, Where: where, Note: note}
+}
+
+// must is for a setting that has to be on. Without a value it is `missing`, which depends on what Azure does then.
+func (d *azureData) must(setting *bool, want bool, missing verdict, r azureRow, note string) (verdict, Resource) {
+	v := missing
+	if setting != nil {
+		v = good
+		if *setting != want {
+			v = wrong
+		}
+	}
+	return v, d.at(r, note)
+}
+
+// networkOpen is for services with a switch for public access, and a list of networks behind it.
+func (d *azureData) networkOpen(r azureRow) (verdict, Resource) {
+	if strings.EqualFold(r.Network, "Disabled") || strings.EqualFold(r.Network, "SecuredByPerimeter") || strings.EqualFold(r.Fallback, "Deny") {
+		return good, Resource{}
+	}
+	if r.Network == "" && r.Fallback == "" {
+		return unsure, d.at(r, "")
+	}
+	return wrong, d.at(r, "")
+}
+
+func (d *azureData) findings() []Finding {
+	look := func(c Check, one, area string, f func(azureRow) (verdict, Resource)) Finding {
+		return judge(c, one, area, d.rows[area], d.failed[area], f)
+	}
+	storage := func(c Check, f func(azureRow) (verdict, Resource)) Finding {
+		return look(c, "storage account", "storage accounts", f)
+	}
+	groups := func(c Check, ports map[int]string) Finding {
+		return look(c, "network security group", "network security groups", func(r azureRow) (verdict, Resource) {
+			ways := open(r.Rules, ports)
+			if len(ways) == 0 || r.Used != nil && !*r.Used {
+				return good, Resource{} // rules that nothing uses open nothing
+			}
+			return wrong, d.at(r, strings.Join(ways, "; "))
+		})
+	}
+	out := []Finding{
+		groups(remoteAccess, remotePorts),
+		groups(databasePorts, dataPorts),
+		// An older account can allow it and not say so. Microsoft's own script lists those with the open ones.
+		storage(storagePublic, func(r azureRow) (verdict, Resource) { return d.must(r.Public, false, unsure, r, "") }),
+		storage(storageHTTPS, func(r azureRow) (verdict, Resource) { return d.must(r.HTTPS, true, unsure, r, "") }),
+		storage(storageNetwork, d.networkOpen),
+		storage(storageKeys, func(r azureRow) (verdict, Resource) { return d.must(r.Keys, false, wrong, r, "") }),
+		look(vaultPurge, "key vault", "key vaults", func(r azureRow) (verdict, Resource) { return d.must(r.Purge, true, wrong, r, "") }),
+		look(vaultNetwork, "key vault", "key vaults", func(r azureRow) (verdict, Resource) {
+			if r.Fallback == "" {
+				r.Fallback = "Allow" // a vault without a list of networks answers all of them
+			}
+			return d.networkOpen(r)
+		}),
+		look(sqlNetwork, "SQL server", "SQL servers", d.networkOpen),
+		look(sqlEntra, "SQL server", "SQL servers", func(r azureRow) (verdict, Resource) { return d.must(r.Entra, true, wrong, r, "") }),
+		look(registryAnonymous, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Anonymous, false, good, r, "") }),
+		look(registryAdmin, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Admin, false, good, r, "") }),
+		look(webHTTPS, "web app", "web apps", func(r azureRow) (verdict, Resource) { return d.must(r.HTTPS, true, unsure, r, "") }),
+	}
+	return append(out, d.access()...)
+}
+
+// access looks at who can do everything in a subscription. An assignment on a management group counts for whatever is below
+// it, and Resource Graph lists those with the subscriptions.
+func (d *azureData) access() []Finding {
+	ids := slices.Sorted(func(yield func(string) bool) {
+		for id := range d.subscriptions {
+			if !yield(id) {
+				return
+			}
+		}
+	})
+	broken := d.failed["role assignments"]
+	people, apps := map[string]map[string]bool{}, map[string][]string{}
+	for _, r := range d.rows["role assignments"] {
+		id, rest, ok := strings.Cut(strings.TrimPrefix(r.Scope, "/subscriptions/"), "/")
+		if !ok && rest == "" && strings.HasPrefix(r.Scope, "/subscriptions/") {
+			ids := []string{id}
+			d.note(ids, r, people, apps)
+		} else if strings.HasPrefix(r.Scope, "/providers/microsoft.management/managementgroups/") || r.Scope == "/" {
+			d.note(ids, r, people, apps) // everything below it, which is at least what this app can see
+		}
+	}
+	plans := map[string]string{}
+	for _, r := range d.rows["Defender plans"] {
+		plans[r.Subscription+"|"+strings.ToLower(r.Name)] = r.Tier
+	}
+	return []Finding{
+		judge(fewOwners, "subscription", "subscriptions", ids, broken, func(id string) (verdict, Resource) {
+			at := Resource{ID: "/subscriptions/" + id, Name: d.subscriptions[id], Note: count(len(people[id]), "owner", "owners") + ", where a group counts as one"}
+			if len(people[id]) > 3 {
+				return wrong, at
+			}
+			return good, at
+		}),
+		judge(ownerApps, "subscription", "subscriptions", ids, broken, func(id string) (verdict, Resource) {
+			at := Resource{ID: "/subscriptions/" + id, Name: d.subscriptions[id], Note: count(len(apps[id]), "app", "apps")}
+			if len(apps[id]) > 0 {
+				return wrong, at
+			}
+			return good, at
+		}),
+		judge(defenderPlans, "subscription", "subscriptions", ids, d.failed["Defender plans"], func(id string) (verdict, Resource) {
+			var off, unknown []string
+			for _, p := range planFor {
+				if !slices.ContainsFunc(d.rows[p.area], func(r azureRow) bool { return r.Subscription == id }) {
+					continue // there is nothing to watch
+				}
+				switch tier := plans[id+"|"+strings.ToLower(p.plan)]; {
+				case strings.EqualFold(tier, "Free"):
+					off = append(off, p.says)
+				case tier == "":
+					unknown = append(unknown, p.says)
+				}
+			}
+			at := Resource{ID: "/subscriptions/" + id, Name: d.subscriptions[id], Note: "It does not watch " + strings.Join(off, ", ")}
+			if len(off) > 0 {
+				return wrong, at
+			}
+			if at.Note = "It does not say about " + strings.Join(unknown, ", "); len(unknown) > 0 {
+				return unsure, at
+			}
+			return good, at
+		}),
+	}
+}
+
+func (d *azureData) note(ids []string, r azureRow, people map[string]map[string]bool, apps map[string][]string) {
+	for _, id := range ids {
+		if strings.EqualFold(r.Kind, "ServicePrincipal") {
+			if !slices.Contains(apps[id], r.Who) {
+				apps[id] = append(apps[id], r.Who)
+			}
+		} else if r.Role == ownerRole {
+			if people[id] == nil {
+				people[id] = map[string]bool{}
+			}
+			people[id][r.Who] = true
+		}
+	}
+}
+
+func (d *azureData) advice() []Advice {
+	rank := map[string]int{"high": 0, "medium": 1, "low": 2}
+	out := []Advice{}
+	for _, r := range d.rows["recommendations"] {
+		if _, known := rank[r.Severity]; known && r.Title != "" {
+			out = append(out, Advice{Title: r.Title, Severity: r.Severity, Resources: r.Resources})
+		}
+	}
+	slices.SortFunc(out, func(a, b Advice) int {
+		return cmp.Or(cmp.Compare(rank[a.Severity], rank[b.Severity]), cmp.Compare(b.Resources, a.Resources), cmp.Compare(a.Title, b.Title))
+	})
+	return out
+}
+
+// graphQuerier runs one Resource Graph query and returns every row.
+type graphQuerier func(ctx context.Context, query string) ([]azureRow, error)
+
+// errNoSubscriptions is not a clean bill of health.
+var errNoSubscriptions = errors.New("the app cannot read any Azure subscription. Give it the Reader role, on your root management group or on each subscription")
+
+func readAzure(ctx context.Context, ask graphQuerier, now time.Time) (*Snapshot, error) {
+	d := &azureData{subscriptions: map[string]string{}, rows: map[string][]azureRow{}, failed: map[string]error{}}
+	subscriptions, err := ask(ctx, "resourcecontainers | where type =~ 'microsoft.resources/subscriptions' | project id, name, subscription = subscriptionId")
+	if err != nil {
+		return nil, err
+	}
+	if len(subscriptions) == 0 {
+		return nil, errNoSubscriptions
+	}
+	snap := &Snapshot{Service: Azure, Mode: "live", SyncedAt: now.UTC(), Scope: []string{}, Unread: map[string]string{}}
+	for _, s := range subscriptions {
+		d.subscriptions[s.Subscription] = cmp.Or(s.Name, s.Subscription)
+		snap.Scope = append(snap.Scope, cmp.Or(s.Name, s.Subscription))
+	}
+	slices.Sort(snap.Scope)
+	for _, a := range azureAreas {
+		rows, err := ask(ctx, a.query)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			d.failed[a.name], snap.Unread[a.name] = err, err.Error()
+			continue
+		}
+		d.rows[a.name] = rows
+	}
+	snap.Findings, snap.Advice = d.findings(), d.advice()
+	return snap, nil
+}
