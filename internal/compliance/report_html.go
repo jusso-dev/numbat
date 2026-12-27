@@ -14,6 +14,7 @@ import (
 
 	"github.com/jusso-dev/numbat/internal/attackpath"
 	"github.com/jusso-dev/numbat/internal/brand"
+	"github.com/jusso-dev/numbat/internal/cloud"
 	"github.com/jusso-dev/numbat/internal/m365"
 	"github.com/jusso-dev/numbat/internal/store"
 	"github.com/jusso-dev/numbat/internal/vuln"
@@ -75,6 +76,10 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 		}
 		return when.Date(d.LastSeenAt)
 	},
+	"wrongOnes":   func(s *cloud.Snapshot) []cloud.Finding { return s.With(cloud.Fail) },
+	"unknownOnes": func(s *cloud.Snapshot) []cloud.Finding { return s.With(cloud.NotKnown) },
+	"goodOnes":    func(s *cloud.Snapshot) []cloud.Finding { return s.With(cloud.Pass) },
+	"few":         func(n int, f []cloud.Finding) []cloud.Finding { return f[:min(n, len(f))] },
 	"evidence": func(r RequirementResult) string {
 		if r.Evidence == nobodySays {
 			return "Nobody has attested to it."
@@ -193,6 +198,9 @@ func (b *ReportBundle) summarise(history []store.PostureSnapshot) []string {
 		}
 		out = append(out, text)
 	}
+	if text := cloudInShort(b.Cloud); text != "" {
+		out = append(out, text)
+	}
 	h := b.EstateHealth
 	text := fmt.Sprintf("There %s on %s.", choose(h.OpenFindings, "is 1 known vulnerability", fmt.Sprintf("are %d known vulnerabilities", h.OpenFindings)), choose(h.TotalDevices, "1 endpoint", fmt.Sprintf("%d endpoints", h.TotalDevices)))
 	if h.TotalDevices == 0 {
@@ -229,6 +237,37 @@ func (b *ReportBundle) summarise(history []store.PostureSnapshot) []string {
 	return out
 }
 
+// cloudInShort says how many settings of the cloud services are wrong.
+func cloudInShort(services []cloud.Service) string {
+	var names []string
+	bad, critical, unknown, all := 0, 0, 0, 0
+	for _, s := range services {
+		if s.Snapshot == nil {
+			continue
+		}
+		names = append(names, s.Name)
+		failed := s.Snapshot.With(cloud.Fail)
+		for _, f := range failed {
+			if f.Severity == "critical" {
+				critical++
+			}
+		}
+		n := len(s.Snapshot.With(cloud.NotKnown))
+		bad, unknown, all = bad+len(failed), unknown+n, all+len(failed)+n+len(s.Snapshot.With(cloud.Pass))
+	}
+	if all == 0 {
+		return ""
+	}
+	text := fmt.Sprintf("%d of the %d settings that Numbat checked in %s need attention.", bad, all, m365.AndList(names))
+	if critical > 0 {
+		text += fmt.Sprintf(" %s critical.", choose(critical, "1 is", fmt.Sprintf("%d are", critical)))
+	}
+	if unknown > 0 {
+		text += fmt.Sprintf(" %s not known.", choose(unknown, "1 is", fmt.Sprintf("%d are", unknown)))
+	}
+	return text
+}
+
 func overdueUpdates(updates []vuln.Update) int {
 	n := 0
 	for _, u := range updates {
@@ -255,7 +294,7 @@ func monthAgo(history []store.PostureSnapshot, now time.Time) *store.PostureSnap
 }
 
 // limits says what the report could not take into account. Readers should not have to work that out for themselves.
-func (e *Engine) limits(ctx context.Context, b *ReportBundle, devices []store.Device, snap *m365.Snapshot) []string {
+func (e *Engine) limits(ctx context.Context, b *ReportBundle, devices []store.Device, snap *m365.Snapshot, services []cloud.Service) []string {
 	var out []string
 	if len(devices) == 0 {
 		out = append(out, "No endpoint had enrolled when this was made. Where it counts nothing, that is because there was nothing to look at.")
@@ -292,6 +331,17 @@ func (e *Engine) limits(ctx context.Context, b *ReportBundle, devices []store.De
 		}
 		if len(unread) > 0 {
 			out = append(out, "Some of Microsoft 365 could not be read: "+strings.Join(slices.Sorted(slices.Values(unread)), ", ")+".")
+		}
+	}
+	if len(services) == 0 {
+		out = append(out, "Azure, Azure DevOps, Jira and Confluence were not connected, so how they are set up was not checked.")
+	}
+	for _, s := range services {
+		switch {
+		case s.Snapshot == nil:
+			out = append(out, fmt.Sprintf("%s is connected, and could not be read yet, so nothing is known about its settings.", s.Name))
+		case s.Problem != "":
+			out = append(out, fmt.Sprintf("The last reading of %s failed. What this report says about it is from %s.", s.Name, when.Date(s.Snapshot.SyncedAt)))
 		}
 	}
 	missing := 0

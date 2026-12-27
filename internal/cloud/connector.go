@@ -104,6 +104,15 @@ func (c *Connector) Refresh(ctx context.Context, now time.Time, every time.Durat
 	})
 }
 
+// Connected lists the services that somebody has connected. It has none without a Connector.
+func (c *Connector) Connected(ctx context.Context) ([]Service, error) {
+	if c == nil {
+		return nil, nil
+	}
+	all, err := c.Services(ctx)
+	return slices.DeleteFunc(all, func(s Service) bool { return !s.Connected }), err
+}
+
 // Services lists every service, with what was found the last time.
 func (c *Connector) Services(ctx context.Context) ([]Service, error) {
 	out := make([]Service, 0, len(sources))

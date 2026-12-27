@@ -8,6 +8,7 @@ import (
 
 	"github.com/jusso-dev/numbat/internal/attackpath"
 	"github.com/jusso-dev/numbat/internal/audit"
+	"github.com/jusso-dev/numbat/internal/cloud"
 	"github.com/jusso-dev/numbat/internal/m365"
 	"github.com/jusso-dev/numbat/internal/store"
 	"github.com/jusso-dev/numbat/internal/vuln"
@@ -65,7 +66,11 @@ type Engine struct {
 	vuln  *vuln.Engine
 	m365  *m365.Connector
 	audit *audit.Logger
+	cloud *cloud.Connector
 }
+
+// SetCloud adds the settings of cloud services to reports.
+func (e *Engine) SetCloud(c *cloud.Connector) { e.cloud = c }
 
 // NewEngine creates a compliance and risk-narrative Engine.
 func NewEngine(st *store.Store, ve *vuln.Engine, mc *m365.Connector, al *audit.Logger) *Engine {

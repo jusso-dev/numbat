@@ -198,6 +198,28 @@
   </table>
   {{end}}
 
+  {{with .Cloud}}
+  <h2>Cloud settings</h2>
+  {{range .}}
+  <h3>{{.Name}}</h3>
+  {{if not .Snapshot}}<p>It could not be read yet.</p>
+  {{else}}{{$wrong := wrongOnes .Snapshot}}{{$unknown := unknownOnes .Snapshot}}
+  <p>{{if $wrong}}{{len $wrong}} {{if eq (len $wrong) 1}}setting needs{{else}}settings need{{end}} attention{{else}}No setting is known to be wrong{{end}}, {{len (goodOnes .Snapshot)}} {{if eq (len (goodOnes .Snapshot)) 1}}is as it should be{{else}}are as they should be{{end}}{{if $unknown}}, and {{len $unknown}} {{if eq (len $unknown) 1}}is{{else}}are{{end}} not known{{end}}. Read on {{dateTime .Snapshot.SyncedAt}}.</p>
+  {{if $wrong}}<table>
+    <thead><tr><th>Severity</th><th class="asks">What is wrong</th><th>Where</th>{{if not $.Board}}<th class="asks">What to do</th>{{end}}</tr></thead>
+    <tbody>
+    {{range (few (or (and $.Board 5) 1000) $wrong)}}<tr><td class="id">{{if eq .Severity "critical"}}<span class="bad">Critical</span>{{else}}{{severity .Severity}}{{end}}</td><td><strong>{{.Problem}}</strong><br>{{.Found}}</td><td>{{.Names 8}}</td>{{if not $.Board}}<td>{{.Fix}}</td>{{end}}</tr>
+    {{end}}</tbody>
+  </table>
+  {{if and $.Board (gt (len $wrong) 5)}}<p class="quiet">These are the 5 most serious of {{len $wrong}}.</p>{{end}}{{end}}
+  {{if and $unknown (not $.Board)}}<table>
+    <thead><tr><th class="asks">Not known</th><th>Why</th></tr></thead>
+    <tbody>
+    {{range $unknown}}<tr><td>{{.Title}}</td><td>{{.Found}} {{.Names 8}}</td></tr>
+    {{end}}</tbody>
+  </table>{{end}}
+  {{end}}{{end}}{{end}}
+
   {{with .AuditVerification}}
   <h2>Numbat's audit log</h2>
   {{if .Valid}}<p>{{if eq .CheckedEntries 1}}The only entry is{{else}}All {{.CheckedEntries}} entries are{{end}} intact. The hash of the latest one is <code>{{.LatestHash}}</code></p>

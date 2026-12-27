@@ -52,6 +52,7 @@ func reportOptions(r *http.Request) (compliance.ReportOptions, error) {
 		IncludeDeviceMatrix: true,
 		IncludeVulnQueue:    true,
 		IncludeM365:         true,
+		IncludeCloud:        true,
 		IncludeAuditProof:   true,
 	}
 	if err := decodeJSON(r, &opts); err != nil && !errors.Is(err, io.EOF) {

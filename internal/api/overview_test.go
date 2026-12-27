@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jusso-dev/numbat/internal/audit"
+	"github.com/jusso-dev/numbat/internal/cloud"
 	"github.com/jusso-dev/numbat/internal/compliance"
 	"github.com/jusso-dev/numbat/internal/deliver"
 	"github.com/jusso-dev/numbat/internal/heal"
@@ -57,6 +58,20 @@ func TestOverviewSaysWhatNeedsAttention(t *testing.T) {
 	if got := titles(); got != fresh {
 		t.Fatalf("on a new server: %s", got)
 	}
+	// The sample organisation has cloud settings that are wrong, and one of them is critical.
+	srv.deps.Cloud = cloud.NewConnector(st, cloud.Config{})
+	srv.deps.Cloud.UseSample()
+	if got := titles(); !strings.HasPrefix(got, "10 cloud settings let in more people than they should; ") {
+		t.Fatalf("with cloud settings: %s", got)
+	}
+	srv.deps.Cloud = cloud.NewConnector(st, cloud.Config{Atlassian: cloud.AtlassianConfig{Site: "http://127.0.0.1:1"}})
+	if err := srv.deps.Cloud.Sync(ctx); err == nil {
+		t.Fatal("nothing answers there")
+	}
+	if got := titles(); !strings.Contains(got, "Jira and Confluence could not be read") || strings.Contains(got, "cloud settings let") {
+		t.Fatalf("with a site that does not answer: %s", got)
+	}
+	srv.deps.Cloud = nil
 	// The first backup is made within a day, so a server that has only just started has done nothing wrong.
 	srv.deps.BackupDir = t.TempDir()
 	if got := titles(); got != fresh {

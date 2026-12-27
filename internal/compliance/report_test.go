@@ -15,13 +15,14 @@ import (
 	"time"
 
 	"github.com/jusso-dev/numbat/internal/audit"
+	"github.com/jusso-dev/numbat/internal/cloud"
 	"github.com/jusso-dev/numbat/internal/m365"
 	"github.com/jusso-dev/numbat/internal/store"
 	"github.com/jusso-dev/numbat/internal/vuln"
 	"github.com/jusso-dev/numbat/pkg/protocol"
 )
 
-var everySection = ReportOptions{Audience: "technical", IncludeAttackPaths: true, IncludeDeviceMatrix: true, IncludeVulnQueue: true, IncludeM365: true, IncludeAuditProof: true}
+var everySection = ReportOptions{Audience: "technical", IncludeCloud: true, IncludeAttackPaths: true, IncludeDeviceMatrix: true, IncludeVulnQueue: true, IncludeM365: true, IncludeAuditProof: true}
 
 func reportRig(t *testing.T) (*Engine, *store.Store) {
 	t.Helper()
@@ -49,7 +50,66 @@ func reportRig(t *testing.T) (*Engine, *store.Store) {
 	if _, err := log.Record(ctx, audit.RecordInput{ActorEmail: "a@example.org", Action: "test", Outcome: "success"}); err != nil {
 		t.Fatal(err)
 	}
-	return NewEngine(st, ve, mc, log), st
+	e := NewEngine(st, ve, mc, log)
+	services := cloud.NewConnector(st, cloud.Config{})
+	services.UseSample()
+	e.SetCloud(services)
+	return e, st
+}
+
+func TestAReportHasTheCloudSettings(t *testing.T) {
+	e, st := reportRig(t)
+	board := everySection
+	board.Audience = "board"
+	b, short := render(t, e, board)
+	_, full := render(t, e, everySection)
+	if got := strings.Join(b.Summary, " "); !strings.Contains(got, "settings that Numbat checked in Azure, Azure DevOps and Jira and Confluence need attention. 2 are critical.") {
+		t.Error(got)
+	}
+	for _, want := range []string{">Cloud settings</h2>", "<h3>Azure DevOps</h3>", "Anyone can read Confluence spaces", "IT operations runbooks", "These are the 5 most serious of"} {
+		if !strings.Contains(short, want) {
+			t.Errorf("the board report has no %q", want)
+		}
+	}
+	const fix = "turn off Allow Blob anonymous access"
+	if strings.Contains(short, fix) || !strings.Contains(full, fix) {
+		t.Error("what to do belongs in the report for assessors")
+	}
+	if strings.Contains(strings.Join(b.Limits, " "), "were not connected, so how they are set up") {
+		t.Error("they are connected")
+	}
+	raw, err := RenderReportCSV(b)
+	if err != nil || !strings.Contains(string(raw), "cloud_setting,Azure,AZ-STORAGE-PUBLIC,fail,high,Storage accounts allow anonymous access,") {
+		t.Errorf("%v\n%s", err, raw)
+	}
+
+	// What nobody knows is said beside what is fine, and never counted with it.
+	unknown := cloud.Finding{Check: cloud.Check{Title: "Projects are private", Severity: "high"}, Status: cloud.NotKnown, Found: "2 of 3 projects do not say.", Unsure: []cloud.Resource{{Name: "Portal"}}, UnsureTotal: 2}
+	fine := cloud.Finding{Check: cloud.Check{Title: "Pipelines stay at home", Severity: "low"}, Status: cloud.Pass}
+	b.Audience, b.Cloud = "technical", []cloud.Service{{Name: "Azure DevOps", Connected: true, Snapshot: &cloud.Snapshot{SyncedAt: time.Now(), Findings: []cloud.Finding{unknown, fine}}}}
+	page, err := RenderReportHTML(b)
+	if err != nil || !strings.Contains(string(page), "No setting is known to be wrong, 1 is as it should be, and 1 is not known.") || !strings.Contains(string(page), "<td>2 of 3 projects do not say. Portal and 1 more</td>") {
+		t.Errorf("%v\n%s", err, page[bytes.Index(page, []byte(">Cloud settings</h2>")):][:900])
+	}
+	if got := cloudInShort(b.Cloud); got != "0 of the 2 settings that Numbat checked in Azure DevOps need attention. 1 is not known." {
+		t.Error(got)
+	}
+
+	// Nobody has connected anything. That is not the same as nothing being wrong.
+	e.SetCloud(cloud.NewConnector(st, cloud.Config{}))
+	b, full = render(t, e, everySection)
+	if strings.Contains(full, ">Cloud settings</h2>") || !strings.Contains(strings.Join(b.Limits, " "), "Azure, Azure DevOps, Jira and Confluence were not connected") || strings.Contains(strings.Join(b.Summary, " "), "settings that Numbat checked") {
+		t.Errorf("%v\n%v", b.Summary, b.Limits)
+	}
+	// One is connected, and has never answered.
+	e.SetCloud(cloud.NewConnector(st, cloud.Config{Atlassian: cloud.AtlassianConfig{Site: "https://agency.example"}}))
+	b, full = render(t, e, everySection)
+	if !strings.Contains(full, "It could not be read yet.") || !strings.Contains(strings.Join(b.Limits, " "), "Jira and Confluence is connected, and could not be read yet") {
+		t.Errorf("%v", b.Limits)
+	}
+	if raw, err := RenderCloudCSV(b.Cloud); err != nil || !strings.Contains(string(raw), "Jira and Confluence,,,,,not read,") {
+		t.Errorf("%v\n%s", err, raw)
+	}
 }
 
 func render(t *testing.T, e *Engine, opts ReportOptions) (*ReportBundle, string) {
@@ -234,7 +294,7 @@ func TestEvidencePackChecksOut(t *testing.T) {
 			t.Errorf("the README does not mention %s", name)
 		}
 	}
-	if !strings.Contains(string(files["04-endpoints.csv"]), "SYD-EXEC-LT04") || !strings.Contains(string(files["02-controls.csv"]), "ISM-1690") || !strings.Contains(string(files["08-audit-log-certificate.md"]), "VALID. All ") {
+	if !strings.Contains(string(files["04-endpoints.csv"]), "SYD-EXEC-LT04") || !strings.Contains(string(files["02-controls.csv"]), "ISM-1690") || !strings.Contains(string(files["08-audit-log-certificate.md"]), "VALID. All ") || !strings.Contains(string(files["10-cloud-settings.csv"]), "sccspublicforms") {
 		t.Error("the pack is missing evidence")
 	}
 }

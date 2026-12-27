@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jusso-dev/numbat/internal/attackpath"
+	"github.com/jusso-dev/numbat/internal/cloud"
 	"github.com/jusso-dev/numbat/internal/compliance"
 	"github.com/jusso-dev/numbat/internal/store"
 	"github.com/jusso-dev/numbat/internal/vuln"
@@ -250,6 +251,28 @@ func (s *Server) attention(ctx context.Context, posture *compliance.PostureSumma
 	}
 	if sum := posture.AttackPathSummary; sum != nil && sum.CriticalPaths > 0 {
 		add("critical", count(sum.CriticalPaths, "critical attack path", "critical attack paths"), "Someone outside could use them today.", "See attack paths", "attack-paths", "")
+	}
+	services, err := s.deps.Cloud.Connected(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var problems []string
+	level := "warning"
+	for _, c := range services {
+		for _, f := range c.Snapshot.With(cloud.Fail) {
+			if f.Severity == "critical" {
+				level = "critical"
+			}
+			if f.Severity == "critical" || f.Severity == "high" {
+				problems = append(problems, f.Problem)
+			}
+		}
+		if c.Problem != "" {
+			add("warning", c.Name+" could not be read", "Numbat still shows what it found before. The reason was: "+c.Problem+".", "See cloud settings", "cloud", "")
+		}
+	}
+	if len(problems) > 0 {
+		add(level, count(len(problems), "cloud setting lets in more people than it should", "cloud settings let in more people than they should"), strings.Join(problems[:min(2, len(problems))], ". ")+".", "See cloud settings", "cloud", "")
 	}
 	if len(waiting) > 0 {
 		add("warning", count(len(waiting), "fix is waiting for approval", "fixes are waiting for approval"), some(waiting)+".", "Review", "auto-heal", "")

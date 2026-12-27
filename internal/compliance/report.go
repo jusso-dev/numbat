@@ -12,6 +12,7 @@ import (
 
 	"github.com/jusso-dev/numbat/internal/attackpath"
 	"github.com/jusso-dev/numbat/internal/audit"
+	"github.com/jusso-dev/numbat/internal/cloud"
 	"github.com/jusso-dev/numbat/internal/m365"
 	"github.com/jusso-dev/numbat/internal/store"
 	"github.com/jusso-dev/numbat/internal/vuln"
@@ -26,6 +27,7 @@ type ReportOptions struct {
 	IncludeDeviceMatrix bool     `json:"include_device_matrix"`
 	IncludeVulnQueue    bool     `json:"include_vuln_queue"`
 	IncludeM365         bool     `json:"include_m365"`
+	IncludeCloud        bool     `json:"include_cloud"`
 	IncludeAuditProof   bool     `json:"include_audit_proof"`
 }
 
@@ -50,6 +52,7 @@ type ReportBundle struct {
 	Vulnerabilities       []store.VulnFinding           `json:"vulnerabilities,omitempty"`
 	Devices               []store.Device                `json:"devices,omitempty"`
 	M365                  *m365.Snapshot                `json:"m365,omitempty"`
+	Cloud                 []cloud.Service               `json:"cloud,omitempty"`
 	AuditVerification     *audit.VerificationResult     `json:"audit_verification,omitempty"`
 }
 
@@ -141,6 +144,13 @@ func (e *Engine) BuildReport(ctx context.Context, generatedBy string, opts Repor
 	if opts.IncludeM365 {
 		bundle.M365 = snap
 	}
+	services, err := e.cloud.Connected(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("cloud settings: %w", err)
+	}
+	if opts.IncludeCloud {
+		bundle.Cloud = services
+	}
 	if opts.IncludeAuditProof {
 		if bundle.AuditVerification, err = e.audit.VerifyChain(ctx); err != nil {
 			return nil, fmt.Errorf("audit log: %w", err)
@@ -151,7 +161,7 @@ func (e *Engine) BuildReport(ctx context.Context, generatedBy string, opts Repor
 		return nil, fmt.Errorf("history: %w", err)
 	}
 	bundle.Summary = bundle.summarise(history)
-	bundle.Limits = e.limits(ctx, bundle, devices, snap)
+	bundle.Limits = e.limits(ctx, bundle, devices, snap, services)
 	return bundle, nil
 }
 
@@ -188,6 +198,15 @@ func RenderReportCSV(bundle *ReportBundle) ([]byte, error) {
 			sanitizeComplianceCSV(fmt.Sprintf("%s %s -> %s", v.SoftwareName, v.InstalledVersion, v.FixedVersion)),
 			sanitizeComplianceCSV(v.RemediationHint),
 		})
+	}
+	for _, s := range bundle.Cloud {
+		for _, f := range s.Snapshot.With(cloud.Fail, cloud.NotKnown, cloud.Pass) {
+			title := f.Title
+			if f.Status == cloud.Fail {
+				title = f.Problem
+			}
+			_ = w.Write([]string{"cloud_setting", sanitizeComplianceCSV(s.Name), f.ID, f.Status, f.Severity, sanitizeComplianceCSV(title), sanitizeComplianceCSV(strings.TrimSpace(f.Found + " " + f.Names(20))), sanitizeComplianceCSV(f.Fix)})
+		}
 	}
 	for _, a := range bundle.AttackPathAssignments {
 		slaState := "on_track"
@@ -254,6 +273,34 @@ func RenderFrameworkCSV(posture *PostureSummary, frameworkID, statusFilter strin
 	}
 	w.Flush()
 	return buf.Bytes(), matchedName, w.Error()
+}
+
+// RenderCloudCSV lists every setting that was checked, with a row for each resource that is wrong or may be.
+func RenderCloudCSV(services []cloud.Service) ([]byte, error) {
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	_ = w.Write([]string{"service", "read_at", "check", "area", "severity", "result", "should_be", "found", "resource", "where", "note", "fix"})
+	for _, s := range services {
+		if s.Snapshot == nil {
+			_ = w.Write([]string{s.Name, "", "", "", "", "not read", "", sanitizeComplianceCSV(s.Problem), "", "", "", ""})
+			continue
+		}
+		for _, f := range s.Snapshot.With(cloud.Fail, cloud.NotKnown, cloud.Pass, cloud.Nothing) {
+			row := func(r cloud.Resource) {
+				_ = w.Write([]string{s.Name, s.Snapshot.SyncedAt.UTC().Format(time.RFC3339), f.ID, f.Area, f.Severity, f.Status, sanitizeComplianceCSV(f.Title), sanitizeComplianceCSV(f.Found),
+					sanitizeComplianceCSV(r.Name), sanitizeComplianceCSV(r.Where), sanitizeComplianceCSV(r.Note), sanitizeComplianceCSV(f.Fix)})
+			}
+			all := slices.Concat(f.Wrong, f.Unsure)
+			for _, r := range all {
+				row(r)
+			}
+			if len(all) == 0 {
+				row(cloud.Resource{})
+			}
+		}
+	}
+	w.Flush()
+	return buf.Bytes(), w.Error()
 }
 
 func sanitizeComplianceCSV(v string) string {

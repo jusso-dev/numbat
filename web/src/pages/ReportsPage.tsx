@@ -21,6 +21,7 @@ const SECTIONS = [
   { id: 'include_vuln_queue', label: 'Vulnerabilities' },
   { id: 'include_device_matrix', label: 'Endpoints' },
   { id: 'include_m365', label: 'Microsoft 365' },
+  { id: 'include_cloud', label: 'Cloud settings' },
   { id: 'include_audit_proof', label: 'Audit log check' },
 ]
 

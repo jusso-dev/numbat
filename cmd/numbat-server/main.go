@@ -232,6 +232,7 @@ func main() {
 		cloudConn.UseSample()
 	}
 	compEng := compliance.NewEngine(st, vulnEng, m365Conn, auditLog)
+	compEng.SetCloud(cloudConn)
 
 	if *dbPath == ":memory:" || *demoMode {
 		backupDir = ""

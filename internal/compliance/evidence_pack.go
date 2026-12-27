@@ -35,6 +35,7 @@ Made on %s by %s
 07-audit-log.csv            Numbat's own audit log
 08-audit-log-certificate.md What checking the audit log found
 09-asd-essentials.csv       Every action in ASD Essentials, in every domain, with its rating and the reason
+10-cloud-settings.csv       Every setting that was checked in Azure, Azure DevOps, Jira and Confluence
 MANIFEST.sha256             The checksum of each file
 
 To check that no file has been changed, run this in the folder:
@@ -80,7 +81,9 @@ func (e *Engine) BuildEvidencePack(ctx context.Context, generatedBy string, opts
 		return nil, err6
 	}
 	ratings, err7 := RenderEssentialsCSV(view, bundle.OrganisationName)
-	for _, err := range []error{err1, err2, err3, err4, err5, err7} {
+	services, err8 := e.cloud.Connected(ctx)
+	settings, err9 := RenderCloudCSV(services)
+	for _, err := range []error{err1, err2, err3, err4, err5, err7, err8, err9} {
 		if err != nil {
 			return nil, err
 		}
@@ -100,6 +103,7 @@ func (e *Engine) BuildEvidencePack(ctx context.Context, generatedBy string, opts
 		{"07-audit-log.csv", auditCSV.Bytes()},
 		{"08-audit-log-certificate.md", audit.RenderIntegrityCertificate(bundle.OrganisationName, verified, summary)},
 		{"09-asd-essentials.csv", ratings},
+		{"10-cloud-settings.csv", settings},
 	}
 
 	var manifest strings.Builder

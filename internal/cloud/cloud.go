@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -61,6 +62,39 @@ type Advice struct {
 	Title     string `json:"title"`
 	Severity  string `json:"severity"`
 	Resources int    `json:"resources"`
+}
+
+var rank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3}
+
+// With returns the findings with one of these results, the most serious first.
+func (s *Snapshot) With(results ...string) []Finding {
+	var out []Finding
+	if s == nil {
+		return nil
+	}
+	for _, f := range s.Findings {
+		if slices.Contains(results, f.Status) {
+			out = append(out, f)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Finding) int { return cmp.Compare(rank[a.Severity], rank[b.Severity]) })
+	return out
+}
+
+// Names lists the resources that are wrong, or may be. It says so when there are more.
+func (f Finding) Names(limit int) string {
+	list, total := f.Wrong, f.WrongTotal
+	if f.Status == NotKnown {
+		list, total = f.Unsure, f.UnsureTotal
+	}
+	var out []string
+	for _, r := range list[:min(limit, len(list))] {
+		out = append(out, r.Name)
+	}
+	if more := total - len(out); more > 0 && len(out) > 0 {
+		return fmt.Sprintf("%s and %d more", strings.Join(out, ", "), more)
+	}
+	return strings.Join(out, ", ")
 }
 
 // Snapshot is what one service looked like at one moment.

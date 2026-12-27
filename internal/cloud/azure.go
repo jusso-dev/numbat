@@ -397,7 +397,6 @@ func (d *azureData) access() []Finding {
 }
 
 func (d *azureData) advice() []Advice {
-	rank := map[string]int{"high": 0, "medium": 1, "low": 2}
 	out := []Advice{}
 	for _, r := range d.rows["recommendations"] {
 		if _, known := rank[r.Severity]; known && r.Title != "" {
