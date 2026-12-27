@@ -52,6 +52,48 @@ type SharePointSummary struct {
 	LegacyAuthProtocolsEnabled *bool  `json:"legacy_auth_protocols_enabled,omitempty"`
 }
 
+// CrossTenantSummary holds the default Entra ID cross-tenant inbound B2B collaboration setting.
+type CrossTenantSummary struct {
+	IsServiceDefault          *bool  `json:"is_service_default,omitempty"`
+	B2BInboundUsersAccessType string `json:"b2b_inbound_users_access_type,omitempty"`
+	B2BInboundAllUsersTarget  *bool  `json:"b2b_inbound_all_users_target,omitempty"`
+}
+
+func (g graph) crossTenantAccessDefault(ctx context.Context, snap *Snapshot) error {
+	var resp struct {
+		IsServiceDefault        *bool `json:"isServiceDefault"`
+		B2BCollaborationInbound *struct {
+			UsersAndGroups *struct {
+				AccessType string `json:"accessType"`
+				Targets    *[]struct {
+					Target     string `json:"target"`
+					TargetType string `json:"targetType"`
+				} `json:"targets"`
+			} `json:"usersAndGroups"`
+		} `json:"b2bCollaborationInbound"`
+	}
+	if err := g.get(ctx, "/v1.0/policies/crossTenantAccessPolicy/default", &resp); err != nil {
+		return err
+	}
+	sum := CrossTenantSummary{IsServiceDefault: resp.IsServiceDefault}
+	if resp.B2BCollaborationInbound != nil && resp.B2BCollaborationInbound.UsersAndGroups != nil {
+		ug := resp.B2BCollaborationInbound.UsersAndGroups
+		sum.B2BInboundUsersAccessType = strings.TrimSpace(ug.AccessType)
+		if ug.Targets != nil {
+			allUsers := false
+			for _, t := range *ug.Targets {
+				if strings.EqualFold(strings.TrimSpace(t.Target), "AllUsers") {
+					allUsers = true
+					break
+				}
+			}
+			sum.B2BInboundAllUsersTarget = &allUsers
+		}
+	}
+	snap.CrossTenant = sum
+	return nil
+}
+
 func (g graph) sharePointSettings(ctx context.Context, snap *Snapshot) error {
 	var resp struct {
 		SharingCapability          string `json:"sharingCapability"`
@@ -621,6 +663,31 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaSharePoint, "fail", "SharePoint and OneDrive accept legacy authentication protocols.", spoLegacy)
 	default:
 		addWithState(AreaSharePoint, "pass", "SharePoint and OneDrive block legacy authentication protocols.", spoLegacy)
+	}
+
+	// 6. Entra ID default cross-tenant inbound B2B collaboration policy.
+	crossTenant := M365Finding{
+		CheckID:     "M365-ENTRA-CROSS-TENANT-B2B",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Block default inbound B2B collaboration from unlisted external organisations",
+		Remediation: "In Entra ID under External Identities > Cross-tenant access settings > Default settings, block inbound B2B collaboration access for all users and approve partner organisations individually.",
+		Frameworks:  []string{"CIS M365 5.1.6"},
+	}
+	switch {
+	case s.Coverage[AreaCrossTenant].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaCrossTenant, crossTenant))
+	case s.CrossTenant.B2BInboundUsersAccessType == "" && s.CrossTenant.IsServiceDefault != nil && *s.CrossTenant.IsServiceDefault:
+		addWithState(AreaCrossTenant, "fail", "Cross-tenant access uses the Microsoft service default, which allows inbound B2B collaboration from all external organisations.", crossTenant)
+	case strings.EqualFold(s.CrossTenant.B2BInboundUsersAccessType, "blocked") && s.CrossTenant.B2BInboundAllUsersTarget != nil && *s.CrossTenant.B2BInboundAllUsersTarget:
+		addWithState(AreaCrossTenant, "pass", "Default cross-tenant access blocks inbound B2B collaboration from unlisted external organisations.", crossTenant)
+	case strings.EqualFold(s.CrossTenant.B2BInboundUsersAccessType, "allowed") && s.CrossTenant.B2BInboundAllUsersTarget != nil && *s.CrossTenant.B2BInboundAllUsersTarget:
+		addWithState(AreaCrossTenant, "fail", "Default cross-tenant access allows inbound B2B collaboration from all external organisations.", crossTenant)
+	default:
+		crossTenant.Status = "not_assessed"
+		crossTenant.CurrentValue = "Microsoft Graph did not return a clear tenant-wide default inbound B2B collaboration policy."
+		crossTenant.Remediation = "Verify the app has Policy.Read.All with admin consent and review Cross-tenant access default settings in Entra ID, then sync again."
+		findings = append(findings, crossTenant)
 	}
 
 	return findings

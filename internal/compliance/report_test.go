@@ -353,9 +353,10 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	yes, no := true, false
 	b, _ := render(t, e, everySection)
 	b.M365 = &m365.Snapshot{
-		Coverage:    coveredAreas(m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaAuthMethods, m365.AreaSharePoint),
+		Coverage:    coveredAreas(m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint),
 		Defender:    m365.DefenderSummary{DeviceSecureScore: 61, OnboardedDevices: 12, ImpairedSensors: 2, InactiveSensors: 1, UnknownSensors: 3, ActiveAlerts: 4, UnknownSeverityAlerts: 2},
 		EntraPolicy: m365.EntraPolicySummary{AllowedToCreateApps: &no, PermissionGrantPoliciesKnown: true, GuestUserRoleID: "2af84b1e-32c8-42b7-82bc-daa82404023b", AllowInvitesFrom: "adminsAndGuestInviters"},
+		CrossTenant: m365.CrossTenantSummary{IsServiceDefault: &no, B2BInboundUsersAccessType: "blocked", B2BInboundAllUsersTarget: &yes},
 		AuthMethods: m365.AuthMethodsSummary{SMSEnabledAllUsers: &yes, VoiceEnabledAllUsers: &no},
 		SharePoint:  m365.SharePointSummary{SharingCapability: "externalUserAndGuestSharing", ResharingByExternalUsers: &yes, LegacyAuthProtocolsEnabled: &no},
 		Findings: []m365.M365Finding{
@@ -375,6 +376,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		"<td>4, and 2 more with an unknown severity</td>",
 		"App registration: users cannot register apps. User consent: disabled. Guest role: restricted guest. Guest invitations: adminsAndGuestInviters.",
 		"SMS: on for all users. Voice: not on for all users.",
+		"<td>Cross-tenant B2B access</td><td>blocked for unlisted external organisations</td>",
 		"External sharing: anonymous links allowed. Guest resharing: allowed. Legacy auth: blocked.",
 		"<h3>Microsoft 365 checks</h3>",
 		`<td class="id">M365-PASS</td><td>Passing check</td><td class="id">Met</td>`,
@@ -388,11 +390,13 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 
 	// Fields that Microsoft did not return are not reported, and never shown as safe.
 	b.M365.EntraPolicy = m365.EntraPolicySummary{}
+	b.M365.CrossTenant = m365.CrossTenantSummary{}
 	b.M365.AuthMethods = m365.AuthMethodsSummary{}
 	b.M365.SharePoint = m365.SharePointSummary{SharingCapability: "customMode"}
 	page, _ = RenderReportHTML(b)
 	for _, want := range []string{
 		"App registration: Not reported. User consent: Not reported. Guest role: Not reported. Guest invitations: Not reported.",
+		"<td>Cross-tenant B2B access</td><td>Not reported</td>",
 		"SMS: Not reported. Voice: Not reported.",
 		"External sharing: Unrecognised (customMode). Guest resharing: Not reported. Legacy auth: Not reported.",
 	} {
@@ -404,7 +408,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	// What was not read is not checked, never 0 and never fine.
 	b.M365.Coverage = coveredAreas()
 	page, _ = RenderReportHTML(b)
-	for _, row := range []string{"Defender sensors", "Active High and Critical Defender alerts", "Entra ID tenant policies", "Weak sign-in methods", "SharePoint and OneDrive"} {
+	for _, row := range []string{"Defender sensors", "Active High and Critical Defender alerts", "Entra ID tenant policies", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive"} {
 		if !strings.Contains(string(page), "<td>"+row+"</td><td>Not checked</td>") {
 			t.Errorf("%s should be not checked", row)
 		}
@@ -414,10 +418,10 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	}
 
 	// None of it is in the report for the board, which stays short.
-	b.M365.Coverage = coveredAreas(m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaAuthMethods, m365.AreaSharePoint)
+	b.M365.Coverage = coveredAreas(m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint)
 	b.Audience = "board"
 	page, _ = RenderReportHTML(b)
-	for _, absent := range []string{"Defender Secure Score for Devices", "Defender sensors", "Defender alerts", "Entra ID tenant policies", "Weak sign-in methods", "SharePoint and OneDrive", "Microsoft 365 checks", "M365-PASS"} {
+	for _, absent := range []string{"Defender Secure Score for Devices", "Defender sensors", "Defender alerts", "Entra ID tenant policies", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive", "Microsoft 365 checks", "M365-PASS"} {
 		if strings.Contains(string(page), absent) {
 			t.Errorf("the board report has %q", absent)
 		}

@@ -104,6 +104,24 @@ function renderAllowInvitesFrom(invitesFrom: string | undefined): ReactNode {
   return policy.restricted ? policy.label : <span className={bad}>{policy.label}</span>
 }
 
+function renderCrossTenantAccess(ct: M365Snapshot['cross_tenant']): ReactNode {
+  const access = ct?.b2b_inbound_users_access_type?.trim()
+  const lower = access?.toLowerCase() ?? ''
+  if (!lower && ct?.is_service_default === true) {
+    return <span className={bad}>Allowed for all external organisations (Microsoft service default)</span>
+  }
+  if (lower === 'blocked' && ct?.b2b_inbound_all_users_target === true) {
+    return 'Blocked for unlisted external organisations'
+  }
+  if (lower === 'allowed' && ct?.b2b_inbound_all_users_target === true) {
+    return <span className={bad}>Allowed for all external organisations</span>
+  }
+  if (lower && lower !== 'blocked' && lower !== 'allowed') {
+    return <span className={warn}>Unrecognised ({access})</span>
+  }
+  return notReported
+}
+
 function renderWeakMethodState(enabled: boolean | undefined, excludedGroups: number | undefined): ReactNode {
   if (enabled === true) {
     const excluded = excludedGroups ?? 0
@@ -294,6 +312,20 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Guest invitations</td>
                   <td data-label="Current state">{renderAllowInvitesFrom(entraPolicy?.allow_invites_from)}</td>
+                </tr>
+              </Table>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Cross-tenant B2B access</h4>
+            {!isCovered(snap.coverage, 'cross_tenant_access') ? (
+              <NotRead coverage={snap.coverage} area="cross_tenant_access" />
+            ) : (
+              <Table head={['Setting', 'Current state']}>
+                <tr>
+                  <td className="text-ink">Default inbound B2B collaboration</td>
+                  <td data-label="Current state">{renderCrossTenantAccess(snap.cross_tenant)}</td>
                 </tr>
               </Table>
             )}

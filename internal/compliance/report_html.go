@@ -52,6 +52,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"sensorSummary":      sensorSummary,
 	"alertSummary":       alertSummary,
 	"entraPolicySummary": entraPolicySummary,
+	"crossTenantSummary": crossTenantSummary,
 	"weakMethodSummary":  weakMethodSummary,
 	"sharePointSummary":  sharePointSummary,
 	"severity": func(s string) string {
@@ -190,6 +191,22 @@ func weakMethodSummary(a m365.AuthMethodsSummary) string {
 		return "not on for all users"
 	}
 	return fmt.Sprintf("SMS: %s. Voice: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers))
+}
+
+func crossTenantSummary(c m365.CrossTenantSummary) string {
+	access := strings.ToLower(strings.TrimSpace(c.B2BInboundUsersAccessType))
+	switch {
+	case access == "" && c.IsServiceDefault != nil && *c.IsServiceDefault:
+		return "allowed for all external organisations (Microsoft service default)"
+	case access == "blocked" && c.B2BInboundAllUsersTarget != nil && *c.B2BInboundAllUsersTarget:
+		return "blocked for unlisted external organisations"
+	case access == "allowed" && c.B2BInboundAllUsersTarget != nil && *c.B2BInboundAllUsersTarget:
+		return "allowed for all external organisations"
+	case access != "" && access != "blocked" && access != "allowed":
+		return "Unrecognised (" + strings.TrimSpace(c.B2BInboundUsersAccessType) + ")"
+	default:
+		return notReported
+	}
 }
 
 func sharePointSummary(p m365.SharePointSummary) string {

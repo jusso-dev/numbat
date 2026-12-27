@@ -445,4 +445,57 @@ describe('M365Page', () => {
     expect(within(screen.getByRole('row', { name: /Guests can reshare/ })).getByText('Not reported')).toHaveClass('text-warning')
     expect(within(screen.getByRole('row', { name: /Legacy authentication protocols/ })).getByText('Not reported')).toHaveClass('text-warning')
   })
+
+  it('shows Cross-tenant B2B access as blocked when targeting AllUsers', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: { is_service_default: false, b2b_inbound_users_access_type: 'blocked', b2b_inbound_all_users_target: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound B2B collaboration/ })).getByText('Blocked for unlisted external organisations')).not.toHaveClass('text-critical')
+  })
+
+  it('flags Cross-tenant B2B access when using the Microsoft service default', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: { is_service_default: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound B2B collaboration/ })).getByText(/Microsoft service default/)).toHaveClass('text-critical')
+  })
+
+  it('shows NotRead when Cross-tenant B2B access was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: { status: 'no_permission', detail: 'Grant Policy.Read.All for cross-tenant.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByText(/Grant Policy\.Read\.All for cross-tenant\./)).toBeInTheDocument()
+  })
+
+  it('shows Unrecognised and Not reported for unknown or missing Cross-tenant B2B access values', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: { b2b_inbound_users_access_type: 'customMode', b2b_inbound_all_users_target: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound B2B collaboration/ })).getByText('Unrecognised (customMode)')).toHaveClass('text-warning')
+  })
+
+  it('shows Not reported when Cross-tenant B2B access fields are missing', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound B2B collaboration/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
 })

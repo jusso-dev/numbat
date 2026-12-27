@@ -543,6 +543,7 @@ export type M365Area =
   | 'privileged_roles'
   | 'entra_policies'
   | 'authentication_methods'
+  | 'cross_tenant_access'
   | 'sharepoint_settings'
   | 'email_authentication'
   | 'exchange_protection'
@@ -671,6 +672,11 @@ export interface M365Snapshot {
     sms_excluded_groups?: number
     voice_excluded_groups?: number
     weak_methods_all_users?: string[]
+  }
+  cross_tenant?: {
+    is_service_default?: boolean
+    b2b_inbound_users_access_type?: string
+    b2b_inbound_all_users_target?: boolean
   }
   sharepoint?: {
     sharing_capability?: string

@@ -27,6 +27,7 @@ type Snapshot struct {
 	PrivilegedIdentity PIMSummary               `json:"privileged_identity"`
 	EntraPolicy        EntraPolicySummary       `json:"entra_policy"`
 	AuthMethods        AuthMethodsSummary       `json:"auth_methods"`
+	CrossTenant        CrossTenantSummary       `json:"cross_tenant"`
 	SharePoint         SharePointSummary        `json:"sharepoint"`
 	ExchangeEmail      ExchangeEmailSummary     `json:"exchange_email"`
 	ServicePrincipals  []ServicePrincipalRisk   `json:"service_principals,omitempty"`
@@ -54,6 +55,7 @@ const (
 	AreaDefenderAlerts    = "defender_alerts"
 	AreaEntraPolicies     = "entra_policies"
 	AreaAuthMethods       = "authentication_methods"
+	AreaCrossTenant       = "cross_tenant_access"
 	AreaSharePoint        = "sharepoint_settings"
 	AreaAppCredentials    = "app_credentials"
 )
@@ -61,7 +63,7 @@ const (
 // AllAreas lists every area in display order.
 var AllAreas = []string{
 	AreaSecureScore, AreaIntune, AreaConditionalAccess, AreaMFA, AreaPrivilegedRoles,
-	AreaEntraPolicies, AreaAuthMethods, AreaSharePoint, AreaEmailAuth, AreaExchange,
+	AreaEntraPolicies, AreaAuthMethods, AreaCrossTenant, AreaSharePoint, AreaEmailAuth, AreaExchange,
 	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaAppCredentials,
 }
 

@@ -550,6 +550,64 @@ func TestSharePointSettingsChecks(t *testing.T) {
 	})
 }
 
+func TestCrossTenantAccessDefaultChecks(t *testing.T) {
+	const ctPath = graph1 + "policies/crossTenantAccessPolicy/default"
+
+	t.Run("blocked for AllUsers passes", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			ctPath: `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
+		}, nil)
+		if !snap.Covers(AreaCrossTenant) {
+			t.Fatalf("expected %s ok, got %+v", AreaCrossTenant, snap.Coverage[AreaCrossTenant])
+		}
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B"); f.Status != "pass" {
+			t.Fatalf("got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("allowed for AllUsers fails", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			ctPath: `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"allowed","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
+		}, nil)
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B"); f.Status != "fail" {
+			t.Fatalf("got %s (%s), want fail", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("service default with empty block fails", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			ctPath: `{"isServiceDefault":true}`,
+		}, nil)
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B"); f.Status != "fail" {
+			t.Fatalf("got %s (%s), want fail", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("scoped target, missing, and unrecognised values become not_assessed", func(t *testing.T) {
+		for name, body := range map[string]string{
+			"empty object":       `{}`,
+			"scoped non-alluser": `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"group-1","targetType":"group"}]}}}`,
+			"missing targets":    `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked"}}}`,
+			"unrecognised type":  `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"unknown","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
+		} {
+			snap := syncTenant(t, map[string]string{ctPath: body}, nil)
+			if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B"); f.Status != "not_assessed" {
+				t.Errorf("%s: got %s (%s), want not_assessed", name, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("403 reports no_permission and not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{ctPath: ""}, nil)
+		if snap.Coverage[AreaCrossTenant].Status != AreaNoPermission {
+			t.Fatalf("expected no_permission, got %+v", snap.Coverage[AreaCrossTenant])
+		}
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
+			t.Fatalf("got %+v, want not_assessed citing Policy.Read.All", f)
+		}
+	})
+}
+
 func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 	demo := buildDemoSnapshot()
 	for _, area := range AllAreas {
@@ -568,6 +626,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-SPO-ANONYMOUS-LINKS":    "fail",
 		"M365-SPO-GUEST-RESHARING":    "fail",
 		"M365-SPO-LEGACY-AUTH":        "pass",
+		"M365-ENTRA-CROSS-TENANT-B2B": "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -578,8 +637,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 14 || total != 21 {
-		t.Errorf("demo counts: got %d of %d failing, want 14 of 21", failed, total)
+	if failed != 14 || total != 22 {
+		t.Errorf("demo counts: got %d of %d failing, want 14 of 22", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
