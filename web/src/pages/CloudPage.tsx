@@ -33,8 +33,8 @@ function Resources({ list, total, title }: { list: CloudResource[]; total: numbe
   if (list.length === 0) return null
   return (
     <div>
-      <h4 className="font-medium text-ink">{title}</h4>
-      <ul className="mt-1 divide-y divide-rule">
+      <p className="font-medium text-ink">{title}</p>
+      <ul aria-label={title} className="mt-1 divide-y divide-rule">
         {shown.map((r) => (
           <li key={r.id + r.name + r.where} className="grid gap-x-6 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <span className="break-words font-medium text-ink">{r.name}</span>
