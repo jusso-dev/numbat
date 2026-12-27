@@ -301,8 +301,9 @@ func proveFixes(in Input, pol Policy, paths []DiscoveredPath) map[string]*proof 
 	}
 	// gone reports which of the given paths are missing after some fixes. Only the endpoints on those paths
 	// matter, which keeps this quick on a large estate.
+	estate := indexed(in)
 	gone := func(which []int, fixes ...change) (map[int]bool, []string) {
-		m := onlyDevicesOn(in, paths, which)
+		m := estate.onlyDevicesOn(paths, which)
 		m.keepWeakPaths = true
 		hosts := inOrder(fixes...)(&m)
 		left := map[string]bool{}
@@ -389,19 +390,46 @@ type proof struct {
 	hosts []string
 }
 
-func onlyDevicesOn(in Input, paths []DiscoveredPath, which []int) Input {
-	wanted := map[string]bool{}
+// estateIndex finds the endpoints of a path, and what is known about them, without going through the whole estate.
+type estateIndex struct {
+	in       Input
+	devices  map[string]int
+	findings map[string][]int
+}
+
+func indexed(in Input) *estateIndex {
+	x := &estateIndex{in: in, devices: make(map[string]int, len(in.Devices)), findings: map[string][]int{}}
+	for i := range in.Devices {
+		x.devices[in.Devices[i].ID] = i
+	}
+	for i := range in.Findings {
+		id := in.Findings[i].DeviceID
+		x.findings[id] = append(x.findings[id], i)
+	}
+	return x
+}
+
+// onlyDevicesOn is the estate with nothing but the endpoints on these paths, in the same order.
+func (x *estateIndex) onlyDevicesOn(paths []DiscoveredPath, which []int) Input {
+	var devices, findings []int
+	seen := map[string]bool{}
 	for _, i := range which {
 		for _, id := range paths[i].devices {
-			wanted[id] = true
+			if at, ok := x.devices[id]; ok && !seen[id] {
+				seen[id] = true
+				devices, findings = append(devices, at), append(findings, x.findings[id]...)
+			}
 		}
 	}
-	m := in
-	m.Devices = nil
-	for _, d := range in.Devices {
-		if wanted[d.ID] {
-			m.Devices = append(m.Devices, d)
-		}
+	slices.Sort(devices)
+	slices.Sort(findings)
+	m := x.in
+	m.Devices, m.Findings = make([]store.Device, 0, len(devices)), make([]store.VulnFinding, 0, len(findings))
+	for _, i := range devices {
+		m.Devices = append(m.Devices, x.in.Devices[i])
+	}
+	for _, i := range findings {
+		m.Findings = append(m.Findings, x.in.Findings[i])
 	}
 	return m
 }
