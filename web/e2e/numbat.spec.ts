@@ -535,10 +535,10 @@ test.describe('Numbat', () => {
     await page.goto('/')
     await page.getByRole('button', { name: /Claire Henderson/i }).click()
     await openPage(page, 'Microsoft 365')
-    await expect(page.getByRole('heading', { name: /^7 of 11 checks need attention$/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^12 of 18 checks need attention$/ })).toBeVisible()
     await expect(page.getByTestId('failed-check').first()).toContainText('Critical')
     await expect(page.getByText('There is a policy, but it only reports. It does not stop anyone.').first()).toBeVisible()
-    await page.getByText('4 checks pass').click()
+    await page.getByText('6 checks pass').click()
     await expect(page.getByText('Block old sign-in methods that skip MFA')).toBeVisible()
     await expect(page.getByText('Required for everyone, in every app.')).toBeVisible()
 
