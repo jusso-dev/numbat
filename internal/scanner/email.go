@@ -58,12 +58,21 @@ func auditEmail(ctx context.Context, domain string, r Resolver) ([]store.ScanFin
 		findings = append(findings, it.found("medium", "SPF does not say what to do with other senders", "The record lists your senders and then stops short of refusing everyone else.",
 			spf[0], "End the record with -all, once every real sender is listed."))
 	}
+	if len(spf) == 1 {
+		if lookups := spfDNSLookups(spf[0]); lookups > 10 {
+			findings = append(findings, it.found("high", "SPF exceeds the 10 DNS lookup limit", "Receiving mail servers fail SPF with a permanent error once a record requires more than 10 DNS lookups, leaving the domain unprotected.",
+				fmt.Sprintf("%d DNS-querying mechanisms in %s", lookups, spf[0]), "Remove unused senders or flatten SPF includes so the record stays at or below 10 DNS lookups."))
+		}
+	}
 
 	dmarc := record("_dmarc."+domain, "v=dmarc1")
 	switch policy := dmarcTags(dmarc); {
 	case len(dmarc) == 0:
 		findings = append(findings, it.found("high", "There is no DMARC policy", "DMARC tells receiving servers to refuse email that pretends to come from the domain. Without it, they decide for themselves.",
 			"_dmarc."+domain+" has no TXT record", "Publish v=DMARC1; p=none; rua=mailto: and an address that someone reads. When the reports show only fakes failing, change to p=quarantine and then p=reject."))
+	case len(dmarc) > 1:
+		findings = append(findings, it.found("high", "There is more than one DMARC policy", "Receiving servers ignore DMARC completely when a domain has more than one policy record.",
+			strings.Join(dmarc, " | "), "Keep a single v=DMARC1 TXT record at _dmarc."+domain+"."))
 	case policy["p"] != "quarantine" && policy["p"] != "reject":
 		findings = append(findings, it.found("high", "DMARC does not stop fake email", "The policy only asks for reports. Email that pretends to come from the domain is still delivered.",
 			dmarc[0], "Read the reports. When only fakes fail, change p=none to p=quarantine and then p=reject."))
@@ -81,6 +90,10 @@ func auditEmail(ctx context.Context, domain string, r Resolver) ([]store.ScanFin
 	if receives && len(record("_mta-sts."+domain, "v=stsv1")) == 0 {
 		findings = append(findings, it.found("low", "Email to the domain can be sent without encryption", "MTA-STS tells other mail servers to use encryption. Without it, someone on the network path can force them not to.",
 			"_mta-sts."+domain+" has no TXT record", fmt.Sprintf("Publish an MTA-STS policy at https://mta-sts.%s/.well-known/mta-sts.txt, and the _mta-sts record that points to it.", domain)))
+	}
+	if receives && len(record("_smtp._tls."+domain, "v=tlsrptv1")) == 0 {
+		findings = append(findings, it.found("low", "Mail servers have nowhere to report encryption failures", "TLS-RPT tells other mail servers where to send reports when encrypted email delivery fails.",
+			"_smtp._tls."+domain+" has no TXT record", fmt.Sprintf("Publish a TLS-RPT TXT record at _smtp._tls.%s, such as: v=TLSRPTv1; rua=mailto:tls-reports@%s", domain, domain)))
 	}
 	if failed != nil {
 		return nil, failed
@@ -115,6 +128,29 @@ func spfRule(records []string) string {
 		}
 	}
 	return rule
+}
+
+// spfDNSLookups counts the direct DNS-querying mechanisms and modifiers in one SPF record.
+func spfDNSLookups(record string) int {
+	fields := strings.Fields(strings.ToLower(record))
+	if len(fields) < 2 {
+		return 0
+	}
+	count := 0
+	for _, term := range fields[1:] {
+		term = strings.TrimLeft(term, "+-~?")
+		switch {
+		case term == "a", term == "mx", term == "ptr",
+			strings.HasPrefix(term, "a:"), strings.HasPrefix(term, "a/"),
+			strings.HasPrefix(term, "mx:"), strings.HasPrefix(term, "mx/"),
+			strings.HasPrefix(term, "ptr:"),
+			strings.HasPrefix(term, "include:"),
+			strings.HasPrefix(term, "exists:"),
+			strings.HasPrefix(term, "redirect="):
+			count++
+		}
+	}
+	return count
 }
 
 func dmarcTags(records []string) map[string]string {

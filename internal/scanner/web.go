@@ -78,7 +78,7 @@ func checkHeaders(it about, p *page) []store.ScanFinding {
 	if csp == "" {
 		findings = append(findings, it.found("medium", "Nothing limits which scripts can run", "If an attacker finds a way to add a script to a page, the browser runs it.", missing("Content-Security-Policy"), "Add a Content-Security-Policy header. Start with Content-Security-Policy-Report-Only to see what it would block."))
 	}
-	if p.header.Get("X-Frame-Options") == "" && !strings.Contains(strings.ToLower(csp), "frame-ancestors") {
+	if !blocksFraming(p.header.Get("X-Frame-Options"), csp) {
 		findings = append(findings, it.found("low", "Other websites can show this one inside a frame", "A fake page can place the real one under its own buttons, and trick people into clicking.", missing("X-Frame-Options, or a policy with frame-ancestors"), "Add frame-ancestors 'none' to the Content-Security-Policy, or name the sites that may do it."))
 	}
 	if !strings.EqualFold(strings.TrimSpace(p.header.Get("X-Content-Type-Options")), "nosniff") {
@@ -178,6 +178,11 @@ func RunWebScan(ctx context.Context, opts WebOptions) (*store.ScanRun, error) {
 	if allowed := home.header.Get("Access-Control-Allow-Origin"); allowed == elsewhere && strings.EqualFold(home.header.Get("Access-Control-Allow-Credentials"), "true") {
 		findings = append(findings, it.found("high", "Any website can act as a signed-in visitor (CORS)", "The site tells browsers that every other website may read its pages using the visitor's session.",
 			"Access-Control-Allow-Origin repeats whatever website asks, with Access-Control-Allow-Credentials: true", "Compare the Origin header with a fixed list of websites, and allow only those."))
+	} else if np, err := fetch(ctx, client, http.MethodGet, site.String(), map[string]string{"Origin": "null"}); err == nil &&
+		strings.EqualFold(strings.TrimSpace(np.header.Get("Access-Control-Allow-Origin")), "null") &&
+		strings.EqualFold(strings.TrimSpace(np.header.Get("Access-Control-Allow-Credentials")), "true") {
+		findings = append(findings, it.found("high", "Sandboxed pages can act as a signed-in visitor (CORS)", "The site trusts the null origin with credentials. Any website can send Origin: null from a sandboxed iframe and read signed-in responses.",
+			"Access-Control-Allow-Origin: null with Access-Control-Allow-Credentials: true", "Never allow the null origin when Access-Control-Allow-Credentials is true; match only explicit trusted origins."))
 	}
 	if p, err := fetch(ctx, client, http.MethodTrace, site.String(), nil); err == nil && p.status == http.StatusOK && strings.Contains(p.body, "TRACE /") {
 		findings = append(findings, it.found("low", "The TRACE method is on", "The server repeats back what it was sent, which can include sign-in details.", "TRACE "+site.Path+" was repeated back", "Turn TRACE off in the web server or gateway."))
@@ -203,6 +208,29 @@ func RunWebScan(ctx context.Context, opts WebOptions) (*store.ScanRun, error) {
 		return nil, err
 	}
 	return finish("owasp", strings.TrimSuffix(u.String(), "/"), opts.CollectorName, started, map[string]any{"address": t.ip}, findings), nil
+}
+
+// blocksFraming reports whether X-Frame-Options or CSP frame-ancestors restricts framing.
+// When frame-ancestors is present in CSP, it takes precedence over X-Frame-Options.
+func blocksFraming(xfo, csp string) bool {
+	for _, directive := range strings.Split(csp, ";") {
+		fields := strings.Fields(directive)
+		if len(fields) == 0 || !strings.EqualFold(fields[0], "frame-ancestors") {
+			continue
+		}
+		if len(fields) < 2 {
+			return false
+		}
+		for _, source := range fields[1:] {
+			switch strings.ToLower(source) {
+			case "*", "http:", "https:":
+				return false
+			}
+		}
+		return true
+	}
+	v := strings.TrimSpace(xfo)
+	return strings.EqualFold(v, "DENY") || strings.EqualFold(v, "SAMEORIGIN")
 }
 
 func checkCookies(it about, p *page) []store.ScanFinding {
@@ -236,10 +264,14 @@ type leak struct {
 }
 
 var (
-	envLine    = regexp.MustCompile(`(?m)^\s*(export\s+)?[A-Z][A-Z0-9_]{2,}\s*=`)
-	gitHead    = regexp.MustCompile(`^(ref: refs/|[0-9a-f]{40}\s*$)`)
-	metricLine = regexp.MustCompile(`(?m)^# (HELP|TYPE) \w`)
-	sqlDump    = regexp.MustCompile(`(?i)\b(create table|insert into)\b`)
+	envLine       = regexp.MustCompile(`(?m)^\s*(export\s+)?[A-Z][A-Z0-9_]{2,}\s*=`)
+	gitHead       = regexp.MustCompile(`^(ref: refs/|[0-9a-f]{40}\s*$)`)
+	gitConfig     = regexp.MustCompile(`(?m)^\[(core|remote\s+"[^"]+")\]`)
+	composeHeader = regexp.MustCompile(`(?m)^services:\s*$`)
+	composeKey    = regexp.MustCompile(`(?m)^\s+(image|build|ports|environment):`)
+	htpasswdLine  = regexp.MustCompile(`(?m)^[A-Za-z0-9._-]+:(\$apr1\$|\$2[aby]\$|\$5\$|\$6\$|\{SHA\})`)
+	metricLine    = regexp.MustCompile(`(?m)^# (HELP|TYPE) \w`)
+	sqlDump       = regexp.MustCompile(`(?i)\b(create table|insert into)\b`)
 )
 
 // has recognises a JSON document by a key at its top level.
@@ -280,6 +312,11 @@ const changeSecrets = " Change every password and key in it, because someone may
 var leaks = []leak{
 	{"/.env", "critical", "Its .env file is public", "These files hold passwords and keys.", "Stop the web server from sending files that start with a dot." + changeSecrets, text(envLine)},
 	{"/.git/HEAD", "critical", "Its source code history is public", "The whole history can be downloaded, with any password that was ever saved in it.", "Remove the .git folder from the website." + changeSecrets, text(gitHead)},
+	{"/.git/config", "critical", "Its Git configuration is public", "It can reveal repository addresses, branches and embedded tokens or credentials.", "Stop the web server from serving the .git folder." + changeSecrets, text(gitConfig)},
+	{"/.htpasswd", "critical", "Its .htpasswd password file is public", "Anyone can download the usernames and password hashes and try to crack them offline.", "Move .htpasswd outside the web root and block access to dotfiles." + changeSecrets, text(htpasswdLine)},
+	{"/docker-compose.yml", "high", "Its docker-compose.yml file is public", "It describes internal services, ports and often environment secrets or database passwords.", "Remove docker-compose.yml from the public web directory." + changeSecrets, func(p *page) bool {
+		return !p.isHTML() && composeHeader.MatchString(p.body) && composeKey.MatchString(p.body)
+	}},
 	{"/web.config", "critical", "Its web.config file is public", "This file often holds database passwords and encryption keys.", "Turn request filtering back on in IIS." + changeSecrets, func(p *page) bool { return !p.isHTML() && strings.Contains(p.body, "<configuration") }},
 	{"/appsettings.json", "critical", "Its appsettings.json file is public", "This file often holds database passwords and keys.", "Keep it out of the folder the website is served from, and move secrets to a key vault." + changeSecrets, has("ConnectionStrings", "Logging")},
 	{"/backup.sql", "critical", "A copy of its database is public", "Anyone can download it.", "Delete it from the website, and find out who has downloaded it." + changeSecrets, text(sqlDump)},

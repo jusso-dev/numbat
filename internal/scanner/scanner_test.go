@@ -108,6 +108,9 @@ func TestEmailRecords(t *testing.T) {
 		"DMARC skips sub-domains":   {[]string{good}, []string{"v=DMARC1; p=reject; sp=none"}, "DMARC does not cover sub-domains"},
 		"DMARC covers half of it":   {[]string{good}, []string{"v=DMARC1; p=reject; pct=50"}, "DMARC only covers some email"},
 		"DMARC without a policy":    {[]string{good}, []string{"v=DMARC1; rua=mailto:x@example.org"}, "DMARC does not stop fake email"},
+		"multiple DMARC policies":   {[]string{good}, []string{reject, "v=DMARC1; p=quarantine"}, "There is more than one DMARC policy"},
+		"SPF 10 lookups passes":     {[]string{"v=spf1 include:a.example include:b.example include:c.example include:d.example include:e.example include:f.example include:g.example a mx exists:%{i}.example ip4:192.0.2.0/24 ip6:2001:db8::/32 -all"}, []string{reject}, ""},
+		"SPF 11 lookups fails":      {[]string{"v=spf1 include:a.example include:b.example include:c.example include:d.example include:e.example include:f.example include:g.example include:h.example a mx ptr -all"}, []string{reject}, "SPF exceeds the 10 DNS lookup limit"},
 		"spaces around the version": {[]string{good}, []string{"v=DMARC1 ; p=quarantine"}, ""},
 	} {
 		dns := fakeDNS{txt: map[string][]string{"agency.gov.au": tc.spf, "_dmarc.agency.gov.au": tc.dmarc}}
@@ -122,8 +125,30 @@ func TestEmailRecords(t *testing.T) {
 		t.Fatalf("no answer should mean no result, got %q (%v)", titles(found), err)
 	}
 	// Encryption between mail servers only matters to a domain that receives email.
-	found, _ := auditEmail(context.Background(), "agency.gov.au", fakeDNS{mail: true})
-	wants(t, found, "Email to the domain can be sent without encryption")
+	found, err := auditEmail(context.Background(), "agency.gov.au", fakeDNS{mail: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants(t, found, "Email to the domain can be sent without encryption", "Mail servers have nowhere to report encryption failures")
+
+	// When both MTA-STS and TLS-RPT are published, neither finding is raised.
+	found, err = auditEmail(context.Background(), "agency.gov.au", fakeDNS{
+		mail: true,
+		txt: map[string][]string{
+			"agency.gov.au":            {good},
+			"_dmarc.agency.gov.au":     {reject},
+			"_mta-sts.agency.gov.au":   {"v=STSv1; id=20261228"},
+			"_smtp._tls.agency.gov.au": {"v=TLSRPTv1; rua=mailto:tls@agency.gov.au"},
+		},
+	})
+	if err != nil || len(found) != 0 {
+		t.Fatalf("expected no findings with MTA-STS and TLS-RPT, got %q (%v)", titles(found), err)
+	}
+
+	// A timeout reading TLS-RPT fails closed instead of reporting a missing record.
+	if found, err := auditEmail(context.Background(), "agency.gov.au", fakeDNS{mail: true, fails: "_smtp._tls.agency.gov.au"}); err == nil || found != nil {
+		t.Fatalf("TLS-RPT lookup timeout should fail closed, got %q (%v)", titles(found), err)
+	}
 }
 
 func TestMailDomain(t *testing.T) {
@@ -216,7 +241,9 @@ func webScan(t *testing.T, srv *httptest.Server) []store.ScanFinding {
 
 func TestWebScanFindsRealProblems(t *testing.T) {
 	files := map[string]string{
-		"/.env": "DB_HOST=localhost\nAPP_ENV=prod\n", "/.git/HEAD": "ref: refs/heads/main\n", "/swagger.json": `{"openapi":"3.0.0"}`,
+		"/.env": "DB_HOST=localhost\nAPP_ENV=prod\n", "/.git/HEAD": "ref: refs/heads/main\n", "/.git/config": "[core]\n\trepositoryformatversion = 0\n[remote \"origin\"]\n\turl = https://example.org/repo.git\n",
+		"/.htpasswd": "admin:$apr1$xyz$abcdefghijk\n", "/docker-compose.yml": "services:\n  web:\n    image: nginx:latest\n    ports:\n      - \"80:80\"\n",
+		"/swagger.json": `{"openapi":"3.0.0"}`,
 		"/debug/pprof/": "<html><title>/debug/pprof/</title><a href='goroutine?debug=1'>goroutine</a>", "/backup.sql": "-- dump\nCREATE TABLE users (id int);\n",
 		"/web.config": `<?xml version="1.0"?><configuration><connectionStrings/></configuration>`, "/appsettings.json": `{"ConnectionStrings":{"Default":"Server=sql"}}`,
 		"/metrics": "# HELP go_goroutines Number\n", "/graphql": `{"data":{"__schema":{"queryType":{"name":"Query"}}}}`,
@@ -241,9 +268,56 @@ func TestWebScanFindsRealProblems(t *testing.T) {
 	}))
 	defer srv.Close()
 	found := webScan(t, srv)
-	wants(t, found, ".env file", "source code history", "API description", "debugging pages", "copy of its database", "web.config", "appsettings.json", "metrics", "GraphQL",
+	wants(t, found, ".env file", "source code history", "Git configuration", ".htpasswd password file", "docker-compose.yml", "API description", "debugging pages", "copy of its database", "web.config", "appsettings.json", "metrics", "GraphQL",
 		"TRACE", "Any website can act as a signed-in visitor", `cookie "session"`, "works without encryption", "where to report a security problem")
 	without(t, found, "theme", "status page", "PHP")
+}
+
+func TestFramingProtectionChecks(t *testing.T) {
+	u, _ := url.Parse("https://portal.agency.gov.au/")
+	for name, tc := range map[string]struct {
+		xfo, csp string
+		wantBad  bool
+	}{
+		"frame-ancestors wildcard overrides DENY": {"DENY", "default-src 'self'; frame-ancestors *", true},
+		"frame-ancestors self passes":             {"", "default-src 'self'; frame-ancestors 'self'", false},
+		"frame-ancestors empty fails":             {"DENY", "frame-ancestors", true},
+		"invalid XFO ALLOWALL fails":              {"ALLOWALL", "default-src 'self'", true},
+		"XFO SAMEORIGIN passes":                   {"SAMEORIGIN", "default-src 'self'", false},
+		"XFO DENY passes":                         {"DENY", "default-src 'self'", false},
+	} {
+		h := http.Header{}
+		if tc.xfo != "" {
+			h.Set("X-Frame-Options", tc.xfo)
+		}
+		if tc.csp != "" {
+			h.Set("Content-Security-Policy", tc.csp)
+		}
+		got := checkHeaders(about{host: "portal.agency.gov.au", port: 443, protocol: "https", category: "header"}, &page{header: h, url: u})
+		has := slices.ContainsFunc(titles(got), func(s string) bool { return strings.Contains(s, "inside a frame") })
+		if has != tc.wantBad {
+			t.Errorf("%s: got framing finding=%v, want %v (%q)", name, has, tc.wantBad, titles(got))
+		}
+	}
+}
+
+func TestWebScanNullOriginCORS(t *testing.T) {
+	withCreds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" && r.Header.Get("Origin") == "null" {
+			w.Header().Set("Access-Control-Allow-Origin", "null")
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+		}
+	}))
+	defer withCreds.Close()
+	wants(t, webScan(t, withCreds), "Sandboxed pages can act as a signed-in visitor (CORS)")
+
+	noCreds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" && r.Header.Get("Origin") == "null" {
+			w.Header().Set("Access-Control-Allow-Origin", "null")
+		}
+	}))
+	defer noCreds.Close()
+	without(t, webScan(t, noCreds), "Sandboxed pages can act as a signed-in visitor (CORS)")
 }
 
 // Single-page apps answer every address with the same page. None of that is a leak.
@@ -251,7 +325,13 @@ func TestWebScanIsNotFooledByOnePageApps(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`<!doctype html><html><meta charset="utf-8"><script>API_URL = "/api"; // phpinfo PHP Version Configuration, # HELP swagger openapi
 # HELP metrics
-</script>/debug/pprof/ goroutine Apache Server Status <configuration create table ref: refs/</html>`))
+</script>/debug/pprof/ goroutine Apache Server Status <configuration create table ref: refs/
+[core]
+services:
+  web:
+    image: nginx
+admin:$apr1$xyz$abcdefghijk
+</html>`))
 	}))
 	defer srv.Close()
 	for _, f := range webScan(t, srv) {
