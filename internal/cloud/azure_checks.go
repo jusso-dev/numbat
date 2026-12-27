@@ -360,6 +360,15 @@ var (
 	registryExport = Check{ID: "AZ-REGISTRY-EXPORT", Service: Azure, Area: "Containers", Severity: "medium", Title: "Container registries disable image export policy", Problem: "Container registries allow image export",
 		Why: "Leaving exportPolicy enabled allows an attacker with registry access to export private images and embedded configuration outside your network boundary.",
 		Fix: "On Premium container registries, disable the export policy (exportPolicy.status = disabled) alongside disabling public network access.", Learn: "https://learn.microsoft.com/azure/container-registry/data-loss-prevention"}
+	sqlFirewall = Check{ID: "AZ-SQL-FIREWALL", Service: Azure, Area: "Databases", Severity: "critical", Title: "Azure SQL firewall rules do not open servers to the internet or all Azure services", Problem: "Azure SQL firewall rules allow all internet addresses or all Azure services",
+		Why: "A 0.0.0.0 to 255.255.255.255 rule opens the SQL server to the whole internet, and 0.0.0.0 lets any Azure customer's tenant reach it.",
+		Fix: "Remove 0.0.0.0 and 0.0.0.0 to 255.255.255.255 firewall rules on Azure SQL servers, disable public network access, and connect through private endpoints.", Learn: "https://learn.microsoft.com/azure/azure-sql/database/firewall-configure"}
+	vmSSHPassword = Check{ID: "AZ-VM-SSH-PASSWORD", Service: Azure, Area: "Compute", Severity: "high", Title: "Linux virtual machines disable SSH password authentication", Problem: "Linux virtual machines allow SSH password authentication",
+		Why: "Allowing password sign-in over SSH exposes Linux virtual machines to brute-force and credential-stuffing attacks.",
+		Fix: "Configure Linux virtual machines to require SSH public keys or Microsoft Entra ID SSH login and set disablePasswordAuthentication to true.", Learn: "https://learn.microsoft.com/azure/virtual-machines/linux/mac-create-ssh-keys"}
+	vmssSSHPassword = Check{ID: "AZ-VMSS-SSH-PASSWORD", Service: Azure, Area: "Compute", Severity: "high", Title: "Linux virtual machine scale sets disable SSH password authentication", Problem: "Linux virtual machine scale sets allow SSH password authentication",
+		Why: "Allowing password sign-in over SSH exposes every Linux instance in the scale set to brute-force and credential-stuffing attacks.",
+		Fix: "Configure Linux virtual machine scale sets to require SSH public keys or Microsoft Entra ID SSH login and set disablePasswordAuthentication to true.", Learn: "https://learn.microsoft.com/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-overview"}
 
 	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps, API Management and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",

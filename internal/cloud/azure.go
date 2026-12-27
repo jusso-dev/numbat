@@ -24,9 +24,9 @@ var azureAreas = []azureArea{
 	{"storage accounts", "resources | where type =~ 'microsoft.storage/storageaccounts' | project " + thisResource +
 		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, crossTenant = properties.allowCrossTenantReplication, oauthDefault = properties.defaultToOAuthAuthentication, hnsEnabled = properties.isHnsEnabled, sftpEnabled = properties.isSftpEnabled, localUserEnabled = properties.isLocalUserEnabled, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"virtual machines", "resources | where type =~ 'microsoft.compute/virtualmachines' | project " + thisResource +
-		", hostEncryption = properties.securityProfile.encryptionAtHost, securityType = tostring(properties.securityProfile.securityType), secureBoot = properties.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.securityProfile.uefiSettings.vTpmEnabled"},
+		", hostEncryption = properties.securityProfile.encryptionAtHost, securityType = tostring(properties.securityProfile.securityType), secureBoot = properties.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.securityProfile.uefiSettings.vTpmEnabled, osType = tostring(properties.storageProfile.osDisk.osType), hasLinuxConfig = isnotnull(properties.osProfile.linuxConfiguration), disablePasswordAuth = properties.osProfile.linuxConfiguration.disablePasswordAuthentication"},
 	{"virtual machine scale sets", "resources | where type =~ 'microsoft.compute/virtualmachinescalesets' | project " + thisResource +
-		", hostEncryption = properties.virtualMachineProfile.securityProfile.encryptionAtHost, securityType = tostring(properties.virtualMachineProfile.securityProfile.securityType), secureBoot = properties.virtualMachineProfile.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.virtualMachineProfile.securityProfile.uefiSettings.vTpmEnabled"},
+		", hostEncryption = properties.virtualMachineProfile.securityProfile.encryptionAtHost, securityType = tostring(properties.virtualMachineProfile.securityProfile.securityType), secureBoot = properties.virtualMachineProfile.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.virtualMachineProfile.securityProfile.uefiSettings.vTpmEnabled, osType = tostring(properties.virtualMachineProfile.storageProfile.osDisk.osType), hasLinuxConfig = isnotnull(properties.virtualMachineProfile.osProfile.linuxConfiguration), disablePasswordAuth = properties.virtualMachineProfile.osProfile.linuxConfiguration.disablePasswordAuthentication"},
 	{"managed disks", "resources | where type =~ 'microsoft.compute/disks' | project " + thisResource + ", netPolicy = tostring(properties.networkAccessPolicy)"},
 	{"network security groups", "resources | where type =~ 'microsoft.network/networksecuritygroups' | project " + thisResource +
 		", rules = properties.securityRules, used = coalesce(array_length(properties.networkInterfaces), 0) + coalesce(array_length(properties.subnets), 0) > 0"},
@@ -54,6 +54,8 @@ var azureAreas = []azureArea{
 		", softDeleteState = tostring(properties.securitySettings.softDeleteSettings.state), immutabilityState = tostring(properties.securitySettings.immutabilitySettings.state)"},
 	{"SQL servers", "resources | where type =~ 'microsoft.sql/servers' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
+	{"SQL firewall rules", "resources | where type =~ 'microsoft.sql/servers/firewallrules' | project " + thisResource +
+		", startIp = tostring(properties.startIpAddress), endIp = tostring(properties.endIpAddress)"},
 	{"SQL Managed Instances", "resources | where type =~ 'microsoft.sql/managedinstances' | project " + thisResource +
 		", publicDataEndpoint = properties.publicDataEndpointEnabled, entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
 	{"PostgreSQL and MySQL servers", "resources | where type in~ ('microsoft.dbforpostgresql/flexibleservers', 'microsoft.dbformysql/flexibleservers') | project " + thisResource +
@@ -190,30 +192,35 @@ type azureRow struct {
 	PGEntraAuth         string   `json:"pgEntraAuth"`
 	PGPasswordAuth      string   `json:"pgPasswordAuth"`
 
-	HostEncryption    *bool             `json:"hostEncryption"`
-	SecurityType      string            `json:"securityType"`
-	SecureBoot        *bool             `json:"secureBoot"`
-	VTPM              *bool             `json:"vTpm"`
-	SoftDeleteState   string            `json:"softDeleteState"`
-	ImmutabilityState string            `json:"immutabilityState"`
-	SKUTier           string            `json:"skuTier"`
-	WAFEnabled        *bool             `json:"wafEnabled"`
-	WAFState          string            `json:"wafState"`
-	WAFMode           string            `json:"wafMode"`
-	WAFPolicy         string            `json:"wafPolicy"`
-	ThreatIntelMode   string            `json:"threatIntelMode"`
-	CustomProps       map[string]string `json:"customProps"`
-	SSLPolicyType     string            `json:"sslPolicyType"`
-	SSLPolicyName     string            `json:"sslPolicyName"`
-	SSLMinProtocol    string            `json:"sslMinProtocol"`
-	Used              *bool             `json:"used"`
-	Rules             []azureRule       `json:"rules"`
-	NSG               string            `json:"nsg"`
-	IPConfigs         *[]azureIPConfig  `json:"ipConfigs"`
-	Subnets           []azureSubnet     `json:"subnets"`
-	NonSSL            *bool             `json:"nonSSL"`
-	PrivateCluster    *bool             `json:"privateCluster"`
-	AuthRanges        []string          `json:"authRanges"`
+	HostEncryption      *bool             `json:"hostEncryption"`
+	SecurityType        string            `json:"securityType"`
+	SecureBoot          *bool             `json:"secureBoot"`
+	VTPM                *bool             `json:"vTpm"`
+	OSType              string            `json:"osType"`
+	HasLinuxConfig      *bool             `json:"hasLinuxConfig"`
+	DisablePasswordAuth *bool             `json:"disablePasswordAuth"`
+	StartIP             string            `json:"startIp"`
+	EndIP               string            `json:"endIp"`
+	SoftDeleteState     string            `json:"softDeleteState"`
+	ImmutabilityState   string            `json:"immutabilityState"`
+	SKUTier             string            `json:"skuTier"`
+	WAFEnabled          *bool             `json:"wafEnabled"`
+	WAFState            string            `json:"wafState"`
+	WAFMode             string            `json:"wafMode"`
+	WAFPolicy           string            `json:"wafPolicy"`
+	ThreatIntelMode     string            `json:"threatIntelMode"`
+	CustomProps         map[string]string `json:"customProps"`
+	SSLPolicyType       string            `json:"sslPolicyType"`
+	SSLPolicyName       string            `json:"sslPolicyName"`
+	SSLMinProtocol      string            `json:"sslMinProtocol"`
+	Used                *bool             `json:"used"`
+	Rules               []azureRule       `json:"rules"`
+	NSG                 string            `json:"nsg"`
+	IPConfigs           *[]azureIPConfig  `json:"ipConfigs"`
+	Subnets             []azureSubnet     `json:"subnets"`
+	NonSSL              *bool             `json:"nonSSL"`
+	PrivateCluster      *bool             `json:"privateCluster"`
+	AuthRanges          []string          `json:"authRanges"`
 
 	Role  string `json:"role"`
 	Scope string `json:"scope"`
@@ -443,6 +450,20 @@ func (d *azureData) networkOpen(r azureRow) (verdict, Resource) {
 }
 
 func (d *azureData) findings() []Finding {
+	sqlDisabled := map[string]bool{}
+	if d.failed["SQL servers"] == nil {
+		for _, s := range d.rows["SQL servers"] {
+			if strings.EqualFold(strings.TrimSpace(s.Network), "Disabled") && s.ID != "" {
+				sqlDisabled[strings.ToLower(strings.TrimRight(s.ID, "/"))] = true
+			}
+		}
+	}
+	activeSQLRules := slices.DeleteFunc(slices.Clone(d.rows["SQL firewall rules"]), func(r azureRow) bool {
+		parent := sqlRuleParentServerID(r.ID)
+		return parent != "" && sqlDisabled[parent]
+	})
+	linuxVMs := slices.DeleteFunc(slices.Clone(d.rows["virtual machines"]), func(r azureRow) bool { return !isLinuxRow(r) })
+	linuxVMSS := slices.DeleteFunc(slices.Clone(d.rows["virtual machine scale sets"]), func(r azureRow) bool { return !isLinuxRow(r) })
 	look := func(c Check, one, area string, f func(azureRow) (verdict, Resource)) Finding {
 		return judge(c, one, area, d.rows[area], d.failed[area], f)
 	}
@@ -1037,8 +1058,43 @@ func (d *azureData) findings() []Finding {
 		look(registryExport, "container registry", "container registries", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.ExportPolicy, []string{"disabled"}, []string{"enabled"}, r)
 		}),
+		judge(sqlFirewall, "SQL firewall rule", "SQL firewall rules", activeSQLRules, d.failed["SQL firewall rules"], func(r azureRow) (verdict, Resource) {
+			start, sErr := netip.ParseAddr(strings.TrimSpace(r.StartIP))
+			end, eErr := netip.ParseAddr(strings.TrimSpace(r.EndIP))
+			if sErr != nil || eErr != nil {
+				return unsure, d.at(r, "")
+			}
+			s, e := start.Unmap(), end.Unmap()
+			switch {
+			case s.String() == "0.0.0.0" && e.String() == "0.0.0.0":
+				return wrong, d.at(r, "Allows all Azure services across any tenant (0.0.0.0)")
+			case s.String() == "0.0.0.0" && e.String() == "255.255.255.255":
+				return wrong, d.at(r, "Allows the entire internet (0.0.0.0 to 255.255.255.255)")
+			default:
+				return good, Resource{}
+			}
+		}),
+		judge(vmSSHPassword, "Linux virtual machine", "Linux virtual machines", linuxVMs, d.failed["virtual machines"], d.sshPasswordAuth),
+		judge(vmssSSHPassword, "Linux virtual machine scale set", "Linux virtual machine scale sets", linuxVMSS, d.failed["virtual machine scale sets"], d.sshPasswordAuth),
 	}
 	return append(out, d.access()...)
+}
+
+func isLinuxRow(r azureRow) bool {
+	return strings.EqualFold(strings.TrimSpace(r.OSType), "Linux") || (r.HasLinuxConfig != nil && *r.HasLinuxConfig)
+}
+
+func (d *azureData) sshPasswordAuth(r azureRow) (verdict, Resource) {
+	return d.must(r.DisablePasswordAuth, true, unsure, r, "SSH password authentication is enabled")
+}
+
+func sqlRuleParentServerID(ruleID string) string {
+	low := strings.ToLower(strings.TrimSpace(ruleID))
+	parent, _, ok := strings.Cut(low, "/firewallrules/")
+	if !ok || parent == "" {
+		return ""
+	}
+	return strings.TrimRight(parent, "/")
 }
 
 func (d *azureData) trustedLaunch(r azureRow) (verdict, Resource) {

@@ -1528,3 +1528,74 @@ func TestAzureStorageSFTPDBBackupAndRegistryExportChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureSQLFirewallAndLinuxSSHPasswordChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.sql/servers"] = strings.Join([]string{
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Sql/servers/sql-open","name":"sql-open","group":"rg1","subscription":"s1","network":"Enabled"}`,
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Sql/servers/sql-closed","name":"sql-closed","group":"rg1","subscription":"s1","network":"Disabled"}`,
+	}, ",")
+	f.rows["microsoft.sql/servers/firewallrules"] = strings.Join([]string{
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Sql/servers/sql-open/firewallRules/office","name":"office","group":"rg1","subscription":"s1","startIp":"203.0.113.10","endIp":"203.0.113.10"}`,
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Sql/servers/sql-open/firewallRules/allow-azure","name":"allow-azure","group":"rg1","subscription":"s1","startIp":"0.0.0.0","endIp":"0.0.0.0"}`,
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Sql/servers/sql-open/firewallRules/allow-all","name":"allow-all","group":"rg1","subscription":"s1","startIp":"0.0.0.0","endIp":"255.255.255.255"}`,
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Sql/servers/sql-open/firewallRules/bad-ip","name":"bad-ip","group":"rg1","subscription":"s1","startIp":"","endIp":""}`,
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Sql/servers/sql-closed/firewallRules/ignored","name":"ignored","group":"rg1","subscription":"s1","startIp":"0.0.0.0","endIp":"255.255.255.255"}`,
+	}, ",")
+	f.rows["microsoft.compute/virtualmachines"] = strings.Join([]string{
+		`{"name":"vm-lin-ok","group":"rg1","subscription":"s1","osType":"Linux","disablePasswordAuth":true}`,
+		`{"name":"vm-lin-bad","group":"rg1","subscription":"s1","osType":"Linux","disablePasswordAuth":false}`,
+		`{"name":"vm-lin-blank","group":"rg1","subscription":"s1","osType":"Linux"}`,
+		`{"name":"vm-win","group":"rg1","subscription":"s1","osType":"Windows"}`,
+	}, ",")
+	f.rows["microsoft.compute/virtualmachinescalesets"] = strings.Join([]string{
+		`{"name":"vmss-lin-ok","group":"rg1","subscription":"s1","osType":"Linux","disablePasswordAuth":true}`,
+		`{"name":"vmss-lin-bad","group":"rg1","subscription":"s1","osType":"Linux","disablePasswordAuth":false}`,
+		`{"name":"vmss-lin-blank","group":"rg1","subscription":"s1","osType":"Linux"}`,
+		`{"name":"vmss-win","group":"rg1","subscription":"s1","osType":"Windows"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, sqlFirewall.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 1 || !strings.Contains(got.Wrong[0].Note, "0.0.0.0") {
+		t.Errorf("%s: unexpected finding %+v", sqlFirewall.ID, got)
+	}
+	if got := result(t, snap, vmSSHPassword.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "vm-lin-bad" || got.UnsureTotal != 1 || got.Unsure[0].Name != "vm-lin-blank" {
+		t.Errorf("%s: unexpected finding %+v", vmSSHPassword.ID, got)
+	}
+	if got := result(t, snap, vmssSSHPassword.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "vmss-lin-bad" || got.UnsureTotal != 1 || got.Unsure[0].Name != "vmss-lin-blank" {
+		t.Errorf("%s: unexpected finding %+v", vmssSSHPassword.ID, got)
+	}
+
+	// If SQL servers query fails, firewall rules on disabled servers are not skipped.
+	f.fails["microsoft.sql/servers"] = http.StatusForbidden
+	snap, err = f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, sqlFirewall.ID); got.Status != Fail || got.WrongTotal != 3 {
+		t.Errorf("%s with SQL servers 403: expected 3 failing rules, got %+v", sqlFirewall.ID, got)
+	}
+
+	// 403 on each query reports NotKnown and populates snap.Unread.
+	f2 := newFakeAzure(t)
+	f2.fails["microsoft.sql/servers/firewallrules"] = http.StatusForbidden
+	f2.fails["microsoft.compute/virtualmachines"] = http.StatusForbidden
+	f2.fails["microsoft.compute/virtualmachinescalesets"] = http.StatusForbidden
+	snap2, err := f2.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{sqlFirewall.ID, vmSSHPassword.ID, vmssSSHPassword.ID} {
+		if got := result(t, snap2, id); got.Status != NotKnown {
+			t.Errorf("%s on 403: got %s, want not_known", id, got.Status)
+		}
+	}
+	for _, area := range []string{"SQL firewall rules", "virtual machines", "virtual machine scale sets"} {
+		if snap2.Unread[area] == "" {
+			t.Errorf("expected snap.Unread[%q] on 403", area)
+		}
+	}
+}
