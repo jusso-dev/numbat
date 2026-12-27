@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { SoftwareUpdate, UpdateEndpoint } from '../lib/types'
 import { UpdateList } from './UpdateList'
@@ -84,14 +84,14 @@ describe('UpdateList', () => {
     expect(screen.getByText(/Auto-Heal does not install operating system updates/)).toBeInTheDocument()
   })
 
-  it('finds updates by endpoint, and can show only what is used in attacks', () => {
+  it('finds updates by endpoint, and can show only what is used in attacks', async () => {
     render(<UpdateList updates={[update(), windows]} canPlan={false} onPlan={vi.fn()} />)
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'syd-ws' } })
-    expect(screen.queryByText('Google Chrome')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Google Chrome')).not.toBeInTheDocument())
     expect(screen.getByText('Windows 11 24H2')).toBeInTheDocument()
 
     fireEvent.click(screen.getByLabelText('Used in attacks'))
-    expect(screen.getByText('Nothing matches.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Nothing matches.')).toBeInTheDocument())
   })
 
   it('shows part of a long endpoint list until asked for the rest', () => {

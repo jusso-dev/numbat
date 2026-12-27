@@ -146,6 +146,14 @@ func defenderSensorsAndAlerts(f *facts) assessment {
 	}, "Microsoft Defender for Endpoint: all onboarded devices have active sensors, and no unresolved High or Critical alerts are active.")
 }
 
+func sharePointSharingAndLegacyAuth(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaSharePoint, checkID: "M365-SPO-ANONYMOUS-LINKS", label: "SharePoint and OneDrive anonymous links"},
+		{area: m365.AreaSharePoint, checkID: "M365-SPO-GUEST-RESHARING", label: "SharePoint and OneDrive guest resharing"},
+		{area: m365.AreaSharePoint, checkID: "M365-SPO-LEGACY-AUTH", label: "SharePoint and OneDrive legacy authentication"},
+	}, "SharePoint and OneDrive: anonymous sharing links are disabled, guests cannot reshare items they do not own, and legacy authentication is blocked.")
+}
+
 func connectedCloudService(f *facts, id string) (*cloud.Service, bool) {
 	for i := range f.cloud {
 		if f.cloud[i].ID == id && f.cloud[i].Connected {

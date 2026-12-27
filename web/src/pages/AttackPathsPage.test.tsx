@@ -77,7 +77,7 @@ describe('AttackPathsPage', () => {
     serve(() => estate([path(1), path(2)]))
     render(page(viewer))
     fireEvent.change(await screen.findByLabelText('Who is responsible'), { target: { value: 'mine' } })
-    expect(screen.getAllByTestId('path')).toHaveLength(1)
+    await waitFor(() => expect(screen.getAllByTestId('path')).toHaveLength(1))
     expect(screen.getByText('Overdue, sam@example.org')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Path 2/ }))
     expect(screen.getByText(/It was due on/)).toBeInTheDocument()

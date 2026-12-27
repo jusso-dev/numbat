@@ -423,6 +423,49 @@ func TestCloudServicesPostureFailClosed(t *testing.T) {
 	}
 }
 
+func TestSharePointSharingAndLegacyAuthFailClosed(t *testing.T) {
+	areas := []string{m365.AreaSharePoint}
+	cases := []struct {
+		name string
+		snap *m365.Snapshot
+		want Status
+	}{
+		{name: "nil snapshot", snap: nil, want: StatusNotAssessed},
+		{name: "area unread even with pass findings", snap: testM365Snap(nil,
+			m365.M365Finding{CheckID: "M365-SPO-ANONYMOUS-LINKS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-SPO-GUEST-RESHARING", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-SPO-LEGACY-AUTH", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "missing one finding", snap: testM365Snap(areas,
+			m365.M365Finding{CheckID: "M365-SPO-ANONYMOUS-LINKS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-SPO-GUEST-RESHARING", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "one not_assessed others pass", snap: testM365Snap(areas,
+			m365.M365Finding{CheckID: "M365-SPO-ANONYMOUS-LINKS", Status: "not_assessed", CurrentValue: "Unrecognised mode."},
+			m365.M365Finding{CheckID: "M365-SPO-GUEST-RESHARING", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-SPO-LEGACY-AUTH", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "one fail overrides not_assessed", snap: testM365Snap(areas,
+			m365.M365Finding{CheckID: "M365-SPO-ANONYMOUS-LINKS", Status: "fail", CurrentValue: "Anyone links enabled."},
+			m365.M365Finding{CheckID: "M365-SPO-GUEST-RESHARING", Status: "not_assessed", CurrentValue: "Missing field."},
+			m365.M365Finding{CheckID: "M365-SPO-LEGACY-AUTH", Status: "pass"},
+		), want: StatusFail},
+		{name: "all three pass", snap: testM365Snap(areas,
+			m365.M365Finding{CheckID: "M365-SPO-ANONYMOUS-LINKS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-SPO-GUEST-RESHARING", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-SPO-LEGACY-AUTH", Status: "pass"},
+		), want: StatusPass},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := sharePointSharingAndLegacyAuth(&facts{m365: tc.snap})
+			if got.Status != tc.want {
+				t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
+			}
+		})
+	}
+}
+
 func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(":memory:")
@@ -445,9 +488,9 @@ func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
 		ids      []string
 	}{
 		"cis-benchmarks": {
-			total:    14,
-			coverage: "Numbat checks 8 of 153 safeguards, 5 M365 and 1 Azure check",
-			ids:      []string{"CIS-M365-5.1.2", "CIS-M365-5.1.6", "CIS-M365-5.2.3", "CIS-AZURE-1"},
+			total:    15,
+			coverage: "Numbat checks 8 of 153 safeguards, 6 M365 and 1 Azure check",
+			ids:      []string{"CIS-M365-5.1.2", "CIS-M365-5.1.6", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1"},
 		},
 		"iso-27001": {
 			total:    10,
