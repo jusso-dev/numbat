@@ -163,7 +163,7 @@ func sampleAtlassian(now time.Time) *Snapshot {
 func sampleDevOps(now time.Time) *Snapshot {
 	on, off := yes(true), yes(false)
 	link := func(name, kind, scheme string, open *bool) devopsConnection {
-		c := devopsConnection{project: "Citizen portal", open: open, Name: name, Type: kind}
+		c := devopsConnection{project: "Citizen portal", open: open, checksRead: true, guarded: true, Name: name, Type: kind}
 		c.Authorization.Scheme = scheme
 		return c
 	}
@@ -177,6 +177,7 @@ func sampleDevOps(now time.Time) *Snapshot {
 		connections:  []devopsConnection{link("Production subscription", "azurerm", "ServicePrincipal", on), link("Development subscription", "azurerm", "WorkloadIdentityFederation", off), link("Container registry", "dockerregistry", "UsernamePassword", off)},
 		variables:    []devopsVariables{{project: "Records", ID: 4, Name: "records-release", open: off}},
 		environments: []devopsEnvironment{{project: "Citizen portal", ID: 1, Name: "Production", open: off, checksRead: true, guarded: true}},
+		queues:       []devopsQueue{{project: "Citizen portal", ID: 9, Name: "Internal network agents", open: off}},
 		repositories: []devopsRepository{
 			{project: "Citizen portal", Name: "portal", Default: "refs/heads/main", reviewed: true, separate: true, resetVotes: on, commentsResolved: true, buildValidated: true}, {project: "Citizen portal", Name: "infrastructure", Default: "refs/heads/main", buildValidated: true},
 			{project: "Records", Name: "records-api", Default: "refs/heads/main", reviewed: true, separate: true, resetVotes: on, commentsResolved: true, buildValidated: true}, {project: "Open data", Name: "datasets", Default: "refs/heads/main", reviewed: true, resetVotes: off, commentsResolved: true, buildValidated: true},

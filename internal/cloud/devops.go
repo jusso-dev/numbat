@@ -42,6 +42,12 @@ var (
 	devopsConnections = Check{ID: "DO-CONNECTION-OPEN", Service: DevOps, Area: "Connections", Severity: "high", Title: "A pipeline has to be allowed to use a service connection", Problem: "Any pipeline can use a service connection",
 		Why: "Whoever can add a pipeline can then reach whatever the connection opens, such as your Azure subscription.",
 		Fix: "In the service connection, under Security, restrict the permission. Then allow the pipelines that need it.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/library/service-endpoints"}
+	devopsConnectionChecks = Check{ID: "DO-CONNECTION-CHECKS", Service: DevOps, Area: "Connections", Severity: "high", Title: "Service connections enforce approval, branch or template checks", Problem: "A service connection has no approval, branch or template check",
+		Why: "Without an active approval, branch control or required template check on a service connection, an unreviewed branch in an allowed pipeline can still reach your Azure subscription or external service.",
+		Fix: "In Project settings, Service connections, open the connection, choose Approvals and checks, and add an enabled Approval, Branch control or Required template check.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/process/approvals"}
+	devopsQueueOpen = Check{ID: "DO-QUEUE-OPEN", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "Self-hosted agent pools restrict which pipelines may run on them", Problem: "Any pipeline can run on a self-hosted agent pool",
+		Why: "Self-hosted build agents sit inside your network and often reach internal servers or hold cloud identities. Allowing every pipeline to use them lets anyone who can edit a pipeline run code inside your network.",
+		Fix: "In Project settings, Agent pools, open each self-hosted pool, choose Security, and restrict pipeline permissions to only the pipelines that need it.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/agents/pools-queues"}
 	devopsSecrets = Check{ID: "DO-CONNECTION-SECRET", Service: DevOps, Area: "Connections", Severity: "medium", Title: "Connections to Azure have no stored secret", Problem: "Connections to Azure use a stored secret",
 		Why: "A secret can be copied and used from anywhere until it expires. Workload identity federation has none.",
 		Fix: "In the service connection, choose Convert to use workload identity federation.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/library/connect-to-azure"}
@@ -126,13 +132,28 @@ type devopsSettings struct {
 
 type devopsConnection struct {
 	project, projectID string
-	open               *bool  // nil if nobody may say
+	open               *bool // nil if nobody may say
+	checksRead         bool
+	guarded            bool
 	ID                 string `json:"id"`
 	Name               string `json:"name"`
 	Type               string `json:"type"`
 	Authorization      struct {
 		Scheme string `json:"scheme"`
 	} `json:"authorization"`
+}
+
+type devopsQueue struct {
+	project       string
+	open          *bool
+	hostedUnknown bool
+	ID            int    `json:"id"`
+	Name          string `json:"name"`
+	Pool          *struct {
+		ID       int    `json:"id"`
+		Name     string `json:"name"`
+		IsHosted *bool  `json:"isHosted"`
+	} `json:"pool"`
 }
 
 type devopsRepository struct {
@@ -333,11 +354,25 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 			return nil
 		}
 
+		hasGuardCheck := func(resourceType, resourceID string) (read, guarded bool) {
+			checks, cerr := every[devopsCheckConfig](ctx, client, base+in+"pipelines/checks/configurations?resourceType="+url.QueryEscape(resourceType)+"&resourceId="+url.QueryEscape(resourceID)+"&$expand=settings&api-version=7.1-preview.1", header)
+			if cerr != nil {
+				return false, false
+			}
+			for i := range checks {
+				if checks[i].guardsDeployment() {
+					return true, true
+				}
+			}
+			return true, false
+		}
+
 		connections, err := every[devopsConnection](ctx, client, base+in+"serviceendpoint/endpoints?api-version=7.1", header)
 		fail("service connections", err)
 		for _, c := range connections {
 			c.project, c.projectID = p.Name, p.ID
 			c.open = pipelineOpen("endpoint", c.ID)
+			c.checksRead, c.guarded = hasGuardCheck("endpoint", c.ID)
 			d.connections = append(d.connections, c)
 		}
 
@@ -354,17 +389,23 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 		for _, e := range envs {
 			e.project = p.Name
 			e.open = pipelineOpen("environment", strconv.Itoa(e.ID))
-			checks, cerr := every[devopsCheckConfig](ctx, client, base+in+"pipelines/checks/configurations?resourceType=environment&resourceId="+url.QueryEscape(strconv.Itoa(e.ID))+"&$expand=settings&api-version=7.1-preview.1", header)
-			if cerr == nil {
-				e.checksRead = true
-				for i := range checks {
-					if checks[i].guardsDeployment() {
-						e.guarded = true
-						break
-					}
-				}
-			}
+			e.checksRead, e.guarded = hasGuardCheck("environment", strconv.Itoa(e.ID))
 			d.environments = append(d.environments, e)
+		}
+
+		queues, err := every[devopsQueue](ctx, client, base+in+"distributedtask/queues?api-version=7.1", header)
+		fail("agent pools", err)
+		for _, q := range queues {
+			if q.Pool != nil && q.Pool.IsHosted != nil && *q.Pool.IsHosted {
+				continue
+			}
+			q.project = p.Name
+			if q.Pool == nil || q.Pool.IsHosted == nil {
+				q.hostedUnknown = true
+			} else {
+				q.open = pipelineOpen("queue", strconv.Itoa(q.ID))
+			}
+			d.queues = append(d.queues, q)
 		}
 
 		repositories, err := every[devopsRepository](ctx, client, base+in+"git/repositories?api-version=7.1", header)
@@ -441,6 +482,7 @@ type devopsData struct {
 	connections  []devopsConnection
 	variables    []devopsVariables
 	environments []devopsEnvironment
+	queues       []devopsQueue
 	repositories []devopsRepository
 	failed       map[string]error
 }
@@ -517,6 +559,30 @@ func (d *devopsData) findings() []Finding {
 			}
 			return good, at
 		}), d.failed["service connections"]),
+		partly(judge(devopsConnectionChecks, "service connection that the app can see", "service connections that the app can see", d.connections, nil, func(c devopsConnection) (verdict, Resource) {
+			at := Resource{ID: c.ID, Name: c.Name, Where: c.project, Note: c.Type}
+			switch {
+			case !c.checksRead:
+				return unsure, at
+			case !c.guarded:
+				at.Note = "No active approval, branch control or required template check"
+				return wrong, at
+			}
+			return good, at
+		}), d.failed["service connections"]),
+		partly(judge(devopsQueueOpen, "self-hosted agent pool that the app can see", "self-hosted agent pools that the app can see", d.queues, nil, func(q devopsQueue) (verdict, Resource) {
+			at := Resource{ID: fmt.Sprint(q.ID), Name: q.Name, Where: q.project}
+			switch {
+			case q.hostedUnknown:
+				at.Note = "Azure DevOps did not report whether this agent pool is self-hosted"
+				return unsure, at
+			case q.open == nil:
+				return unsure, at
+			case *q.open:
+				return wrong, at
+			}
+			return good, at
+		}), d.failed["agent pools"]),
 		partly(judge(devopsSecrets, "connection to Azure that the app can see", "connections to Azure that the app can see", slices.DeleteFunc(slices.Clone(d.connections), func(c devopsConnection) bool { return !strings.EqualFold(c.Type, "azurerm") }), nil,
 			func(c devopsConnection) (verdict, Resource) {
 				at := Resource{ID: c.ID, Name: c.Name, Where: c.project}

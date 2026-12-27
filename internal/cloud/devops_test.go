@@ -21,12 +21,15 @@ func organisation(t *testing.T, answers map[string]string) DevOpsConfig {
 		in + "serviceendpoint/endpoints":                     `{"value":[{"id":"e1","name":"Production","type":"azurerm","authorization":{"scheme":"WorkloadIdentityFederation"}}]}`,
 		in + "distributedtask/variablegroups":                `{"value":[]}`,
 		in + "distributedtask/environments":                  `{"value":[{"id":7,"name":"Production"}]}`,
+		in + "distributedtask/queues":                        `{"value":[{"id":9,"name":"Internal","pool":{"id":10,"name":"Internal","isHosted":false}},{"id":10,"name":"Azure Pipelines","pool":{"id":20,"name":"Azure Pipelines","isHosted":true}}]}`,
 		in + "git/repositories":                              `{"value":[{"id":"r1","name":"portal","defaultBranch":"refs/heads/main"},{"id":"r2","name":"empty"},{"id":"r3","name":"old","defaultBranch":"refs/heads/main","isDisabled":true}]}`,
 		in + "policy/configurations":                         `{"value":[` + reviewers(`{"refName":"refs/heads/main","matchKind":"Exact","repositoryId":"r1"}`, "") + `]}`,
 		in + "pipelines/pipelinepermissions/endpoint/e1":     `{"resource":{"type":"endpoint","id":"e1"},"pipelines":[{"id":6,"authorized":true}]}`,
 		in + "pipelines/pipelinepermissions/variablegroup/3": `{"resource":{"type":"variablegroup","id":"3"},"pipelines":[{"id":6,"authorized":true}]}`,
 		in + "pipelines/pipelinepermissions/environment/7":   `{"resource":{"type":"environment","id":"7"},"pipelines":[{"id":6,"authorized":true}]}`,
-		in + "pipelines/checks/configurations":               `{"value":[{"id":22,"isDisabled":false,"type":{"id":"8c6f20a7-a545-4486-9777-f762fafe0d4d","name":"Approval"}}]}`,
+		in + "pipelines/pipelinepermissions/queue/9":         `{"resource":{"type":"queue","id":"9"},"pipelines":[{"id":6,"authorized":true}]}`,
+		in + "pipelines/checks/configurations?endpoint":      `{"value":[{"id":21,"isDisabled":false,"type":{"id":"8c6f20a7-a545-4486-9777-f762fafe0d4d","name":"Approval"}}]}`,
+		in + "pipelines/checks/configurations?environment":   `{"value":[{"id":22,"isDisabled":false,"type":{"id":"8c6f20a7-a545-4486-9777-f762fafe0d4d","name":"Approval"}}]}`,
 	}
 	for k, v := range answers {
 		base[strings.Replace(k, "~", in, 1)] = v
@@ -45,11 +48,14 @@ func organisation(t *testing.T, answers map[string]string) DevOpsConfig {
 		}
 		if strings.HasSuffix(r.URL.Path, "pipelines/checks/configurations") {
 			q := r.URL.Query()
-			if q.Get("resourceType") != "environment" || q.Get("resourceId") == "" || q.Get("$expand") != "settings" {
+			if (q.Get("resourceType") != "environment" && q.Get("resourceType") != "endpoint") || q.Get("resourceId") == "" || q.Get("$expand") != "settings" {
 				t.Errorf("unexpected checks query: %s", r.URL)
 			}
 		}
 		answer, ok := base[r.URL.Path]
+		if !ok {
+			answer, ok = base[r.URL.Path+"?"+r.URL.Query().Get("resourceType")]
+		}
 		if !ok {
 			t.Errorf("it asked for %s", r.URL)
 		}
@@ -80,6 +86,7 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 	const (
 		settings, policies, endpoints, variables, allowed = "~build/generalsettings", "~policy/configurations", "~serviceendpoint/endpoints", "~distributedtask/variablegroups", "~pipelines/pipelinepermissions/endpoint/e1"
 		varAllowed, envs, envAllowed, envChecks           = "~pipelines/pipelinepermissions/variablegroup/3", "~distributedtask/environments", "~pipelines/pipelinepermissions/environment/7", "~pipelines/checks/configurations"
+		connChecks, queues, queueAllowed                  = "~pipelines/checks/configurations?endpoint", "~distributedtask/queues", "~pipelines/pipelinepermissions/queue/9"
 	)
 	list := func(items ...string) string { return `{"value":[` + strings.Join(items, ",") + `]}` }
 	main := `{"refName":"refs/heads/main","matchKind":"Exact","repositoryId":"r1"}`
@@ -167,6 +174,21 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 		"env checks unreadable":        {path: envChecks, answer: "403", check: devopsEnvChecks.ID, want: NotKnown},
 		"env checks envs unreadable":   {path: envs, answer: "403", check: devopsEnvChecks.ID, want: NotKnown},
 		"no envs checks":               {path: envs, answer: list(), check: devopsEnvChecks.ID, want: Nothing},
+		"conn check approval":          {check: devopsConnectionChecks.ID, want: Pass},
+		"conn check branch control":    {path: connChecks, answer: list(`{"id":31,"isDisabled":false,"type":{"id":"` + taskCheckType + `","name":"Task Check"},"settings":{"definitionRef":{"id":"` + branchControlTaskID + `","name":"evaluatebranchprotection"}}}`), check: devopsConnectionChecks.ID, want: Pass},
+		"conn check required template": {path: connChecks, answer: list(`{"id":32,"isDisabled":false,"type":{"id":"` + extendsCheckType + `","name":"ExtendsCheck"}}`), check: devopsConnectionChecks.ID, want: Pass},
+		"conn check empty":             {path: connChecks, answer: list(), check: devopsConnectionChecks.ID, want: Fail},
+		"conn check disabled approval": {path: connChecks, answer: list(`{"id":33,"isDisabled":true,"type":{"id":"` + approvalCheckType + `","name":"Approval"}}`), check: devopsConnectionChecks.ID, want: Fail},
+		"conn check exclusive lock":    {path: connChecks, answer: list(`{"id":34,"isDisabled":false,"type":{"id":"2ef31ad6-baa0-403a-8b45-2cbc9b4e5563","name":"ExclusiveLock"}}`), check: devopsConnectionChecks.ID, want: Fail},
+		"conn checks unreadable":       {path: connChecks, answer: "403", check: devopsConnectionChecks.ID, want: NotKnown},
+		"conn checks endpoints unread": {path: endpoints, answer: "403", check: devopsConnectionChecks.ID, want: NotKnown},
+		"conn checks no endpoints":     {path: endpoints, answer: list(), check: devopsConnectionChecks.ID, want: Nothing},
+		"queue self-hosted restricted": {check: devopsQueueOpen.ID, want: Pass},
+		"queue self-hosted open":       {path: queueAllowed, answer: `{"allPipelines":{"authorized":true}}`, check: devopsQueueOpen.ID, want: Fail},
+		"queue perms unreadable":       {path: queueAllowed, answer: "403", check: devopsQueueOpen.ID, want: NotKnown},
+		"queue isHosted omitted":       {path: queues, answer: list(`{"id":9,"name":"Internal","pool":{"id":10,"name":"Internal"}}`), check: devopsQueueOpen.ID, want: NotKnown},
+		"queues unreadable":            {path: queues, answer: "403", check: devopsQueueOpen.ID, want: NotKnown},
+		"queues only hosted":           {path: queues, answer: list(`{"id":10,"name":"Azure Pipelines","pool":{"id":20,"name":"Azure Pipelines","isHosted":true}}`), check: devopsQueueOpen.ID, want: Nothing},
 		"forks are not built":          {check: devopsForks.ID, want: Pass},
 		"forks get secrets":            {path: settings, answer: `{"buildsEnabledForForks":true,"enforceNoAccessToSecretsFromForks":false}`, check: devopsForks.ID, want: Fail},
 		"forks get none":               {path: settings, answer: `{"buildsEnabledForForks":true,"enforceNoAccessToSecretsFromForks":true}`, check: devopsForks.ID, want: Pass},
