@@ -491,6 +491,106 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-MHSM-NETWORK"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Managed HSM", "Managed HSMs")
+		score := 86
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Managed HSM accepts connections from the internet", "Azure Managed HSMs accept connections from the internet")
+		entryID := "entry:cloud:azure-mhsm-network"
+		vulnID := "vuln:cloud:az-mhsm-network"
+		crownID := "crown:cloud:azure-mhsm-keys"
+		mhsmStep := "One or more Azure Managed HSMs allow connections from public networks."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			mhsmStep = fmt.Sprintf("Public network access is allowed on %s.", names)
+		case f.WrongTotal > 0:
+			mhsmStep = fmt.Sprintf("Public network access is allowed on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-MHSM-NETWORK",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Cryptographic keys in Azure Managed HSM",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Network access to %s is open to public addresses.", names), svc),
+			BusinessRisk:    "An attacker who steals a key management credential can use or destroy cryptographic keys from anywhere on the internet.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Initial Access"},
+			MITRETechniques: []string{"T1595", "T1190"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Public network access", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Open Managed HSM network access", Sublabel: cloudNames(f, 2, "HSM", "HSMs"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Cryptographic keys in Azure Managed HSM", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Reach Managed HSM endpoint", Evidence: f.Found, Exploitability: 0.86},
+				{From: vulnID, To: crownID, TechniqueID: "T1190", Label: "Target key management operations", Evidence: fmt.Sprintf("Public network access allowed on %s", names), Exploitability: 0.84},
+			},
+			Steps: []string{
+				mhsmStep,
+				"Anyone on the internet can reach the Managed HSM endpoint directly without private networking.",
+				"A leaked credential or configuration flaw lets an attacker perform key operations or erase critical keys.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Restrict network access on Azure Managed HSMs", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"MANAGEDHSMS\"\n| extend HSM = tostring(column_ifexists(\"Resource\", \"\")), Op = tostring(column_ifexists(\"OperationName\", \"\")), CallerIP = tostring(column_ifexists(\"CallerIPAddress\", \"\"))\n| summarize Calls=count(), Callers=dcount(CallerIP) by HSM, Op",
+		})
+	}
+
+	if f, ok := failed["AZ-APIM-NETWORK"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "API Management service", "API Management services")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure API Management gateway allows public network access", "Azure API Management gateways allow public network access")
+		entryID := "entry:cloud:azure-apim-network"
+		vulnID := "vuln:cloud:az-apim-network"
+		crownID := "crown:cloud:azure-apim-apis"
+		apimStep := "One or more Azure API Management services allow public network access."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			apimStep = fmt.Sprintf("Public network access is turned on for %s.", names)
+		case f.WrongTotal > 0:
+			apimStep = fmt.Sprintf("Public network access is turned on for %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-APIM-NETWORK",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Internal APIs behind Azure API Management",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("The gateway endpoint on %s can be reached from public networks.", names), svc),
+			BusinessRisk:    "Outsiders can probe published API routes and abuse weak keys or misconfigured policies to reach backend services.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Initial Access"},
+			MITRETechniques: []string{"T1595", "T1190"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Public API gateway", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Public API Management endpoint", Sublabel: cloudNames(f, 2, "gateway", "gateways"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Internal APIs behind Azure API Management", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Reach public API gateway", Evidence: f.Found, Exploitability: 0.84},
+				{From: vulnID, To: crownID, TechniqueID: "T1190", Label: "Probe routes and backend services", Evidence: fmt.Sprintf("Public network access enabled on %s", names), Exploitability: 0.78},
+			},
+			Steps: []string{
+				apimStep,
+				"Anyone on the internet can send requests to the Azure API Management gateway.",
+				"An attacker tests API keys, legacy policies or backend routes to read or modify internal data.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Turn off public network access on Azure API Management services", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"SERVICE\" and Category =~ \"GatewayLogs\"\n| extend Gateway = tostring(column_ifexists(\"Resource\", \"\")), CallerIP = tostring(column_ifexists(\"callerIpAddress_s\", \"\")), Status = tostring(column_ifexists(\"responseCode_d\", \"\"))\n| summarize Calls=count(), Callers=dcount(CallerIP) by Gateway, Status",
+		})
+	}
+
 	if f, ok := failed["AZ-DISK-PUBLIC"]; ok {
 		n := cloudCount(f)
 		names := cloudNames(f, 3, "managed disk", "managed disks")

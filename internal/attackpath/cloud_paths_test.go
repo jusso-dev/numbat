@@ -722,3 +722,72 @@ func TestAzureSQLMIPublicAttackPath(t *testing.T) {
 	}
 	assertCloudPathInvariants(t, empty)
 }
+
+func TestAzureManagedHSMAndAPIMNetworkAttackPaths(t *testing.T) {
+	// Pass and not_known findings never emit a path.
+	for _, st := range []string{cloud.Pass, cloud.NotKnown} {
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+			cloud.Finding{Check: cloud.Check{ID: "AZ-MHSM-NETWORK"}, Status: st},
+			cloud.Finding{Check: cloud.Check{ID: "AZ-APIM-NETWORK"}, Status: st},
+		)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	// Disconnected Azure never emits a path.
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.Azure, Name: "Azure", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: []cloud.Finding{
+			failFinding("AZ-MHSM-NETWORK", "Managed HSMs accept connections from everywhere", "Disable public network access.", "mhsm-prod"),
+			failFinding("AZ-APIM-NETWORK", "API Management services allow public network access", "Disable public network access.", "apim-prod"),
+		}},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+	for _, tc := range []struct {
+		name      string
+		finding   cloud.Finding
+		wantID    string
+		wantSev   string
+		wantEntry string
+	}{
+		{
+			name:      "managed hsm network",
+			finding:   failFinding("AZ-MHSM-NETWORK", "Managed HSMs accept connections from everywhere", "Disable public network access.", "mhsm-prod"),
+			wantID:    "AP-CLOUD-AZURE-MHSM-NETWORK",
+			wantSev:   "critical",
+			wantEntry: "internet",
+		},
+		{
+			name:      "apim network",
+			finding:   failFinding("AZ-APIM-NETWORK", "API Management services allow public network access", "Disable public network access.", "apim-prod"),
+			wantID:    "AP-CLOUD-AZURE-APIM-NETWORK",
+			wantSev:   "high",
+			wantEntry: "internet",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", tc.finding)}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != tc.wantSev || p.EntryVector != tc.wantEntry {
+				t.Fatalf("%s: got %s/%s, want %s/%s", p.ID, p.Severity, p.EntryVector, tc.wantSev, tc.wantEntry)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", p.ID, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", p.ID, sim.After.TotalPaths)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+	empty := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		cloud.Finding{Check: cloud.Check{ID: "AZ-MHSM-NETWORK", Problem: "Managed HSMs accept connections from everywhere", Fix: "Disable public network access."}, Status: cloud.Fail, Found: "Enabled."},
+		cloud.Finding{Check: cloud.Check{ID: "AZ-APIM-NETWORK", Problem: "API Management services allow public network access", Fix: "Disable public network access."}, Status: cloud.Fail, Found: "Enabled."},
+	)}})
+	if len(empty.Paths) != 2 {
+		t.Fatalf("expected 2 paths for empty Wrong lists, got %d", len(empty.Paths))
+	}
+	assertCloudPathInvariants(t, empty)
+}

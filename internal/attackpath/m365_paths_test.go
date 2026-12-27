@@ -45,6 +45,7 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-TRUST", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-INTUNE-JAILBROKEN", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-ENTRA-DEVICE-JOIN-MFA", Status: "fail"},
+		m365.M365Finding{CheckID: "M365-ENTRA-JOIN-LOCAL-ADMIN", Status: "fail"},
 	)
 	if got := Analyze(Input{M365: uncovered}); len(got.Paths) != 0 {
 		t.Fatalf("expected 0 paths for uncovered areas, got %d", len(got.Paths))
@@ -58,6 +59,7 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-TRUST", Status: "not_assessed"},
 		m365.M365Finding{CheckID: "M365-INTUNE-JAILBROKEN", Status: "not_assessed"},
 		m365.M365Finding{CheckID: "M365-ENTRA-DEVICE-JOIN-MFA", Status: "pass"},
+		m365.M365Finding{CheckID: "M365-ENTRA-JOIN-LOCAL-ADMIN", Status: "not_assessed"},
 	)
 	if got := Analyze(Input{M365: nonFail}); len(got.Paths) != 0 {
 		t.Fatalf("expected 0 paths for pass/not_assessed findings, got %d", len(got.Paths))
@@ -128,6 +130,14 @@ func TestM365PosturePathsIndividualAndCombined(t *testing.T) {
 			wantID:    "AP-CLOUD-ENTRA-DEVICE-JOIN-MFA",
 			wantSev:   "high",
 			wantEntry: "cloud_identity",
+		},
+		{
+			name:      "entra join local admin",
+			areas:     []string{m365.AreaDeviceRegistration},
+			finding:   m365.M365Finding{CheckID: "M365-ENTRA-JOIN-LOCAL-ADMIN", Status: "fail", CurrentValue: "Every user who joins a device to Entra ID is automatically made a local administrator.", Remediation: "Restrict registering users to None or Selected in Entra ID device settings."},
+			wantID:    "AP-CLOUD-ENTRA-JOIN-LOCAL-ADMIN",
+			wantSev:   "high",
+			wantEntry: "endpoint",
 		},
 	}
 	for _, tc := range cases {

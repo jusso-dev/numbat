@@ -325,5 +325,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fAdmin, ok := failingM365Finding(in.M365, m365.AreaDeviceRegistration, "M365-ENTRA-JOIN-LOCAL-ADMIN"); ok {
+		score := 78
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:join-local-admin"
+		vulnID := "vuln:m365:join-local-admin"
+		crownID := "crown:m365:workstations"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-JOIN-LOCAL-ADMIN",
+			Title:           "Staff automatically gain local administrator rights when joining devices",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "endpoint",
+			CrownJewel:      "Workstations and credentials in Microsoft Entra ID",
+			Likelihood:      fmt.Sprintf("Device registration settings in %s grant local administrator rights to every user who joins a device.", target),
+			BusinessRisk:    "Local administrator access lets malware disable security tools, install software and read stored credentials on joined workstations.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Credential Access"},
+			MITRETechniques: []string{"T1078.004", "T1552"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A standard staff workstation", Sublabel: "Entra-joined device", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Automatic local administrator rights", Sublabel: "Entra ID device settings", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Workstations and credentials in Microsoft Entra ID", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Join a device as a local administrator", Evidence: cloudSentence(fAdmin.CurrentValue), Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1552", Label: "Disable controls and read local secrets", Evidence: fmt.Sprintf("Registering users become local administrators in %s", target), Exploitability: 0.78},
+			},
+			Steps: []string{
+				fmt.Sprintf("Entra ID device settings in %s automatically make every user who joins a device a local administrator.", target),
+				"Malware or a mistaken action running under that staff account gains full control of the workstation.",
+				"An attacker disables endpoint protections or harvests saved sign-in material from the machine.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fAdmin, "Restrict local administrator rights on Entra-joined devices", "m365_ca", "E8-AP / ISM-1175"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(14d)\n| where OperationName in (\"Add device\", \"Register device\", \"Add registered users to device\")\n| extend Actor = tostring(InitiatedBy.user.userPrincipalName), IP = tostring(InitiatedBy.user.ipAddress)\n| project TimeGenerated, OperationName, Actor, IP, Result",
+		})
+	}
+
 	return paths
 }
