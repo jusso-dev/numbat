@@ -241,6 +241,35 @@ SigninLogs
 | summarize SignIns=count(), DistinctIPs=dcount(IPAddress), Apps=make_set(AppDisplayName, 10) by UserPrincipalName, Location, RiskLevelDuringSignIn
 | order by SignIns desc`
 
+	q13 := `// Numbat: Anonymous SharePoint and OneDrive sharing links
+// Looks for anonymous link creation and external use across SharePoint and OneDrive over the last 30 days.
+let LinkActions = dynamic(["AnonymousLinkCreated", "AnonymousLinkUsed", "AnonymousLinkUpdated"]);
+OfficeActivity
+| where TimeGenerated > ago(30d)
+| where OfficeWorkload in~ ("SharePoint", "OneDrive") and Operation in~ (LinkActions)
+| summarize Events=count(), DistinctIPs=dcount(ClientIP), Files=make_set(SourceFileName, 10) by UserId, Operation, Site_Url
+| order by Events desc`
+
+	q14 := `// Numbat: Azure Recovery Services vault tampering and backup deletion
+// Looks for soft delete changes, immutability updates, or backup deletion events on Azure vaults over the last 30 days.
+AzureDiagnostics
+| where TimeGenerated > ago(30d)
+| where ResourceType =~ "VAULTS"
+| extend Op=column_ifexists("OperationName", ""), Status=column_ifexists("ResultType", ""), CallerIP=column_ifexists("callerIpAddress_s", "")
+| where Op has_any ("Delete", "Disable", "SoftDelete", "Immutability", "Unregister")
+| project TimeGenerated, Category, Op, Status, CallerIP
+| order by TimeGenerated desc`
+
+	q15 := `// Numbat: Azure Key Vault secret, key and certificate access audit
+// Looks for secret reads, key operations, or policy changes recorded in Key Vault audit events over the last 14 days.
+AzureDiagnostics
+| where TimeGenerated > ago(14d)
+| where ResourceType =~ "VAULTS" and Category =~ "AuditEvent"
+| extend Op=column_ifexists("OperationName", ""), CallerIP=column_ifexists("CallerIPAddress", ""), Principal=column_ifexists("identity_claim_upn_s", "")
+| where Op has_any ("SecretGet", "SecretList", "KeySign", "KeyDecrypt", "VaultPut", "Delete")
+| summarize Calls=count(), DistinctIPs=dcount(CallerIP), Operations=make_set(Op, 10) by Principal
+| order by Calls desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -325,6 +354,27 @@ SigninLogs
 			Target:      "Microsoft Sentinel",
 			Description: "Successful external or guest sign-ins over the last 30 days, to spot unexpected cross-tenant access.",
 			KQL:         q12,
+		},
+		{
+			ID:          "KQL-SPO-ANONYMOUS-LINKS",
+			Title:       "Anonymous SharePoint and OneDrive sharing links",
+			Target:      "Microsoft Sentinel",
+			Description: "Anonymous link creation, updates and use across SharePoint and OneDrive over the last 30 days.",
+			KQL:         q13,
+		},
+		{
+			ID:          "KQL-AZURE-BACKUP-VAULT-TAMPER",
+			Title:       "Azure Recovery Services vault tampering and backup deletion",
+			Target:      "Microsoft Sentinel",
+			Description: "Soft delete changes, immutability updates and backup deletion operations on Azure vaults over the last 30 days.",
+			KQL:         q14,
+		},
+		{
+			ID:          "KQL-AZURE-KEYVAULT-ACCESS",
+			Title:       "Azure Key Vault secret, key and certificate access audit",
+			Target:      "Microsoft Sentinel",
+			Description: "Secret reads, key operations and vault policy changes recorded in Key Vault audit logs over the last 14 days.",
+			KQL:         q15,
 		},
 	}, nil
 }
