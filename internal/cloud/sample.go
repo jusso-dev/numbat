@@ -22,10 +22,10 @@ func sampleAzure(now time.Time) *Snapshot {
 		subscriptions: map[string]string{prod: "Production", dev: "Development"}, failed: map[string]error{},
 		rows: map[string][]azureRow{
 			"storage accounts": {
-				{Name: "sccspublicforms", Group: "rg-web", Subscription: prod, Public: yes(true), HTTPS: yes(true), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
-				{Name: "sccsrecords", Group: "rg-records", Subscription: prod, Public: yes(false), HTTPS: yes(true), Keys: yes(false), TLS: "TLS1_2", Network: "Enabled", Fallback: "Deny"},
-				{Name: "sccsbackup2019", Group: "rg-backup", Subscription: prod, HTTPS: yes(true), TLS: "TLS1_0", Network: "Enabled", Fallback: "Allow"},
-				{Name: "devscratch01", Group: "rg-dev", Subscription: dev, Public: yes(true), HTTPS: yes(true), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
+				{Name: "sccspublicforms", Group: "rg-web", Subscription: prod, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
+				{Name: "sccsrecords", Group: "rg-records", Subscription: prod, Public: yes(false), HTTPS: yes(true), Keys: yes(false), CrossTenant: yes(false), TLS: "TLS1_2", Network: "Enabled", Fallback: "Deny"},
+				{Name: "sccsbackup2019", Group: "rg-backup", Subscription: prod, HTTPS: yes(true), CrossTenant: yes(false), TLS: "TLS1_0", Network: "Enabled", Fallback: "Allow"},
+				{Name: "devscratch01", Group: "rg-dev", Subscription: dev, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
 			},
 			"managed disks": {
 				{Name: "vm-portal-01-osdisk", Group: "rg-web", Subscription: prod, NetPolicy: "DenyAll"},
@@ -51,11 +51,12 @@ func sampleAzure(now time.Time) *Snapshot {
 			"PostgreSQL and MySQL servers": {{Name: "pg-analytics-prod", Group: "rg-data", Subscription: prod, Network: "Disabled"}},
 			"Cosmos DB accounts":           {{Name: "cosmos-citizen-events", Group: "rg-data", Subscription: prod, Network: "Disabled", DisableLocalAuth: yes(true)}},
 			"Redis caches":                 {{Name: "redis-portal-prod", Group: "rg-data", Subscription: prod, NonSSL: yes(false), TLS: "1.2", Network: "Disabled"}},
-			"container registries":         {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false)}},
+			"Service Bus and Event Hubs":   {{Name: "sb-civic-prod", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), TLS: "1.2", Network: "Disabled"}},
+			"container registries":         {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false), Network: "Disabled"}},
 			"AKS clusters":                 {{Name: "aks-civic-prod", Group: "rg-shared", Subscription: prod, RBAC: yes(true), DisableLocalAuth: yes(true), PrivateCluster: yes(true)}},
 			"web apps": {
-				{Name: "citizen-portal", Group: "rg-web", Subscription: prod, HTTPS: yes(true), TLS: "1.2", FTPS: "Disabled"},
-				{Name: "forms-preview", Group: "rg-dev", Subscription: dev, HTTPS: yes(true), TLS: "1.2", FTPS: "FtpsOnly"},
+				{Name: "citizen-portal", Group: "rg-web", Subscription: prod, HTTPS: yes(true), TLS: "1.2", FTPS: "Disabled", RemoteDebug: yes(false)},
+				{Name: "forms-preview", Group: "rg-dev", Subscription: dev, HTTPS: yes(true), TLS: "1.2", FTPS: "FtpsOnly", RemoteDebug: yes(false)},
 			},
 			"role assignments": {
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "1", Kind: "User"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "2", Kind: "User"},

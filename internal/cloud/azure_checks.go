@@ -18,6 +18,9 @@ var (
 	storageKeys = Check{ID: "AZ-STORAGE-KEYS", Service: Azure, Area: "Storage", Severity: "low", Title: "Storage accounts cannot be opened with a key", Problem: "Storage accounts can be opened with a key",
 		Why: "A key opens everything in the account, does not say who used it, and works until somebody changes it.",
 		Fix: "Move what uses a key to Entra ID. Then turn off Allow storage account key access, under Configuration.", Learn: "https://learn.microsoft.com/azure/storage/common/shared-key-authorization-prevent"}
+	storageCrossTenant = Check{ID: "AZ-STORAGE-CROSS-TENANT", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts block cross-tenant replication", Problem: "Storage accounts allow cross-tenant object replication",
+		Why: "Cross-tenant replication lets data be copied automatically to storage accounts owned by another Entra ID tenant.",
+		Fix: "In the storage account, under Configuration, turn off Allow cross-tenant replication unless a partner replication policy is required.", Learn: "https://learn.microsoft.com/azure/storage/blobs/object-replication-prevent-cross-tenant-policies"}
 
 	diskPublic = Check{ID: "AZ-DISK-PUBLIC", Service: Azure, Area: "Compute", Severity: "high", Title: "Managed disks do not allow public network access", Problem: "Managed disks allow public network access",
 		Why: "Anyone who obtains a shared access link or sufficient disk permission can export a copy of the disk from anywhere on the internet.",
@@ -80,12 +83,25 @@ var (
 		Why: "Any leaked access key reaches the cache from anywhere on the internet.",
 		Fix: "Use a private endpoint, then disable public network access on the Redis cache.", Learn: "https://learn.microsoft.com/azure/azure-cache-for-redis/cache-private-link"}
 
+	messagingAuth = Check{ID: "AZ-MESSAGING-AUTH", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Service Bus and Event Hubs disable local SAS keys", Problem: "Service Bus or Event Hubs namespaces allow local SAS key authentication",
+		Why: "Shared access keys bypass Entra ID sign-in, MFA and central role reviews until rotated.",
+		Fix: "Move senders and receivers to Entra ID roles, then turn off local authentication (disableLocalAuth = true).", Learn: "https://learn.microsoft.com/azure/service-bus-messaging/disable-local-authentication"}
+	messagingTLS = Check{ID: "AZ-MESSAGING-TLS", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Service Bus and Event Hubs require TLS 1.2 or newer", Problem: "Service Bus or Event Hubs namespaces allow older TLS versions",
+		Why: "Older versions of TLS have known weaknesses that expose messages and credentials in transit.",
+		Fix: "Set Minimum TLS version to 1.2 or newer on the namespace.", Learn: "https://learn.microsoft.com/azure/service-bus-messaging/transport-layer-security-configure-minimum-version"}
+	messagingNetwork = Check{ID: "AZ-MESSAGING-NETWORK", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Service Bus and Event Hubs have no public address", Problem: "Service Bus or Event Hubs namespaces allow public network access",
+		Why: "Public endpoints let anyone with a leaked key or token reach queues, topics or streams from the internet.",
+		Fix: "Connect applications through private endpoints, then disable public network access on the namespace.", Learn: "https://learn.microsoft.com/azure/service-bus-messaging/private-link-service"}
+
 	registryAnonymous = Check{ID: "AZ-REGISTRY-ANONYMOUS", Service: Azure, Area: "Containers", Severity: "high", Title: "Container images cannot be downloaded without signing in", Problem: "Anyone can download container images",
 		Why: "Anyone can download your images, with the code and sometimes the passwords in them.",
 		Fix: "Run: az acr update --name <registry> --anonymous-pull-enabled false", Learn: "https://learn.microsoft.com/azure/container-registry/anonymous-pull-access"}
 	registryAdmin = Check{ID: "AZ-REGISTRY-ADMIN", Service: Azure, Area: "Containers", Severity: "medium", Title: "Container registries have no shared administrator", Problem: "Container registries have a shared administrator",
 		Why: "Everybody shares one password, which can replace the images that you run.",
 		Fix: "Give each person or app its own role. Then turn off Admin user, under Access keys.", Learn: "https://learn.microsoft.com/azure/container-registry/container-registry-authentication#admin-account"}
+	registryNetwork = Check{ID: "AZ-REGISTRY-NETWORK", Service: Azure, Area: "Containers", Severity: "medium", Title: "Container registries have no public address", Problem: "Container registries allow public network access",
+		Why: "A leaked token or credential reaches private container images from anywhere on the internet.",
+		Fix: "Use private endpoints on the container registry, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/container-registry/container-registry-private-link"}
 	aksRBAC = Check{ID: "AZ-AKS-RBAC", Service: Azure, Area: "Containers", Severity: "high", Title: "AKS clusters turn on Kubernetes RBAC", Problem: "AKS clusters have Kubernetes RBAC turned off",
 		Why: "Without role-based access control, access inside the cluster cannot be limited to the roles each team needs.",
 		Fix: "Recreate the cluster with Kubernetes RBAC enabled and assign least-privilege cluster roles.", Learn: "https://learn.microsoft.com/azure/aks/manage-azure-rbac"}
@@ -105,6 +121,9 @@ var (
 	webFTPS = Check{ID: "AZ-WEB-FTPS", Service: Azure, Area: "Web apps", Severity: "medium", Title: "Web apps do not allow unencrypted FTP", Problem: "Web apps allow unencrypted FTP",
 		Why: "Plain FTP sends sign-in details and application files without encryption, so anyone between the two ends can read or change them.",
 		Fix: "In the app, under Configuration, General settings, set FTP state to FTPS Only or Disabled.", Learn: "https://learn.microsoft.com/azure/app-service/deploy-ftp"}
+	webRemoteDebug = Check{ID: "AZ-WEB-REMOTE-DEBUG", Service: Azure, Area: "Web apps", Severity: "high", Title: "Web apps turn off remote debugging", Problem: "Web apps have remote debugging turned on",
+		Why: "Remote debugging exposes extra debugging endpoints on a running app, which can let an attacker inspect memory, secrets or requests.",
+		Fix: "In the app, under Configuration, General settings, turn off Remote debugging.", Learn: "https://learn.microsoft.com/azure/app-service/troubleshoot-dotnet-visual-studio"}
 
 	fewOwners = Check{ID: "AZ-ACCESS-OWNERS", Service: Azure, Area: "Access", Severity: "high", Title: "No more than three owners for each subscription", Problem: "Subscriptions have more than three owners",
 		Why: "An owner can delete everything and let others in. Each one is another account to phish.",

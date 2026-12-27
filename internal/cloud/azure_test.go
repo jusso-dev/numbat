@@ -104,7 +104,7 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 	rule := func(access string, priority int, source, port, more string) string {
 		return fmt.Sprintf(`{"name":"r%d","properties":{"access":%q,"direction":"Inbound","protocol":"Tcp","priority":%d,"sourceAddressPrefix":%q,"destinationPortRange":%q%s}}`, priority, access, priority, source, port, more)
 	}
-	const storage, vms, disks, groups, nics, vaults, sql, ossdb, cosmos, redis, registries, aks, web = "microsoft.storage/storageaccounts", "microsoft.compute/virtualmachines", "microsoft.compute/disks", "microsoft.network/networksecuritygroups", "microsoft.network/networkinterfaces", "microsoft.keyvault/vaults", "microsoft.sql/servers", "microsoft.dbforpostgresql/flexibleservers", "microsoft.documentdb/databaseaccounts", "microsoft.cache/redis", "microsoft.containerregistry/registries", "microsoft.containerservice/managedclusters", "microsoft.web/sites"
+	const storage, vms, disks, groups, nics, vaults, sql, ossdb, cosmos, redis, messaging, registries, aks, web = "microsoft.storage/storageaccounts", "microsoft.compute/virtualmachines", "microsoft.compute/disks", "microsoft.network/networksecuritygroups", "microsoft.network/networkinterfaces", "microsoft.keyvault/vaults", "microsoft.sql/servers", "microsoft.dbforpostgresql/flexibleservers", "microsoft.documentdb/databaseaccounts", "microsoft.cache/redis", "microsoft.servicebus/namespaces", "microsoft.containerregistry/registries", "microsoft.containerservice/managedclusters", "microsoft.web/sites"
 	for name, c := range map[string]struct{ kind, row, check, want string }{
 		"anonymous access is allowed":            {storage, `,"public":true`, storagePublic.ID, Fail},
 		"it is not":                              {storage, `,"public":false`, storagePublic.ID, Pass},
@@ -123,6 +123,10 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 		"no network":                             {storage, `,"network":"Disabled","fallback":"Allow"`, storageNetwork.ID, Pass},
 		"keys work unless it says no":            {storage, ``, storageKeys.ID, Fail},
 		"keys do not work":                       {storage, `,"keys":false`, storageKeys.ID, Pass},
+		"storage cross-tenant disabled passes":   {storage, `,"crossTenant":false`, storageCrossTenant.ID, Pass},
+		"storage cross-tenant enabled fails":     {storage, `,"crossTenant":true`, storageCrossTenant.ID, Fail},
+		"storage cross-tenant null is unknown":   {storage, `,"crossTenant":null`, storageCrossTenant.ID, NotKnown},
+		"storage cross-tenant omitted is unsure": {storage, ``, storageCrossTenant.ID, NotKnown},
 		"disk DenyAll passes":                    {disks, `,"netPolicy":"DenyAll"`, diskPublic.ID, Pass},
 		"disk AllowPrivate passes":               {disks, `,"netPolicy":"AllowPrivate"`, diskPublic.ID, Pass},
 		"disk AllowAll fails":                    {disks, `,"netPolicy":"AllowAll"`, diskPublic.ID, Fail},
@@ -195,6 +199,19 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 		"redis network Disabled passes":          {redis, `,"network":"Disabled"`, redisNetwork.ID, Pass},
 		"redis network Enabled fails":            {redis, `,"network":"Enabled"`, redisNetwork.ID, Fail},
 		"redis network omitted is unknown":       {redis, ``, redisNetwork.ID, NotKnown},
+		"messaging auth disabled passes":         {messaging, `,"disableLocalAuth":true`, messagingAuth.ID, Pass},
+		"messaging auth enabled fails":           {messaging, `,"disableLocalAuth":false`, messagingAuth.ID, Fail},
+		"messaging auth null is unknown":         {messaging, `,"disableLocalAuth":null`, messagingAuth.ID, NotKnown},
+		"messaging auth omitted is unknown":      {messaging, ``, messagingAuth.ID, NotKnown},
+		"messaging TLS 1.2 passes":               {messaging, `,"tls":"1.2"`, messagingTLS.ID, Pass},
+		"messaging TLS 1.3 passes":               {messaging, `,"tls":"1.3"`, messagingTLS.ID, Pass},
+		"messaging TLS 1.1 fails":                {messaging, `,"tls":"1.1"`, messagingTLS.ID, Fail},
+		"messaging TLS unknown value is unsure":  {messaging, `,"tls":"Custom"`, messagingTLS.ID, NotKnown},
+		"messaging TLS omitted is unknown":       {messaging, ``, messagingTLS.ID, NotKnown},
+		"messaging network Disabled passes":      {messaging, `,"network":"Disabled"`, messagingNetwork.ID, Pass},
+		"messaging network Enabled fails":        {messaging, `,"network":"Enabled"`, messagingNetwork.ID, Fail},
+		"messaging network unknown is unsure":    {messaging, `,"network":"Custom"`, messagingNetwork.ID, NotKnown},
+		"messaging network omitted is unknown":   {messaging, ``, messagingNetwork.ID, NotKnown},
 		"aks rbac enabled passes":                {aks, `,"rbac":true`, aksRBAC.ID, Pass},
 		"aks rbac disabled fails":                {aks, `,"rbac":false`, aksRBAC.ID, Fail},
 		"aks rbac omitted is unknown":            {aks, ``, aksRBAC.ID, NotKnown},
@@ -234,6 +251,10 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 		"images for all":                         {registries, `,"anonymous":true`, registryAnonymous.ID, Fail},
 		"it does not say who may pull":           {registries, ``, registryAnonymous.ID, NotKnown},
 		"a shared administrator":                 {registries, `,"admin":true`, registryAdmin.ID, Fail},
+		"registry network Disabled passes":       {registries, `,"network":"Disabled"`, registryNetwork.ID, Pass},
+		"registry network Enabled fails":         {registries, `,"network":"Enabled"`, registryNetwork.ID, Fail},
+		"registry network unknown is unsure":     {registries, `,"network":"Other"`, registryNetwork.ID, NotKnown},
+		"registry network omitted is unknown":    {registries, ``, registryNetwork.ID, NotKnown},
 		"a site without encryption":              {web, `,"https":false`, webHTTPS.ID, Fail},
 		"web TLS 1.2 passes":                     {web, `,"tls":"1.2"`, webTLS.ID, Pass},
 		"web TLS 1.3 passes":                     {web, `,"tls":"1.3"`, webTLS.ID, Pass},
@@ -248,6 +269,10 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 		"web FTPS empty is unknown":              {web, `,"ftps":""`, webFTPS.ID, NotKnown},
 		"web FTPS unrecognised is unknown":       {web, `,"ftps":"SftpOnly"`, webFTPS.ID, NotKnown},
 		"web FTPS omitted is unknown":            {web, ``, webFTPS.ID, NotKnown},
+		"web remote debug off passes":            {web, `,"remoteDebug":false`, webRemoteDebug.ID, Pass},
+		"web remote debug on fails":              {web, `,"remoteDebug":true`, webRemoteDebug.ID, Fail},
+		"web remote debug null is unknown":       {web, `,"remoteDebug":null`, webRemoteDebug.ID, NotKnown},
+		"web remote debug omitted is unknown":    {web, ``, webRemoteDebug.ID, NotKnown},
 	} {
 		f := newFakeAzure(t)
 		f.rows[c.kind] = "{" + at + c.row + "}"
@@ -260,7 +285,7 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 			t.Errorf("%s: %+v", name, got)
 		}
 		switch c.check {
-		case vaultSoftDelete.ID, cosmosKeys.ID, redisSSL.ID, aksRBAC.ID, aksLocalAccounts.ID, vmEncryptionAtHost.ID:
+		case vaultSoftDelete.ID, cosmosKeys.ID, redisSSL.ID, aksRBAC.ID, aksLocalAccounts.ID, vmEncryptionAtHost.ID, storageCrossTenant.ID, messagingAuth.ID, webRemoteDebug.ID:
 			if got.Status == NotKnown && (len(got.Unsure) != 1 || got.Unsure[0].Note != "") {
 				t.Errorf("%s: unsure resource should not carry a failure note: %+v", name, got.Unsure)
 			}
@@ -317,6 +342,7 @@ func TestWhatCannotBeReadIsNotGood(t *testing.T) {
 	f.fails["microsoft.dbforpostgresql/flexibleservers"] = http.StatusForbidden
 	f.fails["microsoft.documentdb/databaseaccounts"] = http.StatusForbidden
 	f.fails["microsoft.cache/redis"] = http.StatusForbidden
+	f.fails["microsoft.servicebus/namespaces"] = http.StatusForbidden
 	f.fails["microsoft.containerservice/managedclusters"] = http.StatusForbidden
 	f.rows["microsoft.web/sites"] = `{"name":"a","subscription":"s1","https":true}` + "\n" + `{"name":"b","subscription":"s1","https":false}`
 	f.rows["microsoft.security/pricings"] = `{"name":"AppServices","subscription":"s1","tier":"Free"}`
@@ -327,7 +353,7 @@ func TestWhatCannotBeReadIsNotGood(t *testing.T) {
 	if got := result(t, snap, storagePublic.ID); got.Status != NotKnown || !strings.Contains(got.Found, "not allowed to read") || snap.Unread["storage accounts"] == "" {
 		t.Errorf("%+v, %v", got, snap.Unread)
 	}
-	for _, id := range []string{vmEncryptionAtHost.ID, vmTrustedLaunch.ID, ossDBNetwork.ID, cosmosNetwork.ID, cosmosKeys.ID, redisSSL.ID, redisTLS.ID, redisNetwork.ID, aksRBAC.ID, aksLocalAccounts.ID, aksAPIAccess.ID} {
+	for _, id := range []string{vmEncryptionAtHost.ID, vmTrustedLaunch.ID, ossDBNetwork.ID, cosmosNetwork.ID, cosmosKeys.ID, redisSSL.ID, redisTLS.ID, redisNetwork.ID, messagingAuth.ID, messagingTLS.ID, messagingNetwork.ID, aksRBAC.ID, aksLocalAccounts.ID, aksAPIAccess.ID} {
 		if got := result(t, snap, id); got.Status != NotKnown {
 			t.Errorf("%s on forbidden query: %+v", id, got)
 		}
@@ -336,6 +362,7 @@ func TestWhatCannotBeReadIsNotGood(t *testing.T) {
 	delete(f.fails, "microsoft.dbforpostgresql/flexibleservers")
 	delete(f.fails, "microsoft.documentdb/databaseaccounts")
 	delete(f.fails, "microsoft.cache/redis")
+	delete(f.fails, "microsoft.servicebus/namespaces")
 	delete(f.fails, "microsoft.containerservice/managedclusters")
 
 	// Public NIC subnet NSG correlation (protected vs unprotected vs unreadable VNets).

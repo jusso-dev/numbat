@@ -18,12 +18,13 @@ Numbat checks:
 | Area | What should be true |
 | --- | --- |
 | Network | No network security group lets the internet reach remote access, databases or file shares, and public network interfaces sit behind a network security group |
-| Storage | No anonymous access, encrypted connections only with TLS 1.2 or newer, and access limited to the networks that need it. Nothing opens with a key |
+| Storage | No anonymous access, encrypted connections only with TLS 1.2 or newer, cross-tenant replication disabled, and access limited to the networks that need it. Nothing opens with a key |
 | Compute | Managed disks do not allow public network access, and virtual machines turn on encryption at host and Trusted Launch with Secure Boot and vTPM |
 | Secrets | Deleted secrets can be recovered (soft delete and purge protection), key vaults use Azure RBAC, and they only answer the networks that need them |
 | Databases | SQL, PostgreSQL, MySQL and Cosmos DB servers have no public address, SQL servers require TLS 1.2 or newer and only accept sign-ins from Entra ID, Cosmos DB accounts disable local master keys, and Redis caches close port 6379, require TLS 1.2 or newer and have no public address |
-| Containers | Images cannot be downloaded without signing in, registries have no shared administrator, and AKS clusters enable RBAC, disable local admin accounts and keep the API server private or IP-restricted |
-| Web apps | Only encrypted connections with TLS 1.2 or newer, and no unencrypted FTP |
+| Messaging | Service Bus and Event Hubs namespaces disable local SAS keys, require TLS 1.2 or newer and have no public address |
+| Containers | Images cannot be downloaded without signing in, registries have no shared administrator and no public address, and AKS clusters enable RBAC, disable local admin accounts and keep the API server private or IP-restricted |
+| Web apps | Only encrypted connections with TLS 1.2 or newer, no unencrypted FTP, and remote debugging turned off |
 | Access | No more than three owners for each subscription, and no app among them |
 | Defender for Cloud | The plan is on for the servers, storage, key vaults, SQL servers, web apps and containers that you run. Other plans are not checked |
 
@@ -37,7 +38,7 @@ It also lists what Defender for Cloud itself recommends.
 - **A group of people counts as one owner.** Numbat cannot see who is in it, so it asks you to look. People who can become an owner through Privileged Identity Management, and are not one now, are not counted.
 - **If Numbat cannot see a single subscription, it says so.** It does not show an empty list as good news.
 - **Firewall rules inside SQL servers are not read.** A server with a public address can still have those in front of it.
-- **Web app TLS and FTP settings can come back empty.** In Azure Resource Graph, `siteConfig` properties (`minTlsVersion` and `ftpsState`) may be omitted depending on the API version or resource state. Numbat shows those as not known, never as passed.
+- **Web app TLS, FTP and remote debugging settings can come back empty.** In Azure Resource Graph, `siteConfig` properties (`minTlsVersion`, `ftpsState` and `remoteDebuggingEnabled`) may be omitted depending on the API version or resource state. Numbat shows those as not known, never as passed.
 - **Virtual machine security profile properties can be omitted.** Older virtual machines or API versions may omit `encryptionAtHost`, `securityType` or `uefiSettings`. Numbat reports those as not known, never as passed.
 
 ## Azure DevOps
@@ -86,6 +87,6 @@ Connected cloud checks and deepened Entra ID and Defender for Endpoint checks ma
 
 - **CIS Controls and Benchmarks**: `CIS-M365-5.1.2` (app registration, user consent and admin consent workflow), `CIS-M365-5.1.6` (guest access, invitations and default cross-tenant B2B access), `CIS-M365-5.2.3` (SMS and Voice MFA), `CIS-M365-7.2` (SharePoint and OneDrive sharing and legacy authentication), and `CIS-AZURE-1` (network perimeter, unprotected public interfaces, public storage, anonymous container registries, open AKS API servers and public managed disks)
 - **ISO/IEC 27001:2022**: `A.5.23` (cloud services posture) and `A.8.16` (Defender sensor health and active High or Critical alerts)
-- **NIST CSF 2.0**: `PR.DS-02` (Azure storage, SQL, Redis and web app HTTPS/FTPS/SSL and TLS 1.2 or newer) and `DE.CM-09` (Defender sensor health and active High or Critical alerts)
+- **NIST CSF 2.0**: `PR.DS-02` (Azure storage, SQL, Redis, Service Bus, Event Hubs and web app HTTPS/FTPS/SSL and TLS 1.2 or newer) and `DE.CM-09` (Defender sensor health and active High or Critical alerts)
 
 The Defender XDR and Microsoft Sentinel hunting pack holds 10 queries, including `KQL-ENTRA-APP-CONSENT` and `KQL-ENTRA-CREDS-ROLES` over Entra ID `AuditLogs`. Evidence packs include `10-cloud-settings.csv` and `11-m365-checks.csv` alongside the technical HTML report.

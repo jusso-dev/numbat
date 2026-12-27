@@ -22,7 +22,7 @@ const thisResource = "id, name, group = resourceGroup, subscription = subscripti
 
 var azureAreas = []azureArea{
 	{"storage accounts", "resources | where type =~ 'microsoft.storage/storageaccounts' | project " + thisResource +
-		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, crossTenant = properties.allowCrossTenantReplication, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"virtual machines", "resources | where type =~ 'microsoft.compute/virtualmachines' | project " + thisResource +
 		", hostEncryption = properties.securityProfile.encryptionAtHost, securityType = tostring(properties.securityProfile.securityType), secureBoot = properties.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.securityProfile.uefiSettings.vTpmEnabled"},
 	{"managed disks", "resources | where type =~ 'microsoft.compute/disks' | project " + thisResource + ", netPolicy = tostring(properties.networkAccessPolicy)"},
@@ -42,12 +42,14 @@ var azureAreas = []azureArea{
 		", network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableLocalAuth"},
 	{"Redis caches", "resources | where type =~ 'microsoft.cache/redis' | project " + thisResource +
 		", nonSSL = properties.enableNonSslPort, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
+	{"Service Bus and Event Hubs", "resources | where type in~ ('microsoft.servicebus/namespaces', 'microsoft.eventhub/namespaces') | project " + thisResource +
+		", disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
-		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled"},
+		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess)"},
 	{"AKS clusters", "resources | where type =~ 'microsoft.containerservice/managedclusters' | project " + thisResource +
 		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges"},
 	{"web apps", "resources | where type =~ 'microsoft.web/sites' | project " + thisResource +
-		", https = properties.httpsOnly, tls = tostring(properties.siteConfig.minTlsVersion), ftps = tostring(properties.siteConfig.ftpsState)"},
+		", https = properties.httpsOnly, tls = tostring(properties.siteConfig.minTlsVersion), ftps = tostring(properties.siteConfig.ftpsState), remoteDebug = properties.siteConfig.remoteDebuggingEnabled"},
 	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
 		" | where role in ('" + ownerRole + "', '" + accessAdminRole + "') | project id, name, role, scope = tolower(tostring(properties.scope)), who = tostring(properties.principalId), kind = tostring(properties.principalType)"},
 	{"Defender plans", "securityresources | where type =~ 'microsoft.security/pricings' | project id, name, subscription = subscriptionId, tier = tostring(properties.pricingTier)"},
@@ -71,6 +73,7 @@ type azureRow struct {
 	Public           *bool  `json:"public"`
 	HTTPS            *bool  `json:"https"`
 	Keys             *bool  `json:"keys"`
+	CrossTenant      *bool  `json:"crossTenant"`
 	Purge            *bool  `json:"purge"`
 	SoftDelete       *bool  `json:"softDelete"`
 	RBAC             *bool  `json:"rbac"`
@@ -78,6 +81,7 @@ type azureRow struct {
 	DisableLocalAuth *bool  `json:"disableLocalAuth"`
 	Anonymous        *bool  `json:"anonymous"`
 	Admin            *bool  `json:"admin"`
+	RemoteDebug      *bool  `json:"remoteDebug"`
 	TLS              string `json:"tls"`
 	FTPS             string `json:"ftps"`
 	NetPolicy        string `json:"netPolicy"`
@@ -386,6 +390,9 @@ func (d *azureData) findings() []Finding {
 		}),
 		storage(storageNetwork, d.networkOpen),
 		storage(storageKeys, func(r azureRow) (verdict, Resource) { return d.must(r.Keys, false, wrong, r, "") }),
+		storage(storageCrossTenant, func(r azureRow) (verdict, Resource) {
+			return d.must(r.CrossTenant, false, unsure, r, "Cross-tenant object replication is allowed")
+		}),
 		look(diskPublic, "managed disk", "managed disks", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.NetPolicy, []string{"DenyAll", "AllowPrivate"}, []string{"AllowAll"}, r)
 		}),
@@ -458,8 +465,20 @@ func (d *azureData) findings() []Finding {
 		look(redisNetwork, "Redis cache", "Redis caches", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
+		look(messagingAuth, "messaging namespace", "Service Bus and Event Hubs", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local SAS key authentication is enabled")
+		}),
+		look(messagingTLS, "messaging namespace", "Service Bus and Event Hubs", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1"}, r)
+		}),
+		look(messagingNetwork, "messaging namespace", "Service Bus and Event Hubs", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
 		look(registryAnonymous, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Anonymous, false, unsure, r, "") }),
 		look(registryAdmin, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Admin, false, unsure, r, "") }),
+		look(registryNetwork, "container registry", "container registries", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
 		look(aksRBAC, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
 			return d.must(r.RBAC, true, unsure, r, "Kubernetes RBAC is off")
 		}),
@@ -510,6 +529,9 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(webFTPS, "web app", "web apps", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.FTPS, []string{"Disabled", "FtpsOnly"}, []string{"AllAllowed"}, r)
+		}),
+		look(webRemoteDebug, "web app", "web apps", func(r azureRow) (verdict, Resource) {
+			return d.must(r.RemoteDebug, false, unsure, r, "Remote debugging is turned on")
 		}),
 	}
 	return append(out, d.access()...)
