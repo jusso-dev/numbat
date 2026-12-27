@@ -712,6 +712,9 @@ func buildDemoSnapshot() *Snapshot {
 			AuthenticatorState:           "enabled",
 			AuthenticatorAppContext:      &authCtxOn,
 			AuthenticatorLocationContext: &authCtxOn,
+			Fido2State:                   "enabled",
+			EmailOTPState:                "disabled",
+			EmailOTPExternalState:        "disabled",
 		},
 		CrossTenant: CrossTenantSummary{
 			IsServiceDefault:                    &ctServiceDefault,

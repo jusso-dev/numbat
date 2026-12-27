@@ -908,6 +908,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-WEAK-MFA-METHODS":    "fail",
 		"M365-ENTRA-AUTH-MIGRATION":      "pass",
 		"M365-ENTRA-AUTH-CONTEXT":        "pass",
+		"M365-ENTRA-FIDO2-ENABLED":       "pass",
+		"M365-ENTRA-EMAIL-OTP":           "pass",
 		"M365-ENTRA-GUEST-ADMINS":        "pass",
 		"M365-DEFENDER-SENSORS":          "fail",
 		"M365-DEFENDER-ALERTS":           "fail",
@@ -935,8 +937,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 15 || total != 48 {
-		t.Errorf("demo counts: got %d of %d failing, want 15 of 48", failed, total)
+	if failed != 15 || total != 50 {
+		t.Errorf("demo counts: got %d of %d failing, want 15 of 50", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1462,6 +1464,67 @@ func TestSharePointDomainRestrictionCheck(t *testing.T) {
 		snap := syncTenant(t, map[string]string{spoPath: ""}, nil)
 		if f := finding(snap, "M365-SPO-DOMAIN-RESTRICTION"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "SharePointTenantSettings.Read.All") {
 			t.Errorf("got %+v, want not_assessed citing SharePointTenantSettings.Read.All", f)
+		}
+	})
+}
+
+func TestEntraFido2AndEmailOTPChecks(t *testing.T) {
+	const authPath = graph1 + "policies/authenticationMethodsPolicy"
+	for _, tc := range []struct {
+		name, body, wantFido2, wantEmail string
+	}{
+		{
+			name:      "fido2 enabled and email otp disabled both pass",
+			body:      `{"authenticationMethodConfigurations":[{"id":"Fido2","state":"enabled"},{"id":"Email","state":"disabled","allowExternalIdToUseEmailOtp":"disabled"}]}`,
+			wantFido2: "pass", wantEmail: "pass",
+		},
+		{
+			name:      "fido2 disabled and email otp enabled both fail",
+			body:      `{"authenticationMethodConfigurations":[{"id":"Fido2","state":"disabled"},{"id":"Email","state":"enabled","allowExternalIdToUseEmailOtp":"disabled"}]}`,
+			wantFido2: "fail", wantEmail: "fail",
+		},
+		{
+			name:      "external email otp default fails even when state disabled",
+			body:      `{"authenticationMethodConfigurations":[{"id":"Fido2","state":"enabled"},{"id":"Email","state":"disabled","allowExternalIdToUseEmailOtp":"default"}]}`,
+			wantFido2: "pass", wantEmail: "fail",
+		},
+		{
+			name:      "external email otp enabled fails even when state disabled",
+			body:      `{"authenticationMethodConfigurations":[{"id":"Email","state":"disabled","allowExternalIdToUseEmailOtp":"enabled"}]}`,
+			wantFido2: "not_assessed", wantEmail: "fail",
+		},
+		{
+			name:      "unknownFutureValue external email otp is not_assessed",
+			body:      `{"authenticationMethodConfigurations":[{"id":"Fido2","state":"custom"},{"id":"Email","state":"disabled","allowExternalIdToUseEmailOtp":"unknownFutureValue"}]}`,
+			wantFido2: "not_assessed", wantEmail: "not_assessed",
+		},
+		{
+			name:      "omitted external email otp when state disabled is not_assessed",
+			body:      `{"authenticationMethodConfigurations":[{"id":"Email","state":"disabled"}]}`,
+			wantFido2: "not_assessed", wantEmail: "not_assessed",
+		},
+		{
+			name:      "omitted state when external email otp disabled is not_assessed",
+			body:      `{"authenticationMethodConfigurations":[{"id":"Email","allowExternalIdToUseEmailOtp":"disabled"}]}`,
+			wantFido2: "not_assessed", wantEmail: "not_assessed",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{authPath: tc.body}, nil)
+			if f := finding(snap, "M365-ENTRA-FIDO2-ENABLED"); f.Status != tc.wantFido2 {
+				t.Errorf("fido2: got %s (%s), want %s", f.Status, f.CurrentValue, tc.wantFido2)
+			}
+			if f := finding(snap, "M365-ENTRA-EMAIL-OTP"); f.Status != tc.wantEmail {
+				t.Errorf("email otp: got %s (%s), want %s", f.Status, f.CurrentValue, tc.wantEmail)
+			}
+		})
+	}
+	t.Run("403 reports not_assessed citing permission", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{authPath: ""}, nil)
+		for _, id := range []string{"M365-ENTRA-FIDO2-ENABLED", "M365-ENTRA-EMAIL-OTP"} {
+			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
+				t.Errorf("%s: got %+v, want not_assessed citing Policy.Read.All", id, f)
+			}
 		}
 	})
 }

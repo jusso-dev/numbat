@@ -716,6 +716,9 @@ export interface M365Snapshot {
     authenticator_state?: string
     authenticator_app_context?: boolean
     authenticator_location_context?: boolean
+    fido2_state?: string
+    email_otp_state?: string
+    email_otp_external_state?: string
   }
   cross_tenant?: {
     is_service_default?: boolean

@@ -342,7 +342,33 @@ func weakMethodSummary(a m365.AuthMethodsSummary) string {
 			authCtx = "Unrecognised (" + st + ")"
 		}
 	}
-	return fmt.Sprintf("SMS: %s. Voice: %s. Unified policy migration: %s. Authenticator context: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers), migration, authCtx)
+	fido2 := notReported
+	if raw := strings.TrimSpace(a.Fido2State); raw != "" {
+		switch strings.ToLower(raw) {
+		case "enabled":
+			fido2 = "enabled"
+		case "disabled":
+			fido2 = "disabled"
+		default:
+			fido2 = "Unrecognised (" + raw + ")"
+		}
+	}
+	emailOTP := notReported
+	stRaw := strings.TrimSpace(a.EmailOTPState)
+	extRaw := strings.TrimSpace(a.EmailOTPExternalState)
+	st := strings.ToLower(stRaw)
+	ext := strings.ToLower(extRaw)
+	switch {
+	case st == "enabled" || ext == "enabled" || ext == "default":
+		emailOTP = "enabled"
+	case st == "disabled" && ext == "disabled":
+		emailOTP = "disabled"
+	case st != "" && st != "disabled":
+		emailOTP = "Unrecognised (" + stRaw + ")"
+	case ext != "" && ext != "disabled":
+		emailOTP = "Unrecognised (" + extRaw + ")"
+	}
+	return fmt.Sprintf("SMS: %s. Voice: %s. Unified policy migration: %s. Authenticator context: %s. FIDO2/passkeys: %s. Email OTP: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers), migration, authCtx, fido2, emailOTP)
 }
 
 func crossTenantSettingWording(accessType string, allUsersTarget *bool, isServiceDefault *bool, defaultText string) string {

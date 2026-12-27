@@ -1162,4 +1162,16 @@ describe('M365Page', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'SharePoint' }))
     expect(within(screen.getByRole('row', { name: /External sharing domain restrictions/ })).getByText('Allowlist (2 domains)')).not.toHaveClass('text-critical')
   })
+
+  it('shows FIDO2 security keys and Email OTP states on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, authentication_methods: ok },
+      auth_methods: { fido2_state: 'enabled', email_otp_state: 'disabled', email_otp_external_state: 'default' },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /FIDO2 security keys and passkeys/ })).getByText('Enabled')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Email one-time passcode/ })).getByText('Enabled for external ID (default)')).toHaveClass('text-critical')
+  })
 })

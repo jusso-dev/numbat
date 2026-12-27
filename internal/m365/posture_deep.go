@@ -86,6 +86,9 @@ type AuthMethodsSummary struct {
 	AuthenticatorState           string   `json:"authenticator_state,omitempty"`
 	AuthenticatorAppContext      *bool    `json:"authenticator_app_context,omitempty"`
 	AuthenticatorLocationContext *bool    `json:"authenticator_location_context,omitempty"`
+	Fido2State                   string   `json:"fido2_state,omitempty"`
+	EmailOTPState                string   `json:"email_otp_state,omitempty"`
+	EmailOTPExternalState        string   `json:"email_otp_external_state,omitempty"`
 }
 
 // SharePointSummary holds tenant-wide SharePoint and OneDrive sharing, legacy auth, idle sign-out and sync settings.
@@ -531,6 +534,7 @@ func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error
 				DisplayAppInformationRequiredState      *authMethodFeatureConfig `json:"displayAppInformationRequiredState"`
 				DisplayLocationInformationRequiredState *authMethodFeatureConfig `json:"displayLocationInformationRequiredState"`
 			} `json:"featureSettings"`
+			AllowExternalIdToUseEmailOtp string `json:"allowExternalIdToUseEmailOtp"`
 		} `json:"authenticationMethodConfigurations"`
 	}
 	if err := g.get(ctx, "/v1.0/policies/authenticationMethodsPolicy", &resp); err != nil {
@@ -548,6 +552,15 @@ func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error
 				sum.AuthenticatorAppContext = judgeAuthFeatureAllUsers(cfg.FeatureSettings.DisplayAppInformationRequiredState)
 				sum.AuthenticatorLocationContext = judgeAuthFeatureAllUsers(cfg.FeatureSettings.DisplayLocationInformationRequiredState)
 			}
+			continue
+		}
+		if id == "fido2" {
+			sum.Fido2State = strings.TrimSpace(cfg.State)
+			continue
+		}
+		if id == "email" {
+			sum.EmailOTPState = strings.TrimSpace(cfg.State)
+			sum.EmailOTPExternalState = strings.TrimSpace(cfg.AllowExternalIdToUseEmailOtp)
 			continue
 		}
 		if id != "sms" && id != "voice" {
@@ -1214,6 +1227,66 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		findings = append(findings, authContext)
 	default:
 		addWithState(AreaAuthMethods, "pass", "Microsoft Authenticator shows application name and geographic location context for all users.", authContext)
+	}
+
+	// 2c-ii. FIDO2 security keys and passkeys enabled in unified policy.
+	fido2 := M365Finding{
+		CheckID:     "M365-ENTRA-FIDO2-ENABLED",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Enable FIDO2 security keys and passkeys in Entra ID",
+		Remediation: "In Microsoft Entra admin centre, under Protection > Authentication methods > Passkey (FIDO2), enable the method so administrators and staff can enrol phishing-resistant passkeys or hardware security keys.",
+		Frameworks:  []string{"Essential Eight: multi-factor authentication", "CIS M365 5.2.3"},
+	}
+	switch {
+	case s.Coverage[AreaAuthMethods].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaAuthMethods, fido2))
+	default:
+		switch strings.ToLower(strings.TrimSpace(s.AuthMethods.Fido2State)) {
+		case "enabled":
+			addWithState(AreaAuthMethods, "pass", "FIDO2 security keys and passkeys are enabled in the authentication methods policy.", fido2)
+		case "disabled":
+			addWithState(AreaAuthMethods, "fail", "FIDO2 security keys and passkeys are disabled in the authentication methods policy.", fido2)
+		default:
+			fido2.Status = "not_assessed"
+			fido2.CurrentValue = "Microsoft Graph did not return a recognised Fido2 authentication method state."
+			fido2.Remediation = "Verify the app has Policy.Read.All (or Policy.Read.AuthenticationMethod) with admin consent, then sync again."
+			findings = append(findings, fido2)
+		}
+	}
+
+	// 2c-iii. Email one-time passcode authentication disabled for internal and external users.
+	emailOTP := M365Finding{
+		CheckID:     "M365-ENTRA-EMAIL-OTP",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Disable email one-time passcode authentication in Entra ID",
+		Remediation: "In Microsoft Entra admin centre, under Protection > Authentication methods > Email OTP, disable email OTP and set allowExternalIdToUseEmailOtp to disabled so sign-in codes are not sent over email.",
+		Frameworks:  []string{"CIS M365 5.2.3"},
+	}
+	switch {
+	case s.Coverage[AreaAuthMethods].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaAuthMethods, emailOTP))
+	default:
+		st := strings.ToLower(strings.TrimSpace(s.AuthMethods.EmailOTPState))
+		extRaw := strings.TrimSpace(s.AuthMethods.EmailOTPExternalState)
+		ext := strings.ToLower(extRaw)
+		extEnabled := ext == "enabled" || ext == "default"
+		switch {
+		case st == "enabled" && extEnabled:
+			addWithState(AreaAuthMethods, "fail", fmt.Sprintf("Email one-time passcode authentication is enabled, and external ID email one-time passcodes are enabled (allowExternalIdToUseEmailOtp is %s).", extRaw), emailOTP)
+		case st == "enabled":
+			addWithState(AreaAuthMethods, "fail", "Email one-time passcode authentication is enabled.", emailOTP)
+		case extEnabled:
+			addWithState(AreaAuthMethods, "fail", fmt.Sprintf("External ID email one-time passcodes are enabled (allowExternalIdToUseEmailOtp is %s).", extRaw), emailOTP)
+		case st == "disabled" && ext == "disabled":
+			addWithState(AreaAuthMethods, "pass", "Email one-time passcode authentication is disabled for internal and external users.", emailOTP)
+		default:
+			emailOTP.Status = "not_assessed"
+			emailOTP.CurrentValue = "Microsoft Graph did not return a recognised Email OTP state and allowExternalIdToUseEmailOtp setting."
+			emailOTP.Remediation = "Verify the app has Policy.Read.All (or Policy.Read.AuthenticationMethod) with admin consent, then sync again."
+			findings = append(findings, emailOTP)
+		}
 	}
 
 	// 2d. Guest accounts holding Entra ID directory roles.

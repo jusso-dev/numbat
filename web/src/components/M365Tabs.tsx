@@ -132,6 +132,31 @@ function renderAuthenticatorContext(am: M365Snapshot['auth_methods']): ReactNode
   return notReported
 }
 
+function renderFido2State(raw: string | undefined): ReactNode {
+  const trimmed = raw?.trim()
+  if (!trimmed) return notReported
+  const lower = trimmed.toLowerCase()
+  if (lower === 'enabled') return 'Enabled'
+  if (lower === 'disabled') return <span className={bad}>Disabled</span>
+  return <span className={warn}>Unrecognised ({trimmed})</span>
+}
+
+function renderEmailOTPState(am: M365Snapshot['auth_methods']): ReactNode {
+  const stRaw = am?.email_otp_state?.trim() ?? ''
+  const extRaw = am?.email_otp_external_state?.trim() ?? ''
+  const st = stRaw.toLowerCase()
+  const ext = extRaw.toLowerCase()
+  if (st === 'enabled' && (ext === 'enabled' || ext === 'default')) {
+    return <span className={bad}>Enabled (internal and external)</span>
+  }
+  if (st === 'enabled') return <span className={bad}>Enabled</span>
+  if (ext === 'enabled' || ext === 'default') return <span className={bad}>Enabled for external ID ({extRaw})</span>
+  if (st === 'disabled' && ext === 'disabled') return 'Disabled'
+  if (st && st !== 'disabled') return <span className={warn}>Unrecognised ({stRaw})</span>
+  if (ext && ext !== 'disabled') return <span className={warn}>Unrecognised ({extRaw})</span>
+  return notReported
+}
+
 function renderUserConsentPolicy(policy: M365Snapshot['entra_policy']): ReactNode {
   if (!policy?.permission_grant_policies_known || !Array.isArray(policy.permission_grant_policies_assigned)) {
     return notReported
@@ -700,6 +725,14 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Microsoft Authenticator push context</td>
                   <td data-label="Current state">{renderAuthenticatorContext(authMethods)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">FIDO2 security keys and passkeys</td>
+                  <td data-label="Current state">{renderFido2State(authMethods?.fido2_state)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Email one-time passcode</td>
+                  <td data-label="Current state">{renderEmailOTPState(authMethods)}</td>
                 </tr>
               </Table>
             )}

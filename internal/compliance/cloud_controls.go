@@ -152,7 +152,9 @@ func entraNoWeakMFAMethods(f *facts) assessment {
 		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-WEAK-MFA-METHODS", label: "Weak MFA methods (SMS and Voice)"},
 		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-AUTH-MIGRATION", label: "Unified authentication methods policy migration"},
 		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-AUTH-CONTEXT", label: "Microsoft Authenticator app and location context"},
-	}, "Microsoft Entra ID: SMS and Voice MFA are not enabled for all users, migration to the unified authentication methods policy is complete, and Microsoft Authenticator displays app name and location context for all users.")
+		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-FIDO2-ENABLED", label: "FIDO2 security keys and passkeys"},
+		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-EMAIL-OTP", label: "Email one-time passcode authentication"},
+	}, "Microsoft Entra ID: SMS and Voice MFA are not enabled for all users, migration to the unified authentication methods policy is complete, Microsoft Authenticator displays app name and location context for all users, FIDO2 security keys and passkeys are enabled, and email one-time passcodes are disabled.")
 }
 
 func defenderSensorsAndAlerts(f *facts) assessment {
