@@ -46,7 +46,7 @@ func sampleAzure(now time.Time) *Snapshot {
 				{Name: "kv-sccs-prod", Group: "rg-shared", Subscription: prod, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled", Fallback: "Deny"},
 				{Name: "kv-sccs-dev", Group: "rg-dev", Subscription: dev, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled"},
 			},
-			"virtual machines":             {{Name: "vm-portal-01", Group: "rg-web", Subscription: prod}},
+			"virtual machines":             {{Name: "vm-portal-01", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true)}},
 			"SQL servers":                  {{Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true), TLS: "1.2"}},
 			"PostgreSQL and MySQL servers": {{Name: "pg-analytics-prod", Group: "rg-data", Subscription: prod, Network: "Disabled"}},
 			"Cosmos DB accounts":           {{Name: "cosmos-citizen-events", Group: "rg-data", Subscription: prod, Network: "Disabled", DisableLocalAuth: yes(true)}},
@@ -110,8 +110,8 @@ func sampleDevOps(now time.Time) *Snapshot {
 		connections: []devopsConnection{link("Production subscription", "azurerm", "ServicePrincipal", on), link("Development subscription", "azurerm", "WorkloadIdentityFederation", off), link("Container registry", "dockerregistry", "UsernamePassword", off)},
 		variables:   []devopsVariables{{project: "Records", ID: 4, Name: "records-release"}},
 		repositories: []devopsRepository{
-			{project: "Citizen portal", Name: "portal", Default: "refs/heads/main", reviewed: true, separate: true, resetVotes: on}, {project: "Citizen portal", Name: "infrastructure", Default: "refs/heads/main"},
-			{project: "Records", Name: "records-api", Default: "refs/heads/main", reviewed: true, separate: true, resetVotes: on}, {project: "Open data", Name: "datasets", Default: "refs/heads/main", reviewed: true, resetVotes: off},
+			{project: "Citizen portal", Name: "portal", Default: "refs/heads/main", reviewed: true, separate: true, resetVotes: on, commentsResolved: true}, {project: "Citizen portal", Name: "infrastructure", Default: "refs/heads/main"},
+			{project: "Records", Name: "records-api", Default: "refs/heads/main", reviewed: true, separate: true, resetVotes: on, commentsResolved: true}, {project: "Open data", Name: "datasets", Default: "refs/heads/main", reviewed: true, resetVotes: off, commentsResolved: true},
 		},
 	}
 	return &Snapshot{Service: DevOps, Mode: "sample", SyncedAt: now.UTC(), Scope: []string{"southerncross"}, Findings: d.findings(), Advice: []Advice{}}

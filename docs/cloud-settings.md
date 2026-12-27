@@ -19,7 +19,7 @@ Numbat checks:
 | --- | --- |
 | Network | No network security group lets the internet reach remote access, databases or file shares, and public network interfaces sit behind a network security group |
 | Storage | No anonymous access, encrypted connections only with TLS 1.2 or newer, and access limited to the networks that need it. Nothing opens with a key |
-| Compute | Managed disks do not allow public network access |
+| Compute | Managed disks do not allow public network access, and virtual machines turn on encryption at host and Trusted Launch with Secure Boot and vTPM |
 | Secrets | Deleted secrets can be recovered (soft delete and purge protection), key vaults use Azure RBAC, and they only answer the networks that need them |
 | Databases | SQL, PostgreSQL, MySQL and Cosmos DB servers have no public address, SQL servers require TLS 1.2 or newer and only accept sign-ins from Entra ID, Cosmos DB accounts disable local master keys, and Redis caches close port 6379, require TLS 1.2 or newer and have no public address |
 | Containers | Images cannot be downloaded without signing in, registries have no shared administrator, and AKS clusters enable RBAC, disable local admin accounts and keep the API server private or IP-restricted |
@@ -38,6 +38,7 @@ It also lists what Defender for Cloud itself recommends.
 - **If Numbat cannot see a single subscription, it says so.** It does not show an empty list as good news.
 - **Firewall rules inside SQL servers are not read.** A server with a public address can still have those in front of it.
 - **Web app TLS and FTP settings can come back empty.** In Azure Resource Graph, `siteConfig` properties (`minTlsVersion` and `ftpsState`) may be omitted depending on the API version or resource state. Numbat shows those as not known, never as passed.
+- **Virtual machine security profile properties can be omitted.** Older virtual machines or API versions may omit `encryptionAtHost`, `securityType` or `uefiSettings`. Numbat reports those as not known, never as passed.
 
 ## Azure DevOps
 
@@ -52,13 +53,13 @@ Numbat checks that:
 | Area | What should be true |
 | --- | --- |
 | Projects | No project is public |
-| Code | Every change to the default branch of a repository needs a reviewer, whoever changed it last cannot be the one who approves it, and approvals reset when new commits are pushed |
+| Code | Every change to the default branch of a repository needs a reviewer, whoever changed it last cannot be the one who approves it, approvals reset when new commits are pushed, and pull request comments must be resolved before merging |
 | Connections | Each pipeline has to be allowed to use a service connection, and connections to Azure have no stored secret |
 | Pipelines | Pipelines only reach their own project and the repositories that they name, builds of forks get no secrets, nobody can slip commands into a pipeline, and status badges require signing in |
 | Variables | Nothing in a variable group that is named like a password can be read |
 
 - A branch policy only counts when it stops a change, and when people cannot approve a pull request that they opened. Who may bypass the policies is not checked.
-- Resetting reviewer votes on new commits is only checked on repositories that already have a blocking reviewer policy. Missing settings are shown as not known, never as passed.
+- Resetting reviewer votes on new commits and comment resolution are only checked on repositories that already have a blocking reviewer policy. Missing settings are shown as not known, never as passed.
 - Azure DevOps only lists what the app may see, and does not say that there is more. Numbat says "that the app can see" for that reason. If it lists no repository at all, the result is not known.
 - To find passwords, Numbat looks at the name of a variable, and at whether it is locked. It never keeps or shows the value.
 - Policies of the whole organisation, under **Organisation settings**, **Policies**, are not checked yet.

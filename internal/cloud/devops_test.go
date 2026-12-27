@@ -58,6 +58,10 @@ func reviewers(scope, more string) string {
 	return `{"isEnabled":true,"isBlocking":true,"type":{"id":"` + reviewersPolicy + `"},"settings":{"minimumApproverCount":1,"creatorVoteCounts":false,"scope":[` + scope + `]}` + more + `}`
 }
 
+func comments(enabled, blocking, deleted bool, scope string) string {
+	return fmt.Sprintf(`{"isEnabled":%v,"isBlocking":%v,"isDeleted":%v,"type":{"id":"%s"},"settings":{"scope":[%s]}}`, enabled, blocking, deleted, commentPolicy, scope)
+}
+
 func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 	const settings, policies, endpoints, variables, allowed = "~build/generalsettings", "~policy/configurations", "~serviceendpoint/endpoints", "~distributedtask/variablegroups", "~pipelines/pipelinepermissions/endpoint/e1"
 	list := func(items ...string) string { return `{"value":[` + strings.Join(items, ",") + `]}` }
@@ -82,6 +86,15 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 		"reset votes mixed true false": {policies, list(strings.Replace(reviewers(main, ""), `"creatorVoteCounts":false`, `"creatorVoteCounts":false,"resetOnSourcePush":true`, 1), strings.Replace(reviewers(main, ""), `"creatorVoteCounts":false`, `"creatorVoteCounts":false,"resetOnSourcePush":false`, 1)), devopsResetVotes.ID, Fail},
 		"reset votes mixed true nil":   {policies, list(strings.Replace(reviewers(main, ""), `"creatorVoteCounts":false`, `"creatorVoteCounts":false,"resetOnSourcePush":true`, 1), reviewers(main, "")), devopsResetVotes.ID, NotKnown},
 		"reset votes mixed false nil":  {policies, list(strings.Replace(reviewers(main, ""), `"creatorVoteCounts":false`, `"creatorVoteCounts":false,"resetOnSourcePush":false`, 1), reviewers(main, "")), devopsResetVotes.ID, Fail},
+		"comments blocking passes":     {policies, list(reviewers(main, ""), comments(true, true, false, main)), devopsComments.ID, Pass},
+		"comments default branch pass": {policies, list(reviewers(main, ""), comments(true, true, false, `{"refName":null,"matchKind":"DefaultBranch","repositoryId":null}`)), devopsComments.ID, Pass},
+		"comments missing fails":       {"", "", devopsComments.ID, Fail},
+		"comments non-blocking fails":  {policies, list(reviewers(main, ""), comments(true, false, false, main)), devopsComments.ID, Fail},
+		"comments disabled fails":      {policies, list(reviewers(main, ""), comments(false, true, false, main)), devopsComments.ID, Fail},
+		"comments deleted fails":       {policies, list(reviewers(main, ""), comments(true, true, true, main)), devopsComments.ID, Fail},
+		"comments wrong branch fails":  {policies, list(reviewers(main, ""), comments(true, true, false, `{"refName":"refs/heads/release","matchKind":"Exact","repositoryId":"r1"}`)), devopsComments.ID, Fail},
+		"comments no reviewers":        {policies, list(comments(true, true, false, main)), devopsComments.ID, Nothing},
+		"comments unreadable":          {policies, "403", devopsComments.ID, NotKnown},
 		"no policy":                    {policies, list(), devopsReview.ID, Fail},
 		"for all repositories":         {policies, list(reviewers(`{"refName":"refs/heads/main","matchKind":"Exact","repositoryId":null}`, "")), devopsReview.ID, Pass},
 		"for default branches":         {policies, list(reviewers(`{"refName":null,"matchKind":"DefaultBranch","repositoryId":null}`, "")), devopsReview.ID, Pass},

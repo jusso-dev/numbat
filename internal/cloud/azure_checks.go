@@ -22,6 +22,12 @@ var (
 	diskPublic = Check{ID: "AZ-DISK-PUBLIC", Service: Azure, Area: "Compute", Severity: "high", Title: "Managed disks do not allow public network access", Problem: "Managed disks allow public network access",
 		Why: "Anyone who obtains a shared access link or sufficient disk permission can export a copy of the disk from anywhere on the internet.",
 		Fix: "In the disk, under Networking, turn off public access and choose private access or deny all network access.", Learn: "https://learn.microsoft.com/azure/virtual-machines/disks-enable-private-links-for-import-export-portal"}
+	vmEncryptionAtHost = Check{ID: "AZ-VM-ENCRYPTION-HOST", Service: Azure, Area: "Compute", Severity: "medium", Title: "Virtual machines turn on encryption at host", Problem: "Virtual machines do not encrypt disks at the host",
+		Why: "Without encryption at host, temporary disks and data written to host caches are not encrypted end to end on the host hardware.",
+		Fix: "Turn on encryption at host for the virtual machine, or redeploy it with encryptionAtHost set to true.", Learn: "https://learn.microsoft.com/azure/virtual-machines/disk-encryption"}
+	vmTrustedLaunch = Check{ID: "AZ-VM-TRUSTED-LAUNCH", Service: Azure, Area: "Compute", Severity: "medium", Title: "Virtual machines use Trusted Launch with Secure Boot and vTPM", Problem: "Virtual machines do not use Trusted Launch with Secure Boot and vTPM",
+		Why: "Without Trusted Launch, Secure Boot and vTPM, bootkits and tampered firmware are harder to prevent and detect.",
+		Fix: "Use a Generation 2 image with securityType set to TrustedLaunch (or ConfidentialVM), and turn on Secure Boot and vTPM.", Learn: "https://learn.microsoft.com/azure/virtual-machines/trusted-launch"}
 
 	remoteAccess = Check{ID: "AZ-NETWORK-REMOTE", Service: Azure, Area: "Network", Severity: "high", Title: "No network security group lets the internet reach remote access", Problem: "A network security group lets the internet reach remote access",
 		Why: "Ransomware groups look for open Remote Desktop and SSH all day, and try stolen passwords on them.",

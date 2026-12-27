@@ -104,7 +104,7 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 	rule := func(access string, priority int, source, port, more string) string {
 		return fmt.Sprintf(`{"name":"r%d","properties":{"access":%q,"direction":"Inbound","protocol":"Tcp","priority":%d,"sourceAddressPrefix":%q,"destinationPortRange":%q%s}}`, priority, access, priority, source, port, more)
 	}
-	const storage, disks, groups, nics, vaults, sql, ossdb, cosmos, redis, registries, aks, web = "microsoft.storage/storageaccounts", "microsoft.compute/disks", "microsoft.network/networksecuritygroups", "microsoft.network/networkinterfaces", "microsoft.keyvault/vaults", "microsoft.sql/servers", "microsoft.dbforpostgresql/flexibleservers", "microsoft.documentdb/databaseaccounts", "microsoft.cache/redis", "microsoft.containerregistry/registries", "microsoft.containerservice/managedclusters", "microsoft.web/sites"
+	const storage, vms, disks, groups, nics, vaults, sql, ossdb, cosmos, redis, registries, aks, web = "microsoft.storage/storageaccounts", "microsoft.compute/virtualmachines", "microsoft.compute/disks", "microsoft.network/networksecuritygroups", "microsoft.network/networkinterfaces", "microsoft.keyvault/vaults", "microsoft.sql/servers", "microsoft.dbforpostgresql/flexibleservers", "microsoft.documentdb/databaseaccounts", "microsoft.cache/redis", "microsoft.containerregistry/registries", "microsoft.containerservice/managedclusters", "microsoft.web/sites"
 	for name, c := range map[string]struct{ kind, row, check, want string }{
 		"anonymous access is allowed":            {storage, `,"public":true`, storagePublic.ID, Fail},
 		"it is not":                              {storage, `,"public":false`, storagePublic.ID, Pass},
@@ -129,6 +129,19 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 		"disk netPolicy empty is unknown":        {disks, `,"netPolicy":""`, diskPublic.ID, NotKnown},
 		"disk netPolicy unknown is not known":    {disks, `,"netPolicy":"Custom"`, diskPublic.ID, NotKnown},
 		"disk netPolicy omitted is unknown":      {disks, ``, diskPublic.ID, NotKnown},
+		"vm host encryption enabled passes":      {vms, `,"hostEncryption":true`, vmEncryptionAtHost.ID, Pass},
+		"vm host encryption disabled fails":      {vms, `,"hostEncryption":false`, vmEncryptionAtHost.ID, Fail},
+		"vm host encryption null is unknown":     {vms, `,"hostEncryption":null`, vmEncryptionAtHost.ID, NotKnown},
+		"vm host encryption omitted is unknown":  {vms, ``, vmEncryptionAtHost.ID, NotKnown},
+		"vm trusted launch both enabled passes":  {vms, `,"securityType":"TrustedLaunch","secureBoot":true,"vTpm":true`, vmTrustedLaunch.ID, Pass},
+		"vm confidential both enabled passes":    {vms, `,"securityType":"ConfidentialVM","secureBoot":true,"vTpm":true`, vmTrustedLaunch.ID, Pass},
+		"vm standard security type fails":        {vms, `,"securityType":"Standard"`, vmTrustedLaunch.ID, Fail},
+		"vm trusted launch no secure boot fails": {vms, `,"securityType":"TrustedLaunch","secureBoot":false,"vTpm":true`, vmTrustedLaunch.ID, Fail},
+		"vm trusted launch no vtpm fails":        {vms, `,"securityType":"TrustedLaunch","secureBoot":true,"vTpm":false`, vmTrustedLaunch.ID, Fail},
+		"vm trusted launch off beats nil":        {vms, `,"securityType":"TrustedLaunch","secureBoot":false,"vTpm":null`, vmTrustedLaunch.ID, Fail},
+		"vm trusted launch nil vtpm unknown":     {vms, `,"securityType":"TrustedLaunch","secureBoot":true,"vTpm":null`, vmTrustedLaunch.ID, NotKnown},
+		"vm trusted launch omitted is unknown":   {vms, ``, vmTrustedLaunch.ID, NotKnown},
+		"vm unknown security type is unknown":    {vms, `,"securityType":"FutureType"`, vmTrustedLaunch.ID, NotKnown},
 		"Remote Desktop for all":                 {groups, rules(rule("Allow", 100, "*", "3389", "")), remoteAccess.ID, Fail},
 		"in a range":                             {groups, rules(rule("Allow", 100, "Internet", "3000-4000", "")), remoteAccess.ID, Fail},
 		"in a list":                              {groups, rules(rule("Allow", 100, "", "", `,"sourceAddressPrefixes":["10.0.0.0/8","0.0.0.0/0"],"destinationPortRanges":["443","22"]`)), remoteAccess.ID, Fail},
@@ -247,7 +260,7 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 			t.Errorf("%s: %+v", name, got)
 		}
 		switch c.check {
-		case vaultSoftDelete.ID, cosmosKeys.ID, redisSSL.ID, aksRBAC.ID, aksLocalAccounts.ID:
+		case vaultSoftDelete.ID, cosmosKeys.ID, redisSSL.ID, aksRBAC.ID, aksLocalAccounts.ID, vmEncryptionAtHost.ID:
 			if got.Status == NotKnown && (len(got.Unsure) != 1 || got.Unsure[0].Note != "") {
 				t.Errorf("%s: unsure resource should not carry a failure note: %+v", name, got.Unsure)
 			}
@@ -300,6 +313,7 @@ func TestWhatCannotBeReadIsNotGood(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 	f.fails["microsoft.storage/storageaccounts"] = http.StatusForbidden
+	f.fails["microsoft.compute/virtualmachines"] = http.StatusForbidden
 	f.fails["microsoft.dbforpostgresql/flexibleservers"] = http.StatusForbidden
 	f.fails["microsoft.documentdb/databaseaccounts"] = http.StatusForbidden
 	f.fails["microsoft.cache/redis"] = http.StatusForbidden
@@ -313,11 +327,12 @@ func TestWhatCannotBeReadIsNotGood(t *testing.T) {
 	if got := result(t, snap, storagePublic.ID); got.Status != NotKnown || !strings.Contains(got.Found, "not allowed to read") || snap.Unread["storage accounts"] == "" {
 		t.Errorf("%+v, %v", got, snap.Unread)
 	}
-	for _, id := range []string{ossDBNetwork.ID, cosmosNetwork.ID, cosmosKeys.ID, redisSSL.ID, redisTLS.ID, redisNetwork.ID, aksRBAC.ID, aksLocalAccounts.ID, aksAPIAccess.ID} {
+	for _, id := range []string{vmEncryptionAtHost.ID, vmTrustedLaunch.ID, ossDBNetwork.ID, cosmosNetwork.ID, cosmosKeys.ID, redisSSL.ID, redisTLS.ID, redisNetwork.ID, aksRBAC.ID, aksLocalAccounts.ID, aksAPIAccess.ID} {
 		if got := result(t, snap, id); got.Status != NotKnown {
 			t.Errorf("%s on forbidden query: %+v", id, got)
 		}
 	}
+	delete(f.fails, "microsoft.compute/virtualmachines")
 	delete(f.fails, "microsoft.dbforpostgresql/flexibleservers")
 	delete(f.fails, "microsoft.documentdb/databaseaccounts")
 	delete(f.fails, "microsoft.cache/redis")

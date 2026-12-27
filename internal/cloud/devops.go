@@ -32,6 +32,9 @@ var (
 	devopsResetVotes = Check{ID: "DO-REPO-RESET-VOTES", Service: DevOps, Area: "Code", Severity: "medium", Title: "Review approvals reset when new commits are pushed", Problem: "Review approvals stay valid after new commits are pushed",
 		Why: "Someone can push unreviewed changes after a colleague approves a pull request, and merge them without another review.",
 		Fix: "In the branch policies of the default branch, turn on Reset reviewer votes when there are new changes.", Learn: "https://learn.microsoft.com/azure/devops/repos/git/branch-policies#require-a-minimum-number-of-reviewers"}
+	devopsComments = Check{ID: "DO-REPO-COMMENTS", Service: DevOps, Area: "Code", Severity: "low", Title: "Pull request comments must be resolved before merging", Problem: "Pull requests can be merged with unresolved comments",
+		Why: "Security or correctness feedback raised by a reviewer can be ignored and merged straight into the default branch.",
+		Fix: "In the branch policies of the default branch, turn on Check for comment resolution and make it required.", Learn: "https://learn.microsoft.com/azure/devops/repos/git/branch-policies#check-for-comment-resolution"}
 	devopsConnections = Check{ID: "DO-CONNECTION-OPEN", Service: DevOps, Area: "Connections", Severity: "high", Title: "A pipeline has to be allowed to use a service connection", Problem: "Any pipeline can use a service connection",
 		Why: "Whoever can add a pipeline can then reach whatever the connection opens, such as your Azure subscription.",
 		Fix: "In the service connection, under Security, restrict the permission. Then allow the pipelines that need it.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/library/service-endpoints"}
@@ -55,8 +58,11 @@ var (
 		Fix: "Under Project settings, Pipelines, Settings, turn on Disable anonymous access to badges.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/security/misc"}
 )
 
-// reviewersPolicy is the kind of branch policy that asks for a number of reviewers. It is the same in every organisation.
-const reviewersPolicy = "fa4e907d-c16b-4a4c-9dfa-4906e5d171dd"
+// Branch policy type IDs are the same in every Azure DevOps organisation.
+const (
+	reviewersPolicy = "fa4e907d-c16b-4a4c-9dfa-4906e5d171dd"
+	commentPolicy   = "c6a1889d-b943-4856-b76f-9e46bb6b0df2"
+)
 
 // DevOpsConfig is an organisation in Azure DevOps. Numbat signs in to it with the same app as to Azure.
 type DevOpsConfig struct {
@@ -104,6 +110,7 @@ type devopsRepository struct {
 	reviewed, separate bool // somebody has to approve a change, and that cannot be who made it last
 	resetVotes         *bool
 	resetUnknown       bool
+	commentsResolved   bool
 	ID                 string `json:"id"`
 	Name               string `json:"name"`
 	Default            string `json:"defaultBranch"`
@@ -144,12 +151,8 @@ type devopsPolicy struct {
 	} `json:"settings"`
 }
 
-// protects reports whether a policy asks for an approval of every pull request to the default branch of a repository, by somebody
-// who did not open it.
-func (p *devopsPolicy) protects(r *devopsRepository) bool {
-	if !p.Enabled || !p.Blocking || p.Deleted || p.Type.ID != reviewersPolicy || p.Settings.Approvers < 1 || p.Settings.OwnCounts {
-		return false
-	}
+// coversBranch reports whether a policy's scope applies to the default branch of a repository.
+func (p *devopsPolicy) coversBranch(r *devopsRepository) bool {
 	for _, s := range p.Settings.Scope {
 		if s.Repository != nil && !strings.EqualFold(*s.Repository, r.ID) {
 			continue
@@ -168,6 +171,20 @@ func (p *devopsPolicy) protects(r *devopsRepository) bool {
 		}
 	}
 	return false
+}
+
+// protects reports whether a policy asks for an approval of every pull request to the default branch of a repository, by somebody
+// who did not open it.
+func (p *devopsPolicy) protects(r *devopsRepository) bool {
+	if !p.Enabled || !p.Blocking || p.Deleted || p.Type.ID != reviewersPolicy || p.Settings.Approvers < 1 || p.Settings.OwnCounts {
+		return false
+	}
+	return p.coversBranch(r)
+}
+
+// requiresResolvedComments reports whether a blocking policy requires pull request comments to be resolved on the default branch.
+func (p *devopsPolicy) requiresResolvedComments(r *devopsRepository) bool {
+	return p.Enabled && p.Blocking && !p.Deleted && strings.EqualFold(p.Type.ID, commentPolicy) && p.coversBranch(r)
 }
 
 // secretName is what people call a variable that should be secret.
@@ -261,7 +278,11 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 				}
 				r.project = p.Name
 				for i := range policies {
-					if x := &policies[i]; x.protects(&r) {
+					x := &policies[i]
+					if x.requiresResolvedComments(&r) {
+						r.commentsResolved = true
+					}
+					if x.protects(&r) {
 						r.reviewed, r.separate = true, r.separate || x.Settings.NoLastPush || x.Settings.Approvers > 1
 						// Every protecting policy must reset votes; false beats unsure, unsure beats true.
 						switch {
@@ -371,6 +392,10 @@ func (d *devopsData) findings() []Finding {
 					return unsure, r.at()
 				}
 				return good, r.at()
+			}), d.failed["repositories"]),
+		partly(judge(devopsComments, "repository with reviewers", "repositories with reviewers", slices.DeleteFunc(slices.Clone(d.repositories), func(r devopsRepository) bool { return !r.reviewed }), nil,
+			func(r devopsRepository) (verdict, Resource) {
+				return map[bool]verdict{true: good, false: wrong}[r.commentsResolved], r.at()
 			}), d.failed["repositories"]),
 		partly(judge(devopsConnections, "service connection that the app can see", "service connections that the app can see", d.connections, nil, func(c devopsConnection) (verdict, Resource) {
 			at := Resource{ID: c.ID, Name: c.Name, Where: c.project, Note: c.Type}
