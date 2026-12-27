@@ -59,6 +59,12 @@ var (
 	firewallThreatIntel = Check{ID: "AZ-FIREWALL-THREATINTEL", Service: Azure, Area: "Network", Severity: "medium", Title: "Azure Firewalls block known malicious traffic", Problem: "Azure Firewalls do not set Threat Intelligence to Deny mode",
 		Why: "In Alert or Off mode, Azure Firewall does not stop connections to known malicious IP addresses, FQDNs and URLs.",
 		Fix: "Set threatIntelMode to Deny on the Azure Firewall or its Firewall Policy.", Learn: "https://learn.microsoft.com/azure/firewall/threat-intel"}
+	apimNetwork = Check{ID: "AZ-APIM-NETWORK", Service: Azure, Area: "Network", Severity: "medium", Title: "API Management services have no public address", Problem: "API Management services allow public network access",
+		Why: "Public API Management endpoints widen the attack surface for management and gateway APIs.",
+		Fix: "Use private endpoints on the API Management service, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/api-management/private-endpoint"}
+	apimTLS = Check{ID: "AZ-APIM-TLS", Service: Azure, Area: "Network", Severity: "medium", Title: "API Management services disable TLS 1.0, TLS 1.1 and SSL 3.0", Problem: "API Management services allow older TLS or SSL protocols",
+		Why: "TLS 1.0, TLS 1.1 and SSL 3.0 have known weaknesses that expose API traffic and credentials in transit.",
+		Fix: "Under Protocol settings in API Management, disable TLS 1.0, TLS 1.1 and SSL 3.0 on both the client gateway and backend.", Learn: "https://learn.microsoft.com/azure/api-management/api-management-howto-manage-protocols-ciphers"}
 
 	vaultPurge = Check{ID: "AZ-VAULT-PURGE", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Deleted secrets can always be brought back", Problem: "Deleted secrets can be lost for good",
 		Why: "Somebody who gets in can delete your keys for good, and with them everything that they encrypt.",
@@ -85,6 +91,12 @@ var (
 	backupImmutability = Check{ID: "AZ-BACKUP-IMMUTABLE", Service: Azure, Area: "Backups", Severity: "medium", Title: "Recovery Services vaults enable backup immutability", Problem: "Recovery Services vaults have backup immutability disabled",
 		Why: "Without immutability, an administrator or compromised account can shorten retention periods or destroy backup data before expiry.",
 		Fix: "In the Recovery Services vault, under Properties and Security settings, enable immutability (Unlocked first, then Locked once retention settings are verified).", Learn: "https://learn.microsoft.com/azure/backup/backup-azure-immutable-vault-concept"}
+	backupVaultSoftDelete = Check{ID: "AZ-BACKUPVAULT-SOFTDELETE", Service: Azure, Area: "Backups", Severity: "high", Title: "Azure Backup vaults keep soft delete turned on", Problem: "Azure Backup vaults have soft delete turned off",
+		Why: "If soft delete is off, an attacker with vault access can delete recovery points straight away and block ransomware recovery.",
+		Fix: "In the Backup vault, under Properties and Security settings, turn on Soft Delete (or AlwaysOn).", Learn: "https://learn.microsoft.com/azure/backup/soft-delete-azure-backup"}
+	backupVaultImmutability = Check{ID: "AZ-BACKUPVAULT-IMMUTABLE", Service: Azure, Area: "Backups", Severity: "medium", Title: "Azure Backup vaults enable backup immutability", Problem: "Azure Backup vaults have backup immutability disabled",
+		Why: "Without immutability, an administrator or compromised account can shorten retention periods or destroy backup data before expiry.",
+		Fix: "In the Backup vault, under Properties and Security settings, enable immutability (Unlocked first, then Locked once retention settings are verified).", Learn: "https://learn.microsoft.com/azure/backup/backup-azure-immutable-vault-concept"}
 
 	sqlNetwork = Check{ID: "AZ-SQL-NETWORK", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL servers have no public address", Problem: "SQL servers have a public address",
 		Why: "Only the firewall rules of the server are then between the internet and your data.",

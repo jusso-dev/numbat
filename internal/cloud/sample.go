@@ -55,12 +55,27 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Azure Firewalls": {
 				{Name: "afw-civic-hub", Group: "rg-shared", Subscription: prod, ThreatIntelMode: "Deny"},
 			},
+			"API Management services": {
+				{
+					Name: "apim-civic-api", Group: "rg-web", Subscription: prod, Network: "Disabled",
+					CustomProps: map[string]string{
+						"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls10":         "false",
+						"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls11":         "false",
+						"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Ssl30":         "false",
+						"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls10": "false",
+						"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls11": "false",
+					},
+				},
+			},
 			"key vaults": {
 				{Name: "kv-sccs-prod", Group: "rg-shared", Subscription: prod, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled", Fallback: "Deny"},
 				{Name: "kv-sccs-dev", Group: "rg-dev", Subscription: dev, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled"},
 			},
 			"Recovery Services vaults": {
 				{Name: "rsv-civic-backup-prod", Group: "rg-backup", Subscription: prod, SoftDeleteState: "AlwaysON", ImmutabilityState: "Locked"},
+			},
+			"Backup vaults": {
+				{Name: "bv-civic-postgres", Group: "rg-backup", Subscription: prod, SoftDeleteState: "AlwaysOn", ImmutabilityState: "Locked"},
 			},
 			"virtual machines":             {{Name: "vm-portal-01", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true)}},
 			"SQL servers":                  {{Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true), TLS: "1.2"}},

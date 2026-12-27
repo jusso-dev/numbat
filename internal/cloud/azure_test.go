@@ -951,3 +951,46 @@ func TestAzureFrontDoorFirewallAndPurviewChecks(t *testing.T) {
 		t.Errorf("unexpected purview notes: %+v", pv.Wrong)
 	}
 }
+
+func TestAzureBackupVaultAndAPIMChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	allOff := `"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls10":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls11":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Ssl30":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls10":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls11":"false"`
+	someOn := `"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls10":"true","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls11":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Ssl30":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls10":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls11":"true"`
+	partial := `"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls10":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls11":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Ssl30":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls10":"false"`
+	unknown := `"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls10":"maybe","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls11":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Ssl30":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls10":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls11":"false"`
+	f.rows["microsoft.dataprotection/backupvaults"] = strings.Join([]string{
+		`{"name":"bv-on","subscription":"s1","softDeleteState":"On","immutabilityState":"Unlocked"}`,
+		`{"name":"bv-always","subscription":"s1","softDeleteState":"AlwaysOn","immutabilityState":"Locked"}`,
+		`{"name":"bv-bad","subscription":"s1","softDeleteState":"Off","immutabilityState":"Disabled"}`,
+		`{"name":"bv-blank","subscription":"s1"}`,
+		`{"name":"bv-unknown","subscription":"s1","softDeleteState":"Maybe","immutabilityState":"Custom"}`,
+	}, ",")
+	f.rows["microsoft.apimanagement/service"] = strings.Join([]string{
+		`{"name":"apim-ok","subscription":"s1","network":"Disabled","customProps":{` + allOff + `}}`,
+		`{"name":"apim-bad","subscription":"s1","network":"Enabled","customProps":{` + someOn + `}}`,
+		`{"name":"apim-blank","subscription":"s1"}`,
+		`{"name":"apim-partial","subscription":"s1","network":"Disabled","customProps":{` + partial + `}}`,
+		`{"name":"apim-unknown","subscription":"s1","network":"Custom","customProps":{` + unknown + `}}`,
+	}, ",")
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, firstWrong, firstUnsure string
+		wantWrong, wantUnsure       int
+	}{
+		{backupVaultSoftDelete.ID, "bv-bad", "bv-blank", 1, 2},
+		{backupVaultImmutability.ID, "bv-bad", "bv-blank", 1, 2},
+		{apimNetwork.ID, "apim-bad", "apim-blank", 1, 2},
+		{apimTLS.ID, "apim-bad", "apim-blank", 1, 3},
+	} {
+		got := result(t, snap, tc.id)
+		if got.Status != Fail || got.WrongTotal != tc.wantWrong || got.Wrong[0].Name != tc.firstWrong || got.UnsureTotal != tc.wantUnsure || got.Unsure[0].Name != tc.firstUnsure {
+			t.Errorf("%s: unexpected finding %+v", tc.id, got)
+		}
+	}
+	if tls := result(t, snap, apimTLS.ID); !strings.Contains(tls.Wrong[0].Note, "Gateway TLS 1.0, Backend TLS 1.1") {
+		t.Errorf("unexpected apimTLS note: %+v", tls.Wrong[0])
+	}
+}

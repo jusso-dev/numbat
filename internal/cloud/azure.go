@@ -40,10 +40,14 @@ var azureAreas = []azureArea{
 		", wafState = tostring(properties.policySettings.enabledState), wafMode = tostring(properties.policySettings.mode)"},
 	{"Azure Firewalls", "resources | where type in~ ('microsoft.network/azurefirewalls', 'microsoft.network/firewallpolicies') | project " + thisResource +
 		", threatIntelMode = tostring(properties.threatIntelMode)"},
+	{"API Management services", "resources | where type =~ 'microsoft.apimanagement/service' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess), customProps = properties.customProperties"},
 	{"key vaults", "resources | where type =~ 'microsoft.keyvault/vaults' | project " + thisResource +
 		", purge = properties.enablePurgeProtection, softDelete = properties.enableSoftDelete, rbac = properties.enableRbacAuthorization, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"Recovery Services vaults", "resources | where type =~ 'microsoft.recoveryservices/vaults' | project " + thisResource +
 		", softDeleteState = tostring(properties.securitySettings.softDeleteSettings.softDeleteState), immutabilityState = tostring(properties.securitySettings.immutabilitySettings.state)"},
+	{"Backup vaults", "resources | where type =~ 'microsoft.dataprotection/backupvaults' | project " + thisResource +
+		", softDeleteState = tostring(properties.securitySettings.softDeleteSettings.state), immutabilityState = tostring(properties.securitySettings.immutabilitySettings.state)"},
 	{"SQL servers", "resources | where type =~ 'microsoft.sql/servers' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
 	{"PostgreSQL and MySQL servers", "resources | where type in~ ('microsoft.dbforpostgresql/flexibleservers', 'microsoft.dbformysql/flexibleservers') | project " + thisResource +
@@ -142,29 +146,30 @@ type azureRow struct {
 	PGEntraAuth      string   `json:"pgEntraAuth"`
 	PGPasswordAuth   string   `json:"pgPasswordAuth"`
 
-	HostEncryption    *bool            `json:"hostEncryption"`
-	SecurityType      string           `json:"securityType"`
-	SecureBoot        *bool            `json:"secureBoot"`
-	VTPM              *bool            `json:"vTpm"`
-	SoftDeleteState   string           `json:"softDeleteState"`
-	ImmutabilityState string           `json:"immutabilityState"`
-	SKUTier           string           `json:"skuTier"`
-	WAFEnabled        *bool            `json:"wafEnabled"`
-	WAFState          string           `json:"wafState"`
-	WAFMode           string           `json:"wafMode"`
-	WAFPolicy         string           `json:"wafPolicy"`
-	ThreatIntelMode   string           `json:"threatIntelMode"`
-	SSLPolicyType     string           `json:"sslPolicyType"`
-	SSLPolicyName     string           `json:"sslPolicyName"`
-	SSLMinProtocol    string           `json:"sslMinProtocol"`
-	Used              *bool            `json:"used"`
-	Rules             []azureRule      `json:"rules"`
-	NSG               string           `json:"nsg"`
-	IPConfigs         *[]azureIPConfig `json:"ipConfigs"`
-	Subnets           []azureSubnet    `json:"subnets"`
-	NonSSL            *bool            `json:"nonSSL"`
-	PrivateCluster    *bool            `json:"privateCluster"`
-	AuthRanges        []string         `json:"authRanges"`
+	HostEncryption    *bool             `json:"hostEncryption"`
+	SecurityType      string            `json:"securityType"`
+	SecureBoot        *bool             `json:"secureBoot"`
+	VTPM              *bool             `json:"vTpm"`
+	SoftDeleteState   string            `json:"softDeleteState"`
+	ImmutabilityState string            `json:"immutabilityState"`
+	SKUTier           string            `json:"skuTier"`
+	WAFEnabled        *bool             `json:"wafEnabled"`
+	WAFState          string            `json:"wafState"`
+	WAFMode           string            `json:"wafMode"`
+	WAFPolicy         string            `json:"wafPolicy"`
+	ThreatIntelMode   string            `json:"threatIntelMode"`
+	CustomProps       map[string]string `json:"customProps"`
+	SSLPolicyType     string            `json:"sslPolicyType"`
+	SSLPolicyName     string            `json:"sslPolicyName"`
+	SSLMinProtocol    string            `json:"sslMinProtocol"`
+	Used              *bool             `json:"used"`
+	Rules             []azureRule       `json:"rules"`
+	NSG               string            `json:"nsg"`
+	IPConfigs         *[]azureIPConfig  `json:"ipConfigs"`
+	Subnets           []azureSubnet     `json:"subnets"`
+	NonSSL            *bool             `json:"nonSSL"`
+	PrivateCluster    *bool             `json:"privateCluster"`
+	AuthRanges        []string          `json:"authRanges"`
 
 	Role  string `json:"role"`
 	Scope string `json:"scope"`
@@ -592,6 +597,12 @@ func (d *azureData) findings() []Finding {
 		look(backupImmutability, "backup vault", "Recovery Services vaults", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.ImmutabilityState, []string{"Locked", "Unlocked"}, []string{"Disabled"}, r)
 		}),
+		look(backupVaultSoftDelete, "Backup vault", "Backup vaults", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.SoftDeleteState, []string{"On", "AlwaysOn"}, []string{"Off"}, r)
+		}),
+		look(backupVaultImmutability, "Backup vault", "Backup vaults", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.ImmutabilityState, []string{"Locked", "Unlocked"}, []string{"Disabled"}, r)
+		}),
 		look(sqlNetwork, "SQL server", "SQL servers", d.networkOpen),
 		look(sqlEntra, "SQL server", "SQL servers", func(r azureRow) (verdict, Resource) { return d.must(r.Entra, true, wrong, r, "") }),
 		look(sqlTLS, "SQL server", "SQL servers", func(r azureRow) (verdict, Resource) {
@@ -829,6 +840,43 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(firewallThreatIntel, "Azure Firewall or policy", "Azure Firewalls", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.ThreatIntelMode, []string{"Deny"}, []string{"Alert", "Off"}, r)
+		}),
+		look(apimNetwork, "API Management service", "API Management services", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(apimTLS, "API Management service", "API Management services", func(r azureRow) (verdict, Resource) {
+			props := make(map[string]string, len(r.CustomProps))
+			for k, v := range r.CustomProps {
+				props[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(v)
+			}
+			legacy := []struct{ key, label string }{
+				{"microsoft.windowsazure.apimanagement.gateway.security.protocols.tls10", "Gateway TLS 1.0"},
+				{"microsoft.windowsazure.apimanagement.gateway.security.protocols.tls11", "Gateway TLS 1.1"},
+				{"microsoft.windowsazure.apimanagement.gateway.security.protocols.ssl30", "Gateway SSL 3.0"},
+				{"microsoft.windowsazure.apimanagement.gateway.security.backend.protocols.tls10", "Backend TLS 1.0"},
+				{"microsoft.windowsazure.apimanagement.gateway.security.backend.protocols.tls11", "Backend TLS 1.1"},
+			}
+			var enabled []string
+			missingOrUnknown := false
+			for _, p := range legacy {
+				val, ok := props[p.key]
+				switch {
+				case !ok:
+					missingOrUnknown = true
+				case strings.EqualFold(val, "true"):
+					enabled = append(enabled, p.label)
+				case strings.EqualFold(val, "false"):
+				default:
+					missingOrUnknown = true
+				}
+			}
+			if len(enabled) > 0 {
+				return wrong, d.at(r, "Legacy protocols enabled: "+strings.Join(enabled, ", "))
+			}
+			if missingOrUnknown {
+				return unsure, d.at(r, "Legacy TLS protocol settings were not all explicitly disabled")
+			}
+			return good, Resource{}
 		}),
 		look(purviewNetwork, "Purview account", "Purview accounts", func(r azureRow) (verdict, Resource) {
 			pub := strings.TrimSpace(r.Network)

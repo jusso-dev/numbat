@@ -309,17 +309,17 @@ func azurePerimeterAndPublicData(f *facts) assessment {
 
 func cloudEncryptionInTransit(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-APPGW-TLS", "AZ-STORAGE-HTTPS", "AZ-STORAGE-TLS", "AZ-SQL-TLS", "AZ-REDIS-SSL", "AZ-REDIS-TLS", "AZ-MESSAGING-TLS", "AZ-CONTAINERAPP-HTTPS", "AZ-WEB-HTTPS", "AZ-WEB-TLS", "AZ-WEB-FTPS", "AZ-IOTHUB-TLS"},
+		[]string{"AZ-APPGW-TLS", "AZ-STORAGE-HTTPS", "AZ-STORAGE-TLS", "AZ-SQL-TLS", "AZ-REDIS-SSL", "AZ-REDIS-TLS", "AZ-MESSAGING-TLS", "AZ-CONTAINERAPP-HTTPS", "AZ-WEB-HTTPS", "AZ-WEB-TLS", "AZ-WEB-FTPS", "AZ-IOTHUB-TLS", "AZ-APIM-TLS"},
 		"encryption in transit",
-		"Azure: Application Gateways, storage accounts, SQL servers, Redis caches, messaging namespaces, container apps, web apps and IoT hubs require encrypted HTTPS, FTPS or SSL connections with TLS 1.2 or newer.",
+		"Azure: Application Gateways, storage accounts, SQL servers, Redis caches, messaging namespaces, container apps, web apps, IoT hubs and API Management services require encrypted HTTPS, FTPS or SSL connections with TLS 1.2 or newer.",
 	)
 }
 
 func azureBackupProtection(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-BACKUP-SOFTDELETE", "AZ-BACKUP-IMMUTABLE"},
+		[]string{"AZ-BACKUP-SOFTDELETE", "AZ-BACKUP-IMMUTABLE", "AZ-BACKUPVAULT-SOFTDELETE", "AZ-BACKUPVAULT-IMMUTABLE"},
 		"Azure backup protection",
-		"Azure: Recovery Services vaults keep soft delete turned on and enable backup immutability.",
+		"Azure: Recovery Services vaults and Backup vaults keep soft delete turned on and enable backup immutability.",
 	)
 }
 

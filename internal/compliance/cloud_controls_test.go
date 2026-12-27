@@ -559,6 +559,7 @@ func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
 		testCloudFinding("AZ-WEB-TLS", "medium", cloud.Pass),
 		testCloudFinding("AZ-WEB-FTPS", "medium", cloud.Pass),
 		testCloudFinding("AZ-IOTHUB-TLS", "medium", cloud.Pass),
+		testCloudFinding("AZ-APIM-TLS", "medium", cloud.Pass),
 	}
 	with := func(id, status string) []cloud.Finding {
 		out := append([]cloud.Finding(nil), allPass...)
@@ -577,12 +578,15 @@ func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
 		{name: "not connected", services: nil, want: StatusNotAssessed},
 		{name: "nil snapshot", services: []cloud.Service{testAzureService(true, "")}, want: StatusNotAssessed},
 		{name: "missing web ftps", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:10]...), allPass[11:]...)...)}, want: StatusNotAssessed},
-		{name: "missing iothub tls", services: []cloud.Service{testAzureService(true, "", allPass[:11]...)}, want: StatusNotAssessed},
+		{name: "missing iothub tls", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:11]...), allPass[12:]...)...)}, want: StatusNotAssessed},
+		{name: "missing apim tls", services: []cloud.Service{testAzureService(true, "", allPass[:12]...)}, want: StatusNotAssessed},
 		{name: "missing appgw tls", services: []cloud.Service{testAzureService(true, "", allPass[1:]...)}, want: StatusNotAssessed},
 		{name: "appgw tls not_assessed", services: []cloud.Service{testAzureService(true, "", with("AZ-APPGW-TLS", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "appgw tls fails", services: []cloud.Service{testAzureService(true, "", with("AZ-APPGW-TLS", cloud.Fail)...)}, want: StatusFail},
 		{name: "iothub tls not_assessed", services: []cloud.Service{testAzureService(true, "", with("AZ-IOTHUB-TLS", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "iothub tls fails", services: []cloud.Service{testAzureService(true, "", with("AZ-IOTHUB-TLS", cloud.Fail)...)}, want: StatusFail},
+		{name: "apim tls not_assessed", services: []cloud.Service{testAzureService(true, "", with("AZ-APIM-TLS", cloud.NotKnown)...)}, want: StatusNotAssessed},
+		{name: "apim tls fails", services: []cloud.Service{testAzureService(true, "", with("AZ-APIM-TLS", cloud.Fail)...)}, want: StatusFail},
 		{name: "container app https not_assessed", services: []cloud.Service{testAzureService(true, "", with("AZ-CONTAINERAPP-HTTPS", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "messaging tls not_assessed", services: []cloud.Service{testAzureService(true, "", with("AZ-MESSAGING-TLS", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "redis tls not_assessed", services: []cloud.Service{testAzureService(true, "", with("AZ-REDIS-TLS", cloud.NotKnown)...)}, want: StatusNotAssessed},
@@ -599,6 +603,7 @@ func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
 			testCloudFinding("AZ-WEB-TLS", "medium", cloud.Nothing),
 			testCloudFinding("AZ-WEB-FTPS", "medium", cloud.Nothing),
 			testCloudFinding("AZ-IOTHUB-TLS", "medium", cloud.Nothing),
+			testCloudFinding("AZ-APIM-TLS", "medium", cloud.Nothing),
 		)}, want: StatusNotAssessed},
 		{name: "container app https fails", services: []cloud.Service{testAzureService(true, "", with("AZ-CONTAINERAPP-HTTPS", cloud.Fail)...)}, want: StatusFail},
 		{name: "messaging tls fails", services: []cloud.Service{testAzureService(true, "", with("AZ-MESSAGING-TLS", cloud.Fail)...)}, want: StatusFail},
@@ -616,8 +621,9 @@ func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
 			testCloudFinding("AZ-WEB-TLS", "medium", cloud.Nothing),
 			testCloudFinding("AZ-WEB-FTPS", "medium", cloud.Nothing),
 			testCloudFinding("AZ-IOTHUB-TLS", "medium", cloud.Nothing),
+			testCloudFinding("AZ-APIM-TLS", "medium", cloud.Nothing),
 		)}, want: StatusPass},
-		{name: "all twelve pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
+		{name: "all thirteen pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -862,6 +868,12 @@ func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
 
 func TestAzureBackupAndKeyVaultFailClosed(t *testing.T) {
 	t.Run("backup protection", func(t *testing.T) {
+		allPass := []cloud.Finding{
+			testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass),
+			testCloudFinding("AZ-BACKUP-IMMUTABLE", "medium", cloud.Pass),
+			testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Pass),
+			testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Pass),
+		}
 		cases := []struct {
 			name     string
 			services []cloud.Service
@@ -869,23 +881,39 @@ func TestAzureBackupAndKeyVaultFailClosed(t *testing.T) {
 		}{
 			{name: "disconnected", services: nil, want: StatusNotAssessed},
 			{name: "unread", services: []cloud.Service{testAzureService(true, "expired")}, want: StatusNotAssessed},
-			{name: "missing one", services: []cloud.Service{testAzureService(true, "", testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass))}, want: StatusNotAssessed},
+			{name: "missing backup vault checks", services: []cloud.Service{testAzureService(true, "", allPass[:2]...)}, want: StatusNotAssessed},
+			{name: "missing backup vault immutable", services: []cloud.Service{testAzureService(true, "", allPass[:3]...)}, want: StatusNotAssessed},
 			{name: "partial not_known", services: []cloud.Service{testAzureService(true, "",
 				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass),
 				testCloudFinding("AZ-BACKUP-IMMUTABLE", "medium", cloud.NotKnown),
+				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Pass),
+				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Pass),
+			)}, want: StatusNotAssessed},
+			{name: "backup vault soft delete not_known", services: []cloud.Service{testAzureService(true, "",
+				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass),
+				testCloudFinding("AZ-BACKUP-IMMUTABLE", "medium", cloud.Pass),
+				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.NotKnown),
+				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Pass),
 			)}, want: StatusNotAssessed},
 			{name: "all not_applicable", services: []cloud.Service{testAzureService(true, "",
 				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Nothing),
 				testCloudFinding("AZ-BACKUP-IMMUTABLE", "medium", cloud.Nothing),
+				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Nothing),
+				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Nothing),
 			)}, want: StatusNotAssessed},
 			{name: "fail overrides not_known", services: []cloud.Service{testAzureService(true, "",
 				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Fail),
 				testCloudFinding("AZ-BACKUP-IMMUTABLE", "medium", cloud.NotKnown),
+				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Pass),
+				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Pass),
 			)}, want: StatusFail},
-			{name: "all pass", services: []cloud.Service{testAzureService(true, "",
+			{name: "backup vault immutable fail overrides pass", services: []cloud.Service{testAzureService(true, "",
 				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass),
 				testCloudFinding("AZ-BACKUP-IMMUTABLE", "medium", cloud.Pass),
-			)}, want: StatusPass},
+				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Pass),
+				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Fail),
+			)}, want: StatusFail},
+			{name: "all four pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
