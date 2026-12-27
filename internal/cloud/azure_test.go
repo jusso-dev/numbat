@@ -1196,3 +1196,60 @@ func TestAzureAppInsightsRelayAndRedisEnterpriseNetworkChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureContainerAppEnvBotAndEventGridNamespaceChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.app/managedenvironments"] = strings.Join([]string{
+		`{"name":"cae-good","group":"rg1","subscription":"s1","network":"Disabled"}`,
+		`{"name":"cae-bad","group":"rg1","subscription":"s1","network":"Enabled"}`,
+		`{"name":"cae-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.botservice/botservices"] = strings.Join([]string{
+		`{"name":"bot-good","group":"rg1","subscription":"s1","disableLocalAuth":true,"network":"Disabled"}`,
+		`{"name":"bot-nsp","group":"rg1","subscription":"s1","disableLocalAuth":true,"network":"SecuredByPerimeter"}`,
+		`{"name":"bot-bad","group":"rg1","subscription":"s1","disableLocalAuth":false,"network":"Enabled"}`,
+		`{"name":"bot-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.eventgrid/namespaces"] = strings.Join([]string{
+		`{"name":"egns-good","group":"rg1","subscription":"s1","network":"Disabled"}`,
+		`{"name":"egns-nsp","group":"rg1","subscription":"s1","network":"SecuredByPerimeter"}`,
+		`{"name":"egns-bad","group":"rg1","subscription":"s1","network":"Enabled"}`,
+		`{"name":"egns-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, wrongName, unsureName string
+	}{
+		{containerAppEnvNetwork.ID, "cae-bad", "cae-blank"},
+		{botAuth.ID, "bot-bad", "bot-blank"},
+		{botNetwork.ID, "bot-bad", "bot-blank"},
+		{eventGridNSNetwork.ID, "egns-bad", "egns-blank"},
+	} {
+		got := result(t, snap, tc.id)
+		if got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != tc.wrongName || got.UnsureTotal != 1 || got.Unsure[0].Name != tc.unsureName {
+			t.Errorf("%s: unexpected finding %+v", tc.id, got)
+		}
+	}
+
+	f.fails["microsoft.app/managedenvironments"] = http.StatusForbidden
+	f.fails["microsoft.botservice/botservices"] = http.StatusForbidden
+	f.fails["microsoft.eventgrid/namespaces"] = http.StatusForbidden
+	snap, err = f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{containerAppEnvNetwork.ID, botAuth.ID, botNetwork.ID, eventGridNSNetwork.ID} {
+		if got := result(t, snap, id); got.Status != NotKnown {
+			t.Errorf("%s on 403: got %s, want not_known", id, got.Status)
+		}
+	}
+	for _, area := range []string{"Container Apps environments", "Bot services", "Event Grid namespaces"} {
+		if snap.Unread[area] == "" {
+			t.Errorf("expected snap.Unread[%q] to be recorded on 403", area)
+		}
+	}
+}

@@ -309,6 +309,18 @@ var (
 	appInsightsQueryNetwork = Check{ID: "AZ-APPINSIGHTS-QUERY-NETWORK", Service: Azure, Area: "Monitoring", Severity: "medium", Title: "Application Insights components block public query access", Problem: "Application Insights components allow public query access",
 		Why: "Public query endpoints let authorised callers read application traces, exceptions and request telemetry from unmanaged networks.",
 		Fix: "Route queries through Azure Monitor Private Link Scope, then set publicNetworkAccessForQuery to Disabled.", Learn: "https://learn.microsoft.com/azure/azure-monitor/logs/private-link-security"}
+	containerAppEnvNetwork = Check{ID: "AZ-CONTAINERAPP-ENV-NETWORK", Service: Azure, Area: "Containers", Severity: "medium", Title: "Container Apps environments have no public address", Problem: "Container Apps environments allow public network access",
+		Why: "Public access on the managed environment exposes ingress and environment endpoints directly to the internet.",
+		Fix: "Integrate the Container Apps environment with a private virtual network and set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/container-apps/networking"}
+	botAuth = Check{ID: "AZ-BOT-AUTH", Service: Azure, Area: "AI services", Severity: "medium", Title: "Azure Bot services disable local authentication", Problem: "Azure Bot services allow local key authentication",
+		Why: "Local subscription keys and Direct Line secrets bypass Entra ID sign-in and central role reviews until rotated.",
+		Fix: "Use managed identities or Entra ID authentication for bot integrations, then set disableLocalAuth to true on the Bot service.", Learn: "https://learn.microsoft.com/azure/bot-service/bot-service-manage-security"}
+	botNetwork = Check{ID: "AZ-BOT-NETWORK", Service: Azure, Area: "AI services", Severity: "medium", Title: "Azure Bot services have no public address", Problem: "Azure Bot services allow public network access",
+		Why: "Public endpoints expose bot messaging and management endpoints to callers from anywhere on the internet.",
+		Fix: "Use private endpoints with Azure Private Link on the Bot service, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/bot-service/bot-service-resources-private-link"}
+	eventGridNSNetwork = Check{ID: "AZ-EVENTGRID-NS-NETWORK", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Event Grid namespaces have no public address", Problem: "Event Grid namespaces allow public network access",
+		Why: "Public Event Grid namespace endpoints expose MQTT brokers and pull-delivery event topics to the internet.",
+		Fix: "Connect publishers and subscribers over private endpoints, then set publicNetworkAccess to Disabled on the Event Grid namespace.", Learn: "https://learn.microsoft.com/azure/event-grid/configure-private-endpoints"}
 
 	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",

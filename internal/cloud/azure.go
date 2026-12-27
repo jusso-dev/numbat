@@ -70,18 +70,24 @@ var azureAreas = []azureArea{
 		", disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
 	{"Event Grid", "resources | where type in~ ('microsoft.eventgrid/topics', 'microsoft.eventgrid/domains') | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
+	{"Event Grid namespaces", "resources | where type =~ 'microsoft.eventgrid/namespaces' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess)"},
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
 		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess)"},
 	{"AKS clusters", "resources | where type =~ 'microsoft.containerservice/managedclusters' | project " + thisResource +
 		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges"},
 	{"Container Apps", "resources | where type =~ 'microsoft.app/containerapps' | project " + thisResource +
 		", hasIngress = isnotnull(properties.configuration.ingress), allowInsecure = properties.configuration.ingress.allowInsecure"},
+	{"Container Apps environments", "resources | where type =~ 'microsoft.app/managedenvironments' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess)"},
 	{"web apps", "resources | where type =~ 'microsoft.web/sites' | project " + thisResource +
 		", https = properties.httpsOnly, tls = tostring(properties.siteConfig.minTlsVersion), scmTls = tostring(properties.siteConfig.scmMinTlsVersion), ftps = tostring(properties.siteConfig.ftpsState), remoteDebug = properties.siteConfig.remoteDebuggingEnabled"},
 	{"Automation accounts", "resources | where type =~ 'microsoft.automation/automationaccounts' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, publicAccess = properties.publicNetworkAccess"},
 	{"AI services", "resources | where type =~ 'microsoft.cognitiveservices/accounts' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+	{"Bot services", "resources | where type =~ 'microsoft.botservice/botservices' | project " + thisResource +
+		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
 	{"AI Search services", "resources | where type =~ 'microsoft.search/searchservices' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
 	{"App Configuration stores", "resources | where type =~ 'microsoft.appconfiguration/configurationstores' | project " + thisResource +
@@ -974,6 +980,18 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(appInsightsQueryNetwork, "Application Insights component", "Application Insights", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.QueryNetwork, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(containerAppEnvNetwork, "Container Apps environment", "Container Apps environments", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(botAuth, "Bot service", "Bot services", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local authentication is enabled")
+		}),
+		look(botNetwork, "Bot service", "Bot services", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled", "SecuredByPerimeter"}, []string{"Enabled"}, r)
+		}),
+		look(eventGridNSNetwork, "Event Grid namespace", "Event Grid namespaces", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled", "SecuredByPerimeter"}, []string{"Enabled"}, r)
 		}),
 	}
 	return append(out, d.access()...)
