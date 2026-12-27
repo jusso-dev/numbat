@@ -32,8 +32,14 @@ var azureAreas = []azureArea{
 		", nsg = tostring(properties.networkSecurityGroup.id), ipConfigs = properties.ipConfigurations"},
 	{"virtual networks", "resources | where type =~ 'microsoft.network/virtualnetworks' | project " + thisResource +
 		", subnets = properties.subnets"},
+	{"application gateways", "resources | where type =~ 'microsoft.network/applicationgateways' | project " + thisResource +
+		", skuTier = tostring(properties.sku.tier), wafEnabled = properties.webApplicationFirewallConfiguration.enabled, wafMode = tostring(properties.webApplicationFirewallConfiguration.firewallMode), wafPolicy = tostring(properties.firewallPolicy.id), sslPolicyType = tostring(properties.sslPolicy.policyType), sslPolicyName = tostring(properties.sslPolicy.policyName), sslMinProtocol = tostring(properties.sslPolicy.minProtocolVersion)"},
+	{"WAF policies", "resources | where type =~ 'microsoft.network/applicationgatewaywebapplicationfirewallpolicies' | project " + thisResource +
+		", wafState = tostring(properties.policySettings.state), wafMode = tostring(properties.policySettings.mode)"},
 	{"key vaults", "resources | where type =~ 'microsoft.keyvault/vaults' | project " + thisResource +
 		", purge = properties.enablePurgeProtection, softDelete = properties.enableSoftDelete, rbac = properties.enableRbacAuthorization, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+	{"Recovery Services vaults", "resources | where type =~ 'microsoft.recoveryservices/vaults' | project " + thisResource +
+		", softDeleteState = tostring(properties.securitySettings.softDeleteSettings.softDeleteState), immutabilityState = tostring(properties.securitySettings.immutabilitySettings.state)"},
 	{"SQL servers", "resources | where type =~ 'microsoft.sql/servers' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
 	{"PostgreSQL and MySQL servers", "resources | where type in~ ('microsoft.dbforpostgresql/flexibleservers', 'microsoft.dbformysql/flexibleservers') | project " + thisResource +
@@ -54,6 +60,8 @@ var azureAreas = []azureArea{
 		", https = properties.httpsOnly, tls = tostring(properties.siteConfig.minTlsVersion), ftps = tostring(properties.siteConfig.ftpsState), remoteDebug = properties.siteConfig.remoteDebuggingEnabled"},
 	{"Automation accounts", "resources | where type =~ 'microsoft.automation/automationaccounts' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, publicAccess = properties.publicNetworkAccess"},
+	{"AI services", "resources | where type =~ 'microsoft.cognitiveservices/accounts' | project " + thisResource +
+		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
 		" | where role in ('" + ownerRole + "', '" + accessAdminRole + "') | project id, name, role, scope = tolower(tostring(properties.scope)), who = tostring(properties.principalId), kind = tostring(properties.principalType)"},
 	{"Defender plans", "securityresources | where type =~ 'microsoft.security/pricings' | project id, name, subscription = subscriptionId, tier = tostring(properties.pricingTier)"},
@@ -95,11 +103,21 @@ type azureRow struct {
 	Network          string `json:"network"`
 	Fallback         string `json:"fallback"`
 
-	HostEncryption *bool  `json:"hostEncryption"`
-	SecurityType   string `json:"securityType"`
-	SecureBoot     *bool  `json:"secureBoot"`
-	VTPM           *bool  `json:"vTpm"`
-	Used           *bool  `json:"used"`
+	HostEncryption    *bool            `json:"hostEncryption"`
+	SecurityType      string           `json:"securityType"`
+	SecureBoot        *bool            `json:"secureBoot"`
+	VTPM              *bool            `json:"vTpm"`
+	SoftDeleteState   string           `json:"softDeleteState"`
+	ImmutabilityState string           `json:"immutabilityState"`
+	SKUTier           string           `json:"skuTier"`
+	WAFEnabled        *bool            `json:"wafEnabled"`
+	WAFState          string           `json:"wafState"`
+	WAFMode           string           `json:"wafMode"`
+	WAFPolicy         string           `json:"wafPolicy"`
+	SSLPolicyType     string           `json:"sslPolicyType"`
+	SSLPolicyName     string           `json:"sslPolicyName"`
+	SSLMinProtocol    string           `json:"sslMinProtocol"`
+	Used              *bool            `json:"used"`
 	Rules          []azureRule      `json:"rules"`
 	NSG            string           `json:"nsg"`
 	IPConfigs      *[]azureIPConfig `json:"ipConfigs"`
@@ -364,6 +382,12 @@ func (d *azureData) findings() []Finding {
 			}
 		}
 	}
+	wafPolicies := map[string]azureRow{}
+	for _, p := range d.rows["WAF policies"] {
+		if id := strings.ToLower(strings.TrimSpace(p.ID)); id != "" {
+			wafPolicies[id] = p
+		}
+	}
 	out := []Finding{
 		groups(remoteAccess, remotePorts),
 		groups(databasePorts, dataPorts),
@@ -397,6 +421,64 @@ func (d *azureData) findings() []Finding {
 				return unsure, d.at(r, "Subnet could not be checked for a network security group")
 			}
 			return good, Resource{}
+		}),
+		look(appGatewayWAF, "application gateway", "application gateways", func(r azureRow) (verdict, Resource) {
+			if policyID := strings.ToLower(strings.TrimSpace(r.WAFPolicy)); policyID != "" {
+				if d.failed["WAF policies"] != nil {
+					return unsure, d.at(r, "Linked WAF policy could not be read")
+				}
+				p, ok := wafPolicies[policyID]
+				if !ok {
+					return unsure, d.at(r, "Linked WAF policy was not returned")
+				}
+				state := strings.TrimSpace(p.WAFState)
+				mode := strings.TrimSpace(p.WAFMode)
+				switch {
+				case strings.EqualFold(state, "Disabled"):
+					return wrong, d.at(r, "Linked WAF policy is disabled")
+				case strings.EqualFold(mode, "Detection"):
+					return wrong, d.at(r, "Linked WAF policy is in Detection mode")
+				case strings.EqualFold(state, "Enabled") && strings.EqualFold(mode, "Prevention"):
+					return good, Resource{}
+				default:
+					return unsure, d.at(r, strings.TrimSpace(state+" "+mode))
+				}
+			}
+			if r.WAFEnabled != nil {
+				if !*r.WAFEnabled {
+					return wrong, d.at(r, "Web Application Firewall is disabled")
+				}
+				mode := strings.TrimSpace(r.WAFMode)
+				switch {
+				case strings.EqualFold(mode, "Prevention"):
+					return good, Resource{}
+				case strings.EqualFold(mode, "Detection"):
+					return wrong, d.at(r, "Web Application Firewall is in Detection mode")
+				default:
+					return unsure, d.at(r, mode)
+				}
+			}
+			sku := strings.TrimSpace(r.SKUTier)
+			if strings.EqualFold(sku, "Standard") || strings.EqualFold(sku, "Standard_v2") {
+				return wrong, d.at(r, "SKU tier "+sku+" has no Web Application Firewall")
+			}
+			return unsure, d.at(r, "")
+		}),
+		look(appGatewayTLS, "application gateway", "application gateways", func(r azureRow) (verdict, Resource) {
+			if strings.TrimSpace(r.SSLMinProtocol) != "" {
+				return d.oneOf(r.SSLMinProtocol, []string{"TLSv1_2", "TLSv1_3"}, []string{"TLSv1_0", "TLSv1_1"}, r)
+			}
+			name := strings.TrimSpace(r.SSLPolicyName)
+			switch strings.ToLower(name) {
+			case "appgwsslpolicy20220101", "appgwsslpolicy20220101s", "appgwsslpolicy20170401s":
+				return good, Resource{}
+			case "appgwsslpolicy20150501", "appgwsslpolicy20170401":
+				return wrong, d.at(r, name)
+			case "":
+				return unsure, d.at(r, "SSL policy was not returned")
+			default:
+				return unsure, d.at(r, "Unrecognised SSL policy "+name)
+			}
 		}),
 		// An older account can allow it and not say so. Microsoft's own script lists those with the open ones.
 		storage(storagePublic, func(r azureRow) (verdict, Resource) { return d.must(r.Public, false, unsure, r, "") }),
@@ -457,6 +539,12 @@ func (d *azureData) findings() []Finding {
 				r.Fallback = "Allow" // a vault without a list of networks answers all of them
 			}
 			return d.networkOpen(r)
+		}),
+		look(backupSoftDelete, "backup vault", "Recovery Services vaults", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.SoftDeleteState, []string{"Enabled", "AlwaysON"}, []string{"Disabled"}, r)
+		}),
+		look(backupImmutability, "backup vault", "Recovery Services vaults", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.ImmutabilityState, []string{"Locked", "Unlocked"}, []string{"Disabled"}, r)
 		}),
 		look(sqlNetwork, "SQL server", "SQL servers", d.networkOpen),
 		look(sqlEntra, "SQL server", "SQL servers", func(r azureRow) (verdict, Resource) { return d.must(r.Entra, true, wrong, r, "") }),
@@ -567,6 +655,10 @@ func (d *azureData) findings() []Finding {
 		look(automationNetwork, "Automation account", "Automation accounts", func(r azureRow) (verdict, Resource) {
 			return d.must(r.PublicAccess, false, unsure, r, "Public network access is enabled")
 		}),
+		look(aiAuth, "AI services account", "AI services", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local API key authentication is enabled")
+		}),
+		look(aiNetwork, "AI services account", "AI services", d.networkOpen),
 	}
 	return append(out, d.access()...)
 }
@@ -664,10 +756,11 @@ func (d *azureData) access() []Finding {
 					}
 				}
 				if hasResource {
-					switch tier := plans[id+"|"+strings.ToLower(p.plan)]; {
+					switch tier := strings.TrimSpace(plans[id+"|"+strings.ToLower(p.plan)]); {
+					case strings.EqualFold(tier, "Standard"):
 					case strings.EqualFold(tier, "Free"):
 						off = append(off, p.says)
-					case tier == "":
+					default:
 						unknown = append(unknown, p.says)
 					}
 				} else if anyFailed {

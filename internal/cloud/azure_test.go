@@ -556,4 +556,146 @@ func TestDefenderPlansCoverAKSAndDatabases(t *testing.T) {
 	if got3 := result(t, snap3, defenderPlans.ID); got3.Status != Fail || !strings.Contains(got3.Wrong[0].Note, "containers") {
 		t.Fatalf("expected Fail for Free Containers plan with ACR present, got %+v", got3)
 	}
+
+	// Unrecognised pricing tier must be reported as NotKnown, never silently passed.
+	f4 := newFakeAzure(t)
+	f4.rows["microsoft.storage/storageaccounts"] = `{"name":"st1","subscription":"s1"}`
+	f4.rows["microsoft.security/pricings"] = `{"name":"StorageAccounts","subscription":"s1","tier":"Legacy"}`
+	snap4, err := f4.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got4 := result(t, snap4, defenderPlans.ID); got4.Status != NotKnown || !strings.Contains(got4.Unsure[0].Note, "storage") {
+		t.Fatalf("expected NotKnown for unrecognised tier Legacy, got %+v", got4)
+	}
+}
+
+func TestAzureBackupAIAndAppGatewayChecks(t *testing.T) {
+	t.Run("backup vaults soft delete and immutability fail closed", func(t *testing.T) {
+		f := newFakeAzure(t)
+		f.rows["microsoft.recoveryservices/vaults"] = strings.Join([]string{
+			`{"name":"rsv-enabled","subscription":"s1","softDeleteState":"Enabled","immutabilityState":"Unlocked"}`,
+			`{"name":"rsv-alwayson","subscription":"s1","softDeleteState":"AlwaysON","immutabilityState":"Locked"}`,
+			`{"name":"rsv-bad","subscription":"s1","softDeleteState":"Disabled","immutabilityState":"Disabled"}`,
+			`{"name":"rsv-unknown","subscription":"s1","softDeleteState":"Invalid","immutabilityState":""}`,
+		}, ",")
+		snap, err := f.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sd := result(t, snap, backupSoftDelete.ID)
+		if sd.Status != Fail || sd.WrongTotal != 1 || sd.Wrong[0].Name != "rsv-bad" || sd.UnsureTotal != 1 || sd.Unsure[0].Name != "rsv-unknown" {
+			t.Fatalf("unexpected backupSoftDelete: %+v", sd)
+		}
+		imm := result(t, snap, backupImmutability.ID)
+		if imm.Status != Fail || imm.WrongTotal != 1 || imm.Wrong[0].Name != "rsv-bad" || imm.UnsureTotal != 1 || imm.Unsure[0].Name != "rsv-unknown" {
+			t.Fatalf("unexpected backupImmutability: %+v", imm)
+		}
+
+		fPass := newFakeAzure(t)
+		fPass.rows["microsoft.recoveryservices/vaults"] = `{"name":"rsv-ok","subscription":"s1","softDeleteState":"AlwaysON","immutabilityState":"Locked"}`
+		snapPass, err := fPass.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := result(t, snapPass, backupSoftDelete.ID); got.Status != Pass {
+			t.Errorf("backupSoftDelete pass case = %+v", got)
+		}
+		if got := result(t, snapPass, backupImmutability.ID); got.Status != Pass {
+			t.Errorf("backupImmutability pass case = %+v", got)
+		}
+	})
+
+	t.Run("AI services auth and network fail closed", func(t *testing.T) {
+		f := newFakeAzure(t)
+		f.rows["microsoft.cognitiveservices/accounts"] = strings.Join([]string{
+			`{"name":"ai-private","subscription":"s1","disableLocalAuth":true,"network":"Disabled"}`,
+			`{"name":"ai-deny","subscription":"s1","disableLocalAuth":true,"network":"Enabled","fallback":"Deny"}`,
+			`{"name":"ai-open","subscription":"s1","disableLocalAuth":false,"network":"Enabled","fallback":"Allow"}`,
+			`{"name":"ai-blank","subscription":"s1"}`,
+		}, ",")
+		snap, err := f.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		auth := result(t, snap, aiAuth.ID)
+		if auth.Status != Fail || auth.WrongTotal != 1 || auth.Wrong[0].Name != "ai-open" || auth.UnsureTotal != 1 || auth.Unsure[0].Name != "ai-blank" {
+			t.Fatalf("unexpected aiAuth: %+v", auth)
+		}
+		net := result(t, snap, aiNetwork.ID)
+		if net.Status != Fail || net.WrongTotal != 1 || net.Wrong[0].Name != "ai-open" || net.UnsureTotal != 1 || net.Unsure[0].Name != "ai-blank" {
+			t.Fatalf("unexpected aiNetwork: %+v", net)
+		}
+	})
+
+	t.Run("application gateway WAF checks linked policy, embedded config and SKU", func(t *testing.T) {
+		const (
+			polPrev   = "/subscriptions/s1/resourceGroups/rg/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-prev"
+			polDetect = "/subscriptions/s1/resourceGroups/rg/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-detect"
+			polOff    = "/subscriptions/s1/resourceGroups/rg/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-off"
+			polMiss   = "/subscriptions/s1/resourceGroups/rg/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-missing"
+		)
+		f := newFakeAzure(t)
+		f.rows["microsoft.network/applicationgatewaywebapplicationfirewallpolicies"] = strings.Join([]string{
+			`{"id":"` + strings.ToLower(polPrev) + `","name":"waf-prev","wafState":"Enabled","wafMode":"Prevention"}`,
+			`{"id":"` + polDetect + `","name":"waf-detect","wafState":"Enabled","wafMode":"Detection"}`,
+			`{"id":"` + polOff + `","name":"waf-off","wafState":"Disabled","wafMode":"Prevention"}`,
+		}, ",")
+		f.rows["microsoft.network/applicationgateways"] = strings.Join([]string{
+			`{"name":"agw-link-ok","subscription":"s1","wafPolicy":"` + polPrev + `"}`,
+			`{"name":"agw-link-detect","subscription":"s1","wafPolicy":"` + polDetect + `"}`,
+			`{"name":"agw-link-off","subscription":"s1","wafPolicy":"` + polOff + `"}`,
+			`{"name":"agw-link-miss","subscription":"s1","wafPolicy":"` + polMiss + `"}`,
+			`{"name":"agw-emb-ok","subscription":"s1","wafEnabled":true,"wafMode":"Prevention"}`,
+			`{"name":"agw-emb-detect","subscription":"s1","wafEnabled":true,"wafMode":"Detection"}`,
+			`{"name":"agw-emb-off","subscription":"s1","wafEnabled":false,"wafMode":"Prevention"}`,
+			`{"name":"agw-std","subscription":"s1","skuTier":"Standard_v2"}`,
+			`{"name":"agw-unknown","subscription":"s1","skuTier":"WAF_v2"}`,
+		}, ",")
+		snap, err := f.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := result(t, snap, appGatewayWAF.ID)
+		if got.Status != Fail || got.WrongTotal != 5 || got.UnsureTotal != 2 {
+			t.Fatalf("unexpected appGatewayWAF: %+v", got)
+		}
+
+		// When WAF policies query fails, linked gateways must report NotKnown (never Pass).
+		fRefused := newFakeAzure(t)
+		fRefused.fails["microsoft.network/applicationgatewaywebapplicationfirewallpolicies"] = http.StatusForbidden
+		fRefused.rows["microsoft.network/applicationgateways"] = `{"name":"agw-link-ok","subscription":"s1","wafPolicy":"` + polPrev + `"}`
+		snapRefused, err := fRefused.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if refused := result(t, snapRefused, appGatewayWAF.ID); refused.Status != NotKnown {
+			t.Fatalf("expected NotKnown when WAF policies query refused, got %+v", refused)
+		}
+	})
+
+	t.Run("application gateway TLS checks minProtocolVersion and predefined policies", func(t *testing.T) {
+		f := newFakeAzure(t)
+		f.rows["microsoft.network/applicationgateways"] = strings.Join([]string{
+			`{"name":"tls-12","subscription":"s1","sslMinProtocol":"TLSv1_2"}`,
+			`{"name":"tls-13","subscription":"s1","sslMinProtocol":"TLSv1_3"}`,
+			`{"name":"tls-10","subscription":"s1","sslMinProtocol":"TLSv1_0"}`,
+			`{"name":"tls-11","subscription":"s1","sslMinProtocol":"TLSv1_1"}`,
+			`{"name":"pol-2022s","subscription":"s1","sslPolicyName":"AppGwSslPolicy20220101S"}`,
+			`{"name":"pol-2022","subscription":"s1","sslPolicyName":"AppGwSslPolicy20220101"}`,
+			`{"name":"pol-2017s","subscription":"s1","sslPolicyName":"AppGwSslPolicy20170401S"}`,
+			`{"name":"pol-2015","subscription":"s1","sslPolicyName":"AppGwSslPolicy20150501"}`,
+			`{"name":"pol-2017","subscription":"s1","sslPolicyName":"AppGwSslPolicy20170401"}`,
+			`{"name":"pol-custom-empty","subscription":"s1","sslPolicyType":"Custom"}`,
+			`{"name":"pol-unknown","subscription":"s1","sslPolicyName":"AppGwSslPolicyFuture"}`,
+		}, ",")
+		snap, err := f.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := result(t, snap, appGatewayTLS.ID)
+		if got.Status != Fail || got.WrongTotal != 4 || got.UnsureTotal != 2 {
+			t.Fatalf("unexpected appGatewayTLS: %+v", got)
+		}
+	})
 }

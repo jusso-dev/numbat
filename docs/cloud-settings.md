@@ -17,15 +17,17 @@ Numbat checks:
 
 | Area | What should be true |
 | --- | --- |
-| Network | No network security group lets the internet reach remote access, databases or file shares, and public network interfaces sit behind a network security group |
+| Network | No network security group lets the internet reach remote access, databases or file shares, public network interfaces sit behind a network security group, and Application Gateways run a Web Application Firewall in Prevention mode with TLS 1.2 or newer |
 | Storage | No anonymous access, encrypted connections only with TLS 1.2 or newer, cross-tenant replication disabled, and access limited to the networks that need it. Nothing opens with a key |
 | Compute | Managed disks do not allow public network access, and virtual machines turn on encryption at host and Trusted Launch with Secure Boot and vTPM |
 | Secrets | Deleted secrets can be recovered (soft delete and purge protection), key vaults use Azure RBAC, and they only answer the networks that need them |
+| Backups | Recovery Services vaults keep soft delete turned on and enable backup immutability |
 | Databases | SQL, PostgreSQL, MySQL and Cosmos DB servers have no public address, SQL servers require TLS 1.2 or newer and only accept sign-ins from Entra ID, Cosmos DB accounts disable local master keys, and Redis caches close port 6379, require TLS 1.2 or newer and have no public address |
 | Messaging | Service Bus and Event Hubs namespaces disable local SAS keys, require TLS 1.2 or newer and have no public address |
 | Containers | Images cannot be downloaded without signing in, registries have no shared administrator and no public address, Container Apps reject plain HTTP ingress, and AKS clusters enable RBAC, disable local admin accounts and keep the API server private or IP-restricted |
 | Web apps | Only encrypted connections with TLS 1.2 or newer, no unencrypted FTP, and remote debugging turned off |
 | Automation | Automation accounts disable local authentication and have no public address |
+| AI services | AI services accounts disable local API keys and restrict network access |
 | Access | No more than three owners for each subscription, and no app among them |
 | Defender for Cloud | The plan is on for the servers, storage, key vaults, SQL servers, PostgreSQL and MySQL servers, Cosmos DB accounts, web apps and containers (registries and AKS) that you run. Other plans are not checked |
 

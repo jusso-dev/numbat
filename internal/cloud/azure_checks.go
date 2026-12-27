@@ -41,6 +41,12 @@ var (
 	nicNoNSG = Check{ID: "AZ-NETWORK-NO-NSG", Service: Azure, Area: "Network", Severity: "high", Title: "Public network interfaces sit behind a network security group", Problem: "A public network interface has no network security group",
 		Why: "Without a network security group on the interface or its subnet, every open port on the machine can be reached from the internet.",
 		Fix: "Attach a network security group to the network interface or its subnet and allow only required traffic.", Learn: "https://learn.microsoft.com/azure/virtual-network/network-security-groups-overview"}
+	appGatewayWAF = Check{ID: "AZ-APPGW-WAF", Service: Azure, Area: "Network", Severity: "high", Title: "Application Gateways run a Web Application Firewall in Prevention mode", Problem: "Application Gateways do not block attacks with a Web Application Firewall",
+		Why: "Without a Web Application Firewall in Prevention mode, common web attacks reach backend applications unfiltered.",
+		Fix: "Use a WAF_v2 Application Gateway with a linked WAF policy enabled in Prevention mode.", Learn: "https://learn.microsoft.com/azure/web-application-firewall/ag/ag-overview"}
+	appGatewayTLS = Check{ID: "AZ-APPGW-TLS", Service: Azure, Area: "Network", Severity: "medium", Title: "Application Gateways require TLS 1.2 or newer", Problem: "Application Gateways allow older TLS versions",
+		Why: "Older versions of TLS have known weaknesses that expose traffic between clients and the gateway.",
+		Fix: "Set the Application Gateway SSL policy to AppGwSslPolicy20220101S or a custom policy with minProtocolVersion set to TLSv1_2 or TLSv1_3.", Learn: "https://learn.microsoft.com/azure/application-gateway/application-gateway-ssl-policy-overview"}
 
 	vaultPurge = Check{ID: "AZ-VAULT-PURGE", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Deleted secrets can always be brought back", Problem: "Deleted secrets can be lost for good",
 		Why: "Somebody who gets in can delete your keys for good, and with them everything that they encrypt.",
@@ -54,6 +60,13 @@ var (
 	vaultNetwork = Check{ID: "AZ-VAULT-NETWORK", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Key vaults only answer the networks that need them", Problem: "Key vaults answer every network",
 		Why: "A stolen sign-in then works on your secrets from anywhere in the world.",
 		Fix: "In the key vault, under Networking, choose selected networks or private endpoints.", Learn: "https://learn.microsoft.com/azure/key-vault/general/network-security"}
+
+	backupSoftDelete = Check{ID: "AZ-BACKUP-SOFTDELETE", Service: Azure, Area: "Backups", Severity: "high", Title: "Recovery Services vaults keep soft delete turned on", Problem: "Recovery Services vaults have soft delete turned off",
+		Why: "If soft delete is off, an attacker with vault access can delete recovery points straight away and block ransomware recovery.",
+		Fix: "In the Recovery Services vault, under Properties and Security settings, turn on Soft Delete (or AlwaysON).", Learn: "https://learn.microsoft.com/azure/backup/backup-azure-security-feature-cloud"}
+	backupImmutability = Check{ID: "AZ-BACKUP-IMMUTABLE", Service: Azure, Area: "Backups", Severity: "medium", Title: "Recovery Services vaults enable backup immutability", Problem: "Recovery Services vaults have backup immutability disabled",
+		Why: "Without immutability, an administrator or compromised account can shorten retention periods or destroy backup data before expiry.",
+		Fix: "In the Recovery Services vault, under Properties and Security settings, enable immutability (Unlocked first, then Locked once retention settings are verified).", Learn: "https://learn.microsoft.com/azure/backup/backup-azure-immutable-vault-concept"}
 
 	sqlNetwork = Check{ID: "AZ-SQL-NETWORK", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL servers have no public address", Problem: "SQL servers have a public address",
 		Why: "Only the firewall rules of the server are then between the internet and your data.",
@@ -134,6 +147,13 @@ var (
 	automationNetwork = Check{ID: "AZ-AUTOMATION-NETWORK", Service: Azure, Area: "Automation", Severity: "medium", Title: "Automation accounts have no public address", Problem: "Automation accounts allow public network access",
 		Why: "Exposing non-ARM endpoints lets attackers probe webhooks and agents from anywhere on the internet.",
 		Fix: "Use private endpoints with Azure Private Link, then set publicNetworkAccess to false on the Automation account.", Learn: "https://learn.microsoft.com/azure/automation/how-to/private-link-security"}
+
+	aiAuth = Check{ID: "AZ-AI-AUTH", Service: Azure, Area: "AI services", Severity: "medium", Title: "AI services accounts disable local API keys", Problem: "AI services accounts allow local API key authentication",
+		Why: "Static API keys bypass Entra ID sign-in, MFA and central role reviews until rotated.",
+		Fix: "Move applications to Entra ID roles or managed identities, then set disableLocalAuth to true on the account.", Learn: "https://learn.microsoft.com/azure/ai-services/authentication"}
+	aiNetwork = Check{ID: "AZ-AI-NETWORK", Service: Azure, Area: "AI services", Severity: "medium", Title: "AI services accounts only answer the networks that need them", Problem: "AI services accounts allow unrestricted public network access",
+		Why: "Any leaked key or broad access rule lets callers reach AI models and data from anywhere on the internet.",
+		Fix: "In the AI services account, under Networking, choose selected networks or private endpoints.", Learn: "https://learn.microsoft.com/azure/ai-services/cognitive-services-virtual-networks"}
 
 	fewOwners = Check{ID: "AZ-ACCESS-OWNERS", Service: Azure, Area: "Access", Severity: "high", Title: "No more than three owners for each subscription", Problem: "Subscriptions have more than three owners",
 		Why: "An owner can delete everything and let others in. Each one is another account to phish.",

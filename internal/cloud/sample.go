@@ -42,9 +42,18 @@ func sampleAzure(now time.Time) *Snapshot {
 			"network interfaces": {
 				{Name: "nic-vm-portal-01", Group: "rg-web", Subscription: prod, IPConfigs: &nicList},
 			},
+			"WAF policies": {
+				{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-civic-prod", Name: "waf-civic-prod", Group: "rg-web", Subscription: prod, WAFState: "Enabled", WAFMode: "Prevention"},
+			},
+			"application gateways": {
+				{Name: "agw-civic-prod", Group: "rg-web", Subscription: prod, SKUTier: "WAF_v2", WAFPolicy: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-civic-prod", SSLPolicyType: "Predefined", SSLPolicyName: "AppGwSslPolicy20220101S"},
+			},
 			"key vaults": {
 				{Name: "kv-sccs-prod", Group: "rg-shared", Subscription: prod, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled", Fallback: "Deny"},
 				{Name: "kv-sccs-dev", Group: "rg-dev", Subscription: dev, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled"},
+			},
+			"Recovery Services vaults": {
+				{Name: "rsv-civic-backup-prod", Group: "rg-backup", Subscription: prod, SoftDeleteState: "AlwaysON", ImmutabilityState: "Locked"},
 			},
 			"virtual machines":             {{Name: "vm-portal-01", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true)}},
 			"SQL servers":                  {{Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true), TLS: "1.2"}},
@@ -59,7 +68,8 @@ func sampleAzure(now time.Time) *Snapshot {
 				{Name: "citizen-portal", Group: "rg-web", Subscription: prod, HTTPS: yes(true), TLS: "1.2", FTPS: "Disabled", RemoteDebug: yes(false)},
 				{Name: "forms-preview", Group: "rg-dev", Subscription: dev, HTTPS: yes(true), TLS: "1.2", FTPS: "FtpsOnly", RemoteDebug: yes(false)},
 			},
-			"Automation accounts":          {{Name: "aa-civic-ops", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), PublicAccess: yes(false)}},
+			"Automation accounts": {{Name: "aa-civic-ops", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), PublicAccess: yes(false)}},
+			"AI services":         {{Name: "oai-civic-assistant", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"role assignments": {
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "1", Kind: "User"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "2", Kind: "User"},
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "3", Kind: "Group"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "4", Kind: "User"},

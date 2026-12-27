@@ -15,7 +15,7 @@ const code = 'font-mono text-xs text-ink'
 const CONNECT: Record<string, ReactNode> = {
   azure: (
     <>
-      Numbat can look for open networks, public storage, disks, databases and registries, messaging and automation gaps, virtual machine security, too many owners and Defender plans that are off. It only reads. Give the app that you use for Microsoft 365 the Reader role in Azure, set{' '}
+      Numbat can look for open networks, Application Gateway WAF and TLS, backup vault protection, public storage, disks, databases and registries, AI services, messaging and automation gaps, virtual machine security, too many owners and Defender plans that are off. It only reads. Give the app that you use for Microsoft 365 the Reader role in Azure, set{' '}
       <code className={code}>NUMBAT_AZURE=true</code>, and restart the server.
     </>
   ),
