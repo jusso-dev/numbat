@@ -90,18 +90,18 @@ func (c *Connector) syncLiveGraph(ctx context.Context) (*Snapshot, error) {
 		permission string
 		read       func() error
 	}{
-		AreaSecureScore:     {"SecurityEvents.Read.All", func() error { return g.secureScore(ctx, snap) }},
-		AreaIntune:          {"DeviceManagementManagedDevices.Read.All", func() error { return g.intune(ctx, snap) }},
-		AreaMFA:             {"AuditLog.Read.All", func() error { return g.mfaRegistration(ctx, snap) }},
-		AreaPrivilegedRoles: {"RoleManagement.Read.Directory", func() error { return g.privilegedRoles(ctx, snap, policies) }},
-		AreaEntraPolicies:   {"Policy.Read.All", func() error { return g.entraAuthorizationPolicy(ctx, snap) }},
-		AreaAdminConsent:    {"Policy.Read.All", func() error { return g.adminConsentRequestPolicy(ctx, snap) }},
+		AreaSecureScore:        {"SecurityEvents.Read.All", func() error { return g.secureScore(ctx, snap) }},
+		AreaIntune:             {"DeviceManagementManagedDevices.Read.All", func() error { return g.intune(ctx, snap) }},
+		AreaMFA:                {"AuditLog.Read.All", func() error { return g.mfaRegistration(ctx, snap) }},
+		AreaPrivilegedRoles:    {"RoleManagement.Read.Directory", func() error { return g.privilegedRoles(ctx, snap, policies) }},
+		AreaEntraPolicies:      {"Policy.Read.All", func() error { return g.entraAuthorizationPolicy(ctx, snap) }},
+		AreaAdminConsent:       {"Policy.Read.All", func() error { return g.adminConsentRequestPolicy(ctx, snap) }},
 		AreaAppManagement:      {"Policy.Read.All", func() error { return g.defaultAppManagementPolicy(ctx, snap) }},
 		AreaDeviceRegistration: {"Policy.Read.DeviceConfiguration", func() error { return g.deviceRegistrationPolicy(ctx, snap) }},
 		AreaAuthMethods:        {"Policy.Read.All (or Policy.Read.AuthenticationMethod)", func() error { return g.entraAuthMethodsPolicy(ctx, snap) }},
-		AreaCrossTenant:     {"Policy.Read.All", func() error { return g.crossTenantAccessDefault(ctx, snap) }},
-		AreaSharePoint:      {"SharePointTenantSettings.Read.All", func() error { return g.sharePointSettings(ctx, snap) }},
-		AreaAppCredentials:  {"Application.Read.All", func() error { return g.appCredentials(ctx, snap) }},
+		AreaCrossTenant:        {"Policy.Read.All", func() error { return g.crossTenantAccessDefault(ctx, snap) }},
+		AreaSharePoint:         {"SharePointTenantSettings.Read.All", func() error { return g.sharePointSettings(ctx, snap) }},
+		AreaAppCredentials:     {"Application.Read.All", func() error { return g.appCredentials(ctx, snap) }},
 		AreaDefender: {"Vulnerability.Read.All and Score.Read.All on the Defender for Endpoint API", func() error {
 			tok, err := getDefenderToken()
 			if err != nil {
@@ -248,13 +248,17 @@ func (g graph) intune(ctx context.Context, snap *Snapshot) error {
 		OperatingSystem   string `json:"operatingSystem"`
 		OSVersion         string `json:"osVersion"`
 		ComplianceState   string `json:"complianceState"`
-		IsEncrypted       bool   `json:"isEncrypted"`
+		IsEncrypted       *bool  `json:"isEncrypted"`
 		UserPrincipalName string `json:"userPrincipalName"`
 		LastSyncDateTime  string `json:"lastSyncDateTime"`
 	}
 	devices, err := getAll[device](ctx, g, "/v1.0/deviceManagement/managedDevices?$select=id,deviceName,operatingSystem,osVersion,complianceState,isEncrypted,userPrincipalName,lastSyncDateTime&$top=500")
 	if err != nil {
 		return err
+	}
+	now := snap.SyncedAt
+	if now.IsZero() {
+		now = time.Now().UTC()
 	}
 	in := &snap.Intune
 	for _, d := range devices {
@@ -265,12 +269,27 @@ func (g graph) intune(ctx context.Context, snap *Snapshot) error {
 		} else if breaksRules(state) {
 			in.NonCompliantCount++
 		}
-		if d.IsEncrypted {
+		encUnknown := d.IsEncrypted == nil
+		isEncrypted := d.IsEncrypted != nil && *d.IsEncrypted
+		switch {
+		case encUnknown:
+			in.UnknownEncryptionCount++
+		case isEncrypted:
 			in.EncryptedCount++
+		default:
+			in.UnencryptedCount++
+		}
+		rawSync := strings.TrimSpace(d.LastSyncDateTime)
+		if rawSync == "" {
+			in.UnknownSyncCount++
+		} else if parsed, parseErr := time.Parse(time.RFC3339Nano, rawSync); parseErr != nil {
+			in.UnknownSyncCount++
+		} else if now.Sub(parsed) > intuneStaleMaxAge {
+			in.StaleDevicesCount++
 		}
 		in.Devices = append(in.Devices, IntuneDeviceRecord{
 			ID: d.ID, DeviceName: d.DeviceName, OS: d.OperatingSystem, OSVersion: d.OSVersion,
-			ComplianceState: state, IsEncrypted: d.IsEncrypted,
+			ComplianceState: state, IsEncrypted: isEncrypted, EncryptionUnknown: encUnknown,
 			UserPrincipal: d.UserPrincipalName, LastSyncAt: d.LastSyncDateTime,
 		})
 	}

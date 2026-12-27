@@ -15,26 +15,26 @@ type Snapshot struct {
 	Mode          string `json:"mode"`            // ModeLive, ModeDemo or ModeNotConnected
 	Rules         int    `json:"rules,omitempty"` // the JudgingRules that it was read with
 	// Coverage records, for each area, whether this sync could actually read it.
-	Coverage           map[string]AreaStatus    `json:"coverage"`
-	SyncedAt           time.Time                `json:"synced_at"`
-	SecureScoreCurrent float64                  `json:"secure_score_current"`
-	SecureScoreMax     float64                  `json:"secure_score_max"`
-	SecureScorePct     int                      `json:"secure_score_pct"`
-	Intune             IntuneComplianceSummary  `json:"intune"`
-	Defender           DefenderSummary          `json:"defender"`
-	EntraMFA           EntraMFASummary          `json:"entra_mfa"`
-	ConditionalAccess  ConditionalAccessSummary `json:"conditional_access"`
-	PrivilegedIdentity PIMSummary               `json:"privileged_identity"`
-	EntraPolicy        EntraPolicySummary       `json:"entra_policy"`
-	AdminConsent       AdminConsentSummary      `json:"admin_consent"`
+	Coverage           map[string]AreaStatus     `json:"coverage"`
+	SyncedAt           time.Time                 `json:"synced_at"`
+	SecureScoreCurrent float64                   `json:"secure_score_current"`
+	SecureScoreMax     float64                   `json:"secure_score_max"`
+	SecureScorePct     int                       `json:"secure_score_pct"`
+	Intune             IntuneComplianceSummary   `json:"intune"`
+	Defender           DefenderSummary           `json:"defender"`
+	EntraMFA           EntraMFASummary           `json:"entra_mfa"`
+	ConditionalAccess  ConditionalAccessSummary  `json:"conditional_access"`
+	PrivilegedIdentity PIMSummary                `json:"privileged_identity"`
+	EntraPolicy        EntraPolicySummary        `json:"entra_policy"`
+	AdminConsent       AdminConsentSummary       `json:"admin_consent"`
 	AppManagement      AppManagementSummary      `json:"app_management"`
 	DeviceRegistration DeviceRegistrationSummary `json:"device_registration"`
 	AuthMethods        AuthMethodsSummary        `json:"auth_methods"`
-	CrossTenant        CrossTenantSummary       `json:"cross_tenant"`
-	SharePoint         SharePointSummary        `json:"sharepoint"`
-	ExchangeEmail      ExchangeEmailSummary     `json:"exchange_email"`
-	ServicePrincipals  []ServicePrincipalRisk   `json:"service_principals,omitempty"`
-	Findings           []M365Finding            `json:"findings"`
+	CrossTenant        CrossTenantSummary        `json:"cross_tenant"`
+	SharePoint         SharePointSummary         `json:"sharepoint"`
+	ExchangeEmail      ExchangeEmailSummary      `json:"exchange_email"`
+	ServicePrincipals  []ServicePrincipalRisk    `json:"service_principals,omitempty"`
+	Findings           []M365Finding             `json:"findings"`
 }
 
 // Connector modes.
@@ -46,24 +46,24 @@ const (
 
 // Areas of a tenant that a sync reads separately, because each needs its own permission or licence.
 const (
-	AreaSecureScore       = "secure_score"
-	AreaIntune            = "intune"
-	AreaConditionalAccess = "conditional_access"
-	AreaMFA               = "mfa_registration"
-	AreaPrivilegedRoles   = "privileged_roles"
-	AreaEmailAuth         = "email_authentication"
-	AreaExchange          = "exchange_protection"
-	AreaDefender          = "defender"
-	AreaDefenderSensors   = "defender_sensors"
-	AreaDefenderAlerts    = "defender_alerts"
-	AreaEntraPolicies     = "entra_policies"
-	AreaAdminConsent      = "admin_consent_policy"
+	AreaSecureScore        = "secure_score"
+	AreaIntune             = "intune"
+	AreaConditionalAccess  = "conditional_access"
+	AreaMFA                = "mfa_registration"
+	AreaPrivilegedRoles    = "privileged_roles"
+	AreaEmailAuth          = "email_authentication"
+	AreaExchange           = "exchange_protection"
+	AreaDefender           = "defender"
+	AreaDefenderSensors    = "defender_sensors"
+	AreaDefenderAlerts     = "defender_alerts"
+	AreaEntraPolicies      = "entra_policies"
+	AreaAdminConsent       = "admin_consent_policy"
 	AreaAppManagement      = "app_management_policy"
 	AreaDeviceRegistration = "device_registration_policy"
 	AreaAuthMethods        = "authentication_methods"
-	AreaCrossTenant       = "cross_tenant_access"
-	AreaSharePoint        = "sharepoint_settings"
-	AreaAppCredentials    = "app_credentials"
+	AreaCrossTenant        = "cross_tenant_access"
+	AreaSharePoint         = "sharepoint_settings"
+	AreaAppCredentials     = "app_credentials"
 )
 
 // AllAreas lists every area in display order.
@@ -280,23 +280,28 @@ type ServicePrincipalRisk struct {
 }
 
 type IntuneComplianceSummary struct {
-	TotalDevices      int                  `json:"total_devices"`
-	CompliantCount    int                  `json:"compliant_count"`
-	NonCompliantCount int                  `json:"non_compliant_count"`
-	EncryptedCount    int                  `json:"encrypted_count"`
-	CompliancePct     int                  `json:"compliance_pct"`
-	Devices           []IntuneDeviceRecord `json:"devices"`
+	TotalDevices           int                  `json:"total_devices"`
+	CompliantCount         int                  `json:"compliant_count"`
+	NonCompliantCount      int                  `json:"non_compliant_count"`
+	EncryptedCount         int                  `json:"encrypted_count"`
+	UnencryptedCount       int                  `json:"unencrypted_count,omitempty"`
+	UnknownEncryptionCount int                  `json:"unknown_encryption_count,omitempty"`
+	StaleDevicesCount      int                  `json:"stale_devices_count,omitempty"`
+	UnknownSyncCount       int                  `json:"unknown_sync_count,omitempty"`
+	CompliancePct          int                  `json:"compliance_pct"`
+	Devices                []IntuneDeviceRecord `json:"devices"`
 }
 
 type IntuneDeviceRecord struct {
-	ID              string `json:"id"`
-	DeviceName      string `json:"device_name"`
-	OS              string `json:"os"`
-	OSVersion       string `json:"os_version"`
-	ComplianceState string `json:"compliance_state"` // compliant, noncompliant, conflict, error, ingraceperiod, configmanager, unknown
-	IsEncrypted     bool   `json:"is_encrypted"`
-	UserPrincipal   string `json:"user_principal"`
-	LastSyncAt      string `json:"last_sync_at"`
+	ID                string `json:"id"`
+	DeviceName        string `json:"device_name"`
+	OS                string `json:"os"`
+	OSVersion         string `json:"os_version"`
+	ComplianceState   string `json:"compliance_state"` // compliant, noncompliant, conflict, error, ingraceperiod, configmanager, unknown
+	IsEncrypted       bool   `json:"is_encrypted"`
+	EncryptionUnknown bool   `json:"encryption_unknown,omitempty"`
+	UserPrincipal     string `json:"user_principal"`
+	LastSyncAt        string `json:"last_sync_at"`
 }
 
 type DefenderSummary struct {
@@ -377,13 +382,13 @@ type CAPolicy struct {
 }
 
 type PIMSummary struct {
-	PIMEnabled               bool                       `json:"pim_enabled"`
-	TotalGlobalAdmins        int                        `json:"total_global_admins"`
-	PermanentGlobalAdmins    int                        `json:"permanent_global_admins"`
-	EligiblePIMAssignments   int                        `json:"eligible_pim_assignments"`
-	ActivePrivilegedAccounts int                        `json:"active_privileged_accounts"`
-	UnknownRolePrincipalUsers int                       `json:"unknown_role_principal_users,omitempty"`
-	Assignments              []PrivilegedRoleAssignment `json:"assignments"`
+	PIMEnabled                bool                       `json:"pim_enabled"`
+	TotalGlobalAdmins         int                        `json:"total_global_admins"`
+	PermanentGlobalAdmins     int                        `json:"permanent_global_admins"`
+	EligiblePIMAssignments    int                        `json:"eligible_pim_assignments"`
+	ActivePrivilegedAccounts  int                        `json:"active_privileged_accounts"`
+	UnknownRolePrincipalUsers int                        `json:"unknown_role_principal_users,omitempty"`
+	Assignments               []PrivilegedRoleAssignment `json:"assignments"`
 }
 
 type PrivilegedRoleAssignment struct {

@@ -545,6 +545,7 @@ func buildDemoSnapshot() *Snapshot {
 			CompliantCount:    4,
 			NonCompliantCount: 2,
 			EncryptedCount:    5,
+			UnencryptedCount:  1,
 			CompliancePct:     67,
 			Devices: []IntuneDeviceRecord{
 				{ID: "intune-8a11f020", DeviceName: "CBR-FIN-LT01", OS: "Windows 11", OSVersion: "10.0.22631.4317", ComplianceState: "compliant", IsEncrypted: true, UserPrincipal: "rachel.smith@southerncross.gov.au", LastSyncAt: now.Add(-12 * time.Minute).Format(time.RFC3339)},

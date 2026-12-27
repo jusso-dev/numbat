@@ -918,6 +918,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-CROSS-TENANT-B2B":    "pass",
 		"M365-ENTRA-CROSS-TENANT-DIRECT": "pass",
 		"M365-ENTRA-CROSS-TENANT-TRUST":  "pass",
+		"M365-INTUNE-ENCRYPTION":         "fail",
+		"M365-INTUNE-STALE":              "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -928,8 +930,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 14 || total != 37 {
-		t.Errorf("demo counts: got %d of %d failing, want 14 of 37", failed, total)
+	if failed != 15 || total != 39 {
+		t.Errorf("demo counts: got %d of %d failing, want 15 of 39", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1203,6 +1205,100 @@ func TestCrossTenantInboundTrustCheck(t *testing.T) {
 		snap := syncTenant(t, map[string]string{ctPath: ""}, nil)
 		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-TRUST"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
 			t.Errorf("got %+v, want not_assessed citing Policy.Read.All", f)
+		}
+	})
+}
+
+func TestIntuneEncryptionAndStaleSyncChecks(t *testing.T) {
+	const intunePath = graph1 + "deviceManagement/managedDevices"
+	now := time.Now().UTC()
+	fresh := now.Add(-2 * time.Hour).Format(time.RFC3339)
+	stale := now.Add(-45 * 24 * time.Hour).Format(time.RFC3339)
+
+	t.Run("all encrypted and recently synced pass", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			intunePath: `{"value":[{"id":"d1","deviceName":"LT-OK-1","complianceState":"compliant","isEncrypted":true,"lastSyncDateTime":"` + fresh + `"}]}`,
+		}, nil)
+		if f := finding(snap, "M365-INTUNE-ENCRYPTION"); f.Status != "pass" {
+			t.Errorf("encryption: got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+		if f := finding(snap, "M365-INTUNE-STALE"); f.Status != "pass" {
+			t.Errorf("stale: got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("unencrypted fails naming unencrypted device and not unknown device", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			intunePath: `{"value":[
+				{"id":"d1","deviceName":"LT-UNENC-1","complianceState":"noncompliant","isEncrypted":false,"lastSyncDateTime":"` + fresh + `"},
+				{"id":"d2","deviceName":"LT-UNK-1","complianceState":"compliant","lastSyncDateTime":"` + fresh + `"}
+			]}`,
+		}, nil)
+		f := finding(snap, "M365-INTUNE-ENCRYPTION")
+		if f.Status != "fail" || !strings.Contains(f.CurrentValue, "LT-UNENC-1") || strings.Contains(f.CurrentValue, "LT-UNK-1") || !strings.Contains(f.CurrentValue, "1 additional device") {
+			t.Errorf("encryption: unexpected finding %+v", f)
+		}
+		if snap.Intune.UnencryptedCount != 1 || snap.Intune.UnknownEncryptionCount != 1 {
+			t.Errorf("counts: got %+v", snap.Intune)
+		}
+	})
+
+	t.Run("omitted isEncrypted only is not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			intunePath: `{"value":[{"id":"d1","deviceName":"LT-NOENC-1","complianceState":"compliant","lastSyncDateTime":"` + fresh + `"}]}`,
+		}, nil)
+		if f := finding(snap, "M365-INTUNE-ENCRYPTION"); f.Status != "not_assessed" {
+			t.Errorf("encryption: got %s (%s), want not_assessed", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("stale device over 30 days fails and ignores invalid timestamp in device list", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			intunePath: `{"value":[
+				{"id":"d1","deviceName":"LT-STALE-1","complianceState":"compliant","isEncrypted":true,"lastSyncDateTime":"` + stale + `"},
+				{"id":"d2","deviceName":"LT-BADTS-1","complianceState":"compliant","isEncrypted":true,"lastSyncDateTime":"not-a-date"}
+			]}`,
+		}, nil)
+		f := finding(snap, "M365-INTUNE-STALE")
+		if f.Status != "fail" || !strings.Contains(f.CurrentValue, "LT-STALE-1") || strings.Contains(f.CurrentValue, "LT-BADTS-1") || !strings.Contains(f.CurrentValue, "1 additional device") {
+			t.Errorf("stale: unexpected finding %+v", f)
+		}
+		if snap.Intune.StaleDevicesCount != 1 || snap.Intune.UnknownSyncCount != 1 {
+			t.Errorf("counts: got %+v", snap.Intune)
+		}
+	})
+
+	t.Run("missing or invalid lastSyncDateTime only is not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			intunePath: `{"value":[
+				{"id":"d1","deviceName":"LT-BLANKSYNC","complianceState":"compliant","isEncrypted":true,"lastSyncDateTime":""},
+				{"id":"d2","deviceName":"LT-BADSYNC","complianceState":"compliant","isEncrypted":true,"lastSyncDateTime":"yesterday"}
+			]}`,
+		}, nil)
+		if f := finding(snap, "M365-INTUNE-STALE"); f.Status != "not_assessed" {
+			t.Errorf("stale: got %s (%s), want not_assessed", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("zero devices reports not_assessed for both checks", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			intunePath: `{"value":[]}`,
+		}, nil)
+		for _, id := range []string{"M365-INTUNE-ENCRYPTION", "M365-INTUNE-STALE"} {
+			if f := finding(snap, id); f.Status != "not_assessed" {
+				t.Errorf("%s: got %s (%s), want not_assessed", id, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("403 reports not_assessed for both checks", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			intunePath: "",
+		}, nil)
+		for _, id := range []string{"M365-INTUNE-ENCRYPTION", "M365-INTUNE-STALE"} {
+			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "DeviceManagementManagedDevices.Read.All") {
+				t.Errorf("%s: got %+v, want not_assessed citing DeviceManagementManagedDevices.Read.All", id, f)
+			}
 		}
 	})
 }

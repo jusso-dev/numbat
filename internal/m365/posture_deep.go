@@ -28,6 +28,7 @@ const (
 	appSecretMaxAgeDays      = 180
 	appSecretMaxLifetimeDays = 365
 	spoIdleSignOutMaxSeconds = 10800
+	intuneStaleMaxAge        = 30 * 24 * time.Hour
 )
 
 // EntraPolicySummary holds tenant-wide Entra ID authorisation policy settings.
@@ -1495,6 +1496,113 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		default:
 			addWithState(AreaCrossTenant, "pass", "Default cross-tenant access does not trust inbound MFA or device claims from unlisted external organisations.", crossTenantTrust)
 		}
+	}
+
+	// 7. Intune managed device disk encryption and stale check-ins.
+	deviceLabel := func(d IntuneDeviceRecord) string {
+		if name := strings.TrimSpace(d.DeviceName); name != "" {
+			return name
+		}
+		return d.ID
+	}
+
+	intuneEnc := M365Finding{
+		CheckID:     "M365-INTUNE-ENCRYPTION",
+		Domain:      "Intune",
+		Severity:    "high",
+		Title:       "Encrypt all Intune-managed devices",
+		Remediation: "Enable BitLocker or FileVault encryption policies in Intune and remediate unencrypted devices listed on the Devices tab.",
+		Frameworks:  []string{"Essential Eight", "ISO 27001 A.8.1", "CIS M365"},
+	}
+	switch {
+	case s.Coverage[AreaIntune].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaIntune, intuneEnc))
+	case s.Intune.TotalDevices == 0:
+		intuneEnc.Status = "not_assessed"
+		intuneEnc.CurrentValue = "No Intune-managed devices were returned to check encryption."
+		intuneEnc.Remediation = "Verify devices are enrolled in Intune and the app has DeviceManagementManagedDevices.Read.All, then sync again."
+		findings = append(findings, intuneEnc)
+	case s.Intune.UnencryptedCount > 0:
+		var unencrypted []string
+		for _, d := range s.Intune.Devices {
+			if !d.IsEncrypted && !d.EncryptionUnknown {
+				unencrypted = append(unencrypted, deviceLabel(d))
+			}
+		}
+		verb := "are"
+		if s.Intune.UnencryptedCount == 1 {
+			verb = "is"
+		}
+		msg := fmt.Sprintf("%d of %d managed devices %s not encrypted", s.Intune.UnencryptedCount, s.Intune.TotalDevices, verb)
+		if len(unencrypted) > 0 {
+			msg += ": " + someOf(unencrypted, s.Intune.UnencryptedCount)
+		}
+		msg += "."
+		if s.Intune.UnknownEncryptionCount > 0 {
+			msg += " " + countOf(s.Intune.UnknownEncryptionCount, "additional device did not report encryption status.", "additional devices did not report encryption status.")
+		}
+		addWithState(AreaIntune, "fail", msg, intuneEnc)
+	case s.Intune.UnknownEncryptionCount > 0:
+		intuneEnc.Status = "not_assessed"
+		intuneEnc.CurrentValue = fmt.Sprintf("%d of %d managed devices did not report disk encryption status.", s.Intune.UnknownEncryptionCount, s.Intune.TotalDevices)
+		intuneEnc.Remediation = "Verify the app has DeviceManagementManagedDevices.Read.All and check device encryption reporting in Intune, then sync again."
+		findings = append(findings, intuneEnc)
+	default:
+		addWithState(AreaIntune, "pass", fmt.Sprintf("All %d Intune-managed devices report disk encryption enabled.", s.Intune.TotalDevices), intuneEnc)
+	}
+
+	intuneStale := M365Finding{
+		CheckID:     "M365-INTUNE-STALE",
+		Domain:      "Intune",
+		Severity:    "medium",
+		Title:       "Keep Intune-managed devices syncing within 30 days",
+		Remediation: "Investigate stale devices in Intune, confirm whether they are still active, and retire lost or decommissioned endpoints.",
+		Frameworks:  []string{"CIS M365", "ISO 27001 A.8.1"},
+	}
+	switch {
+	case s.Coverage[AreaIntune].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaIntune, intuneStale))
+	case s.Intune.TotalDevices == 0:
+		intuneStale.Status = "not_assessed"
+		intuneStale.CurrentValue = "No Intune-managed devices were returned to check sync age."
+		intuneStale.Remediation = "Verify devices are enrolled in Intune and the app has DeviceManagementManagedDevices.Read.All, then sync again."
+		findings = append(findings, intuneStale)
+	case s.Intune.StaleDevicesCount > 0:
+		ref := s.SyncedAt
+		if ref.IsZero() {
+			ref = time.Now().UTC()
+		}
+		var stale []string
+		for _, d := range s.Intune.Devices {
+			rawSync := strings.TrimSpace(d.LastSyncAt)
+			if rawSync == "" {
+				continue
+			}
+			parsed, err := time.Parse(time.RFC3339Nano, rawSync)
+			if err == nil && ref.Sub(parsed) > intuneStaleMaxAge {
+				stale = append(stale, deviceLabel(d))
+			}
+		}
+		verb := "have"
+		if s.Intune.StaleDevicesCount == 1 {
+			verb = "has"
+		}
+		msg := fmt.Sprintf("%d of %d managed devices %s not synced with Intune in over 30 days", s.Intune.StaleDevicesCount, s.Intune.TotalDevices, verb)
+		if len(stale) > 0 {
+			msg += ": " + someOf(stale, s.Intune.StaleDevicesCount)
+		}
+		msg += "."
+		if s.Intune.UnknownSyncCount > 0 {
+			msg += " " + countOf(s.Intune.UnknownSyncCount, "additional device did not report a valid last sync timestamp.", "additional devices did not report a valid last sync timestamp.")
+		}
+		addWithState(AreaIntune, "fail", msg, intuneStale)
+	case s.Intune.UnknownSyncCount > 0:
+		intuneStale.Status = "not_assessed"
+		intuneStale.CurrentValue = fmt.Sprintf("%d of %d managed devices did not report a valid last sync timestamp.", s.Intune.UnknownSyncCount, s.Intune.TotalDevices)
+		intuneStale.Remediation = "Check device check-in telemetry in Intune and ensure the app has DeviceManagementManagedDevices.Read.All, then sync again."
+		findings = append(findings, intuneStale)
+	default:
+		addWithState(AreaIntune, "pass", fmt.Sprintf("All %d Intune-managed devices synced within the last 30 days.", s.Intune.TotalDevices), intuneStale)
 	}
 
 	return findings
