@@ -222,6 +222,15 @@ function renderEntraLAPS(enabled: boolean | undefined): ReactNode {
   return notReported
 }
 
+function renderJoinLocalAdmin(raw: string | undefined): ReactNode {
+  const trimmed = raw?.trim()
+  if (!trimmed) return notReported
+  if (trimmed === 'none') return 'None'
+  if (trimmed === 'selected') return 'Selected users or groups'
+  if (trimmed === 'all') return <span className={bad}>All registering users</span>
+  return <span className={warn}>Unrecognised ({trimmed})</span>
+}
+
 function renderCrossTenantAccess(ct: M365Snapshot['cross_tenant']): ReactNode {
   const access = ct?.b2b_inbound_users_access_type?.trim()
   const lower = access?.toLowerCase() ?? ''
@@ -639,6 +648,10 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Microsoft Entra ID Windows LAPS</td>
                   <td data-label="Current state">{renderEntraLAPS(snap.device_registration?.local_admin_password_enabled)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Local admin on Entra join</td>
+                  <td data-label="Current state">{renderJoinLocalAdmin(snap.device_registration?.registering_users_local_admin)}</td>
                 </tr>
               </Table>
             )}
@@ -1062,6 +1075,22 @@ function renderInvitedUserMatch(required: boolean | undefined): ReactNode {
   return notReported
 }
 
+function renderSharingDomainRestriction(spo: M365Snapshot['sharepoint']): ReactNode {
+  const raw = spo?.sharing_domain_restriction_mode?.trim()
+  if (!raw) return notReported
+  const mode = raw.toLowerCase()
+  if (mode === 'allowlist') {
+    const n = spo?.sharing_allowed_domains_count ?? 0
+    return n > 0 ? `Allowlist (${plural(n, 'domain')})` : <span className={bad}>Allowlist (empty)</span>
+  }
+  if (mode === 'blocklist') {
+    const n = spo?.sharing_blocked_domains_count ?? 0
+    return n > 0 ? `Blocklist (${plural(n, 'domain')})` : <span className={bad}>Blocklist (empty)</span>
+  }
+  if (mode === 'none') return <span className={bad}>None</span>
+  return <span className={warn}>Unrecognised ({raw})</span>
+}
+
 /** SharePoint and OneDrive external sharing, guest resharing, and legacy authentication controls. */
 export function SharePoint({ snap }: { snap: M365Snapshot }) {
   const spo = snap.sharepoint
@@ -1086,6 +1115,10 @@ export function SharePoint({ snap }: { snap: M365Snapshot }) {
             <tr>
               <td className="text-ink">Guest invitation account match</td>
               <td data-label="Current state">{renderInvitedUserMatch(spo?.require_accepting_user_match)}</td>
+            </tr>
+            <tr>
+              <td className="text-ink">External sharing domain restrictions</td>
+              <td data-label="Current state">{renderSharingDomainRestriction(spo)}</td>
             </tr>
             <tr>
               <td className="text-ink">Legacy authentication protocols</td>

@@ -71,6 +71,7 @@ type AppManagementSummary struct {
 type DeviceRegistrationSummary struct {
 	MultiFactorAuthConfiguration string `json:"multi_factor_auth_configuration,omitempty"`
 	LocalAdminPasswordEnabled    *bool  `json:"local_admin_password_enabled,omitempty"`
+	RegisteringUsersLocalAdmin   string `json:"registering_users_local_admin,omitempty"`
 }
 
 // AuthMethodsSummary holds tenant-wide Entra ID authentication method policy findings.
@@ -97,6 +98,9 @@ type SharePointSummary struct {
 	IdleSessionWarnAfterSeconds    int    `json:"idle_session_warn_after_seconds,omitempty"`
 	IdleSessionSignOutAfterSeconds int    `json:"idle_session_sign_out_after_seconds,omitempty"`
 	UnmanagedSyncAppRestricted     *bool  `json:"unmanaged_sync_app_restricted,omitempty"`
+	SharingDomainRestrictionMode   string `json:"sharing_domain_restriction_mode,omitempty"`
+	SharingAllowedDomainsCount     int    `json:"sharing_allowed_domains_count,omitempty"`
+	SharingBlockedDomainsCount     int    `json:"sharing_blocked_domains_count,omitempty"`
 }
 
 // CrossTenantSummary holds the default Entra ID cross-tenant inbound B2B collaboration, direct connect and inbound trust settings.
@@ -177,17 +181,32 @@ func (g graph) sharePointSettings(ctx context.Context, snap *Snapshot) error {
 			WarnAfterInSeconds    int   `json:"warnAfterInSeconds"`
 			SignOutAfterInSeconds int   `json:"signOutAfterInSeconds"`
 		} `json:"idleSessionSignOut"`
-		UnmanagedSyncAppRestricted *bool `json:"isUnmanagedSyncAppForTenantRestricted"`
+		UnmanagedSyncAppRestricted   *bool    `json:"isUnmanagedSyncAppForTenantRestricted"`
+		SharingDomainRestrictionMode string   `json:"sharingDomainRestrictionMode"`
+		SharingAllowedDomainList     []string `json:"sharingAllowedDomainList"`
+		SharingBlockedDomainList     []string `json:"sharingBlockedDomainList"`
 	}
 	if err := g.get(ctx, "/v1.0/admin/sharepoint/settings", &resp); err != nil {
 		return err
 	}
+	countNonEmpty := func(items []string) int {
+		n := 0
+		for _, item := range items {
+			if strings.TrimSpace(item) != "" {
+				n++
+			}
+		}
+		return n
+	}
 	sum := SharePointSummary{
-		SharingCapability:          strings.TrimSpace(resp.SharingCapability),
-		ResharingByExternalUsers:   resp.ResharingByExternalUsers,
-		RequireAcceptingUserMatch:  resp.RequireAcceptingUserMatch,
-		LegacyAuthProtocolsEnabled: resp.LegacyAuthProtocolsEnabled,
-		UnmanagedSyncAppRestricted: resp.UnmanagedSyncAppRestricted,
+		SharingCapability:            strings.TrimSpace(resp.SharingCapability),
+		ResharingByExternalUsers:     resp.ResharingByExternalUsers,
+		RequireAcceptingUserMatch:    resp.RequireAcceptingUserMatch,
+		LegacyAuthProtocolsEnabled:   resp.LegacyAuthProtocolsEnabled,
+		UnmanagedSyncAppRestricted:   resp.UnmanagedSyncAppRestricted,
+		SharingDomainRestrictionMode: strings.TrimSpace(resp.SharingDomainRestrictionMode),
+		SharingAllowedDomainsCount:   countNonEmpty(resp.SharingAllowedDomainList),
+		SharingBlockedDomainsCount:   countNonEmpty(resp.SharingBlockedDomainList),
 	}
 	if resp.IdleSessionSignOut != nil {
 		sum.IdleSessionSignOutEnabled = resp.IdleSessionSignOut.IsEnabled
@@ -424,6 +443,13 @@ func (g graph) deviceRegistrationPolicy(ctx context.Context, snap *Snapshot) err
 		LocalAdminPassword           *struct {
 			IsEnabled *bool `json:"isEnabled"`
 		} `json:"localAdminPassword"`
+		AzureADJoin *struct {
+			LocalAdmins *struct {
+				RegisteringUsers *struct {
+					ODataType string `json:"@odata.type"`
+				} `json:"registeringUsers"`
+			} `json:"localAdmins"`
+		} `json:"azureADJoin"`
 	}
 	if err := g.get(ctx, "/v1.0/policies/deviceRegistrationPolicy", &resp); err != nil {
 		return err
@@ -433,6 +459,20 @@ func (g graph) deviceRegistrationPolicy(ctx context.Context, snap *Snapshot) err
 	}
 	if resp.LocalAdminPassword != nil {
 		sum.LocalAdminPasswordEnabled = resp.LocalAdminPassword.IsEnabled
+	}
+	if resp.AzureADJoin != nil && resp.AzureADJoin.LocalAdmins != nil && resp.AzureADJoin.LocalAdmins.RegisteringUsers != nil {
+		raw := strings.TrimPrefix(strings.TrimSpace(resp.AzureADJoin.LocalAdmins.RegisteringUsers.ODataType), "#")
+		switch strings.ToLower(raw) {
+		case "":
+		case "microsoft.graph.nodeviceregistrationmembership":
+			sum.RegisteringUsersLocalAdmin = "none"
+		case "microsoft.graph.enumerateddeviceregistrationmembership":
+			sum.RegisteringUsersLocalAdmin = "selected"
+		case "microsoft.graph.alldeviceregistrationmembership":
+			sum.RegisteringUsersLocalAdmin = "all"
+		default:
+			sum.RegisteringUsersLocalAdmin = raw
+		}
 	}
 	snap.DeviceRegistration = sum
 	return nil
@@ -1027,6 +1067,30 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaDeviceRegistration, "fail", "Microsoft Entra ID Windows LAPS is disabled for the tenant.", entraLAPS)
 	}
 
+	joinLocalAdmin := M365Finding{
+		CheckID:     "M365-ENTRA-JOIN-LOCAL-ADMIN",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Do not make every user a local administrator when joining devices to Entra ID",
+		Remediation: "In Microsoft Entra admin centre, under Devices > Device settings > Manage Additional local administrators on all Microsoft Entra joined devices, restrict registering users to None or Selected rather than All.",
+		Frameworks:  []string{"Essential Eight: restrict administrative privileges", "CIS M365 5.1.4.4"},
+	}
+	switch {
+	case s.Coverage[AreaDeviceRegistration].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaDeviceRegistration, joinLocalAdmin))
+	case s.DeviceRegistration.RegisteringUsersLocalAdmin == "none":
+		addWithState(AreaDeviceRegistration, "pass", "Registering users are not granted local administrator rights when joining devices to Entra ID.", joinLocalAdmin)
+	case s.DeviceRegistration.RegisteringUsersLocalAdmin == "selected":
+		addWithState(AreaDeviceRegistration, "pass", "Local administrator rights on Entra-joined devices are restricted to selected users or groups.", joinLocalAdmin)
+	case s.DeviceRegistration.RegisteringUsersLocalAdmin == "all":
+		addWithState(AreaDeviceRegistration, "fail", "Every user who joins a device to Entra ID is automatically made a local administrator.", joinLocalAdmin)
+	default:
+		joinLocalAdmin.Status = "not_assessed"
+		joinLocalAdmin.CurrentValue = "Microsoft Graph did not return a recognised azureADJoin.localAdmins.registeringUsers setting."
+		joinLocalAdmin.Remediation = "Verify the app has Policy.Read.DeviceConfiguration with admin consent, then sync again."
+		findings = append(findings, joinLocalAdmin)
+	}
+
 	// 1c. Guest user directory role and invite restrictions.
 	guestAccess := M365Finding{
 		CheckID:     "M365-ENTRA-GUEST-ACCESS",
@@ -1378,6 +1442,44 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaSharePoint, "pass", "Guests must sign in with the exact account that received the sharing invitation.", spoMatch)
 	default:
 		addWithState(AreaSharePoint, "fail", "Sharing invitations can be redeemed by a different account than the one invited.", spoMatch)
+	}
+
+	spoDomains := M365Finding{
+		CheckID:     "M365-SPO-DOMAIN-RESTRICTION",
+		Domain:      "SharePoint & OneDrive",
+		Severity:    "medium",
+		Title:       "Restrict SharePoint external sharing by domain",
+		Remediation: "In the SharePoint admin centre, under Policies > Sharing > More external sharing settings, limit external sharing by domain using an allowlist or blocklist.",
+		Frameworks:  []string{"CIS M365 7.2.4"},
+	}
+	switch {
+	case s.Coverage[AreaSharePoint].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaSharePoint, spoDomains))
+	case strings.EqualFold(strings.TrimSpace(s.SharePoint.SharingCapability), "disabled"):
+		addWithState(AreaSharePoint, "pass", "External sharing is disabled across the tenant, so domain restrictions are not needed.", spoDomains)
+	default:
+		mode := strings.ToLower(strings.TrimSpace(s.SharePoint.SharingDomainRestrictionMode))
+		switch mode {
+		case "allowlist":
+			if n := s.SharePoint.SharingAllowedDomainsCount; n > 0 {
+				addWithState(AreaSharePoint, "pass", fmt.Sprintf("External sharing is restricted to an allowlist of %s.", countOf(n, "domain", "domains")), spoDomains)
+			} else {
+				addWithState(AreaSharePoint, "fail", "Domain allowlist mode is set, but no allowed domains are listed.", spoDomains)
+			}
+		case "blocklist":
+			if n := s.SharePoint.SharingBlockedDomainsCount; n > 0 {
+				addWithState(AreaSharePoint, "pass", fmt.Sprintf("External sharing blocks %s.", countOf(n, "domain", "domains")), spoDomains)
+			} else {
+				addWithState(AreaSharePoint, "fail", "Domain blocklist mode is set, but no blocked domains are listed.", spoDomains)
+			}
+		case "none":
+			addWithState(AreaSharePoint, "fail", "External sharing is not restricted by a domain allowlist or blocklist.", spoDomains)
+		default:
+			spoDomains.Status = "not_assessed"
+			spoDomains.CurrentValue = "Microsoft Graph did not return a recognised sharingDomainRestrictionMode in the SharePoint tenant settings."
+			spoDomains.Remediation = "Verify the app has SharePointTenantSettings.Read.All with admin consent, then sync again."
+			findings = append(findings, spoDomains)
+		}
 	}
 
 	spoLegacy := M365Finding{

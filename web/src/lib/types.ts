@@ -703,6 +703,7 @@ export interface M365Snapshot {
   device_registration?: {
     multi_factor_auth_configuration?: string
     local_admin_password_enabled?: boolean
+    registering_users_local_admin?: string
   }
   auth_methods?: {
     configured_methods_found?: number
@@ -735,6 +736,9 @@ export interface M365Snapshot {
     idle_session_warn_after_seconds?: number
     idle_session_sign_out_after_seconds?: number
     unmanaged_sync_app_restricted?: boolean
+    sharing_domain_restriction_mode?: string
+    sharing_allowed_domains_count?: number
+    sharing_blocked_domains_count?: number
   }
   exchange_email: {
     safe_links_enabled: boolean

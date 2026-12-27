@@ -903,6 +903,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-APP-CRED-POLICY":     "pass",
 		"M365-ENTRA-DEVICE-JOIN-MFA":     "pass",
 		"M365-ENTRA-LAPS":                "pass",
+		"M365-ENTRA-JOIN-LOCAL-ADMIN":    "pass",
 		"M365-ENTRA-GUEST-ACCESS":        "pass",
 		"M365-ENTRA-WEAK-MFA-METHODS":    "fail",
 		"M365-ENTRA-AUTH-MIGRATION":      "pass",
@@ -914,6 +915,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-SPO-ANONYMOUS-LINKS":       "fail",
 		"M365-SPO-GUEST-RESHARING":       "fail",
 		"M365-SPO-INVITED-USER-MATCH":    "pass",
+		"M365-SPO-DOMAIN-RESTRICTION":    "pass",
 		"M365-SPO-LEGACY-AUTH":           "pass",
 		"M365-SPO-IDLE-SIGNOUT":          "pass",
 		"M365-SPO-UNMANAGED-SYNC":        "pass",
@@ -933,8 +935,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 15 || total != 46 {
-		t.Errorf("demo counts: got %d of %d failing, want 15 of 46", failed, total)
+	if failed != 15 || total != 48 {
+		t.Errorf("demo counts: got %d of %d failing, want 15 of 48", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1405,6 +1407,61 @@ func TestIntuneJailbrokenCheck(t *testing.T) {
 		snap := syncTenant(t, map[string]string{intunePath: ""}, nil)
 		if f := finding(snap, "M365-INTUNE-JAILBROKEN"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "DeviceManagementManagedDevices.Read.All") {
 			t.Errorf("got %+v, want not_assessed citing DeviceManagementManagedDevices.Read.All", f)
+		}
+	})
+}
+
+func TestEntraJoinLocalAdminCheck(t *testing.T) {
+	const devPath = graph1 + "policies/deviceRegistrationPolicy"
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"none with hash passes", `{"azureADJoin":{"localAdmins":{"registeringUsers":{"@odata.type":"#microsoft.graph.noDeviceRegistrationMembership"}}}}`, "pass"},
+		{"selected without hash passes", `{"azureADJoin":{"localAdmins":{"registeringUsers":{"@odata.type":"microsoft.graph.enumeratedDeviceRegistrationMembership"}}}}`, "pass"},
+		{"all fails", `{"azureADJoin":{"localAdmins":{"registeringUsers":{"@odata.type":"#microsoft.graph.allDeviceRegistrationMembership"}}}}`, "fail"},
+		{"omitted is not_assessed", `{"multiFactorAuthConfiguration":"required"}`, "not_assessed"},
+		{"unrecognised is not_assessed", `{"azureADJoin":{"localAdmins":{"registeringUsers":{"@odata.type":"#microsoft.graph.customMembership"}}}}`, "not_assessed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{devPath: tc.body}, nil)
+			if f := finding(snap, "M365-ENTRA-JOIN-LOCAL-ADMIN"); f.Status != tc.want {
+				t.Errorf("got %s (%s), want %s", f.Status, f.CurrentValue, tc.want)
+			}
+		})
+	}
+	t.Run("403 reports not_assessed citing Policy.Read.DeviceConfiguration", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{devPath: ""}, nil)
+		if f := finding(snap, "M365-ENTRA-JOIN-LOCAL-ADMIN"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.DeviceConfiguration") {
+			t.Errorf("got %+v, want not_assessed citing Policy.Read.DeviceConfiguration", f)
+		}
+	})
+}
+
+func TestSharePointDomainRestrictionCheck(t *testing.T) {
+	const spoPath = graph1 + "admin/sharepoint/settings"
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"sharing disabled passes even with none", `{"sharingCapability":"disabled","sharingDomainRestrictionMode":"none"}`, "pass"},
+		{"allowList with domain passes", `{"sharingCapability":"externalUserSharingOnly","sharingDomainRestrictionMode":"allowList","sharingAllowedDomainList":["partner.gov.au"," "]}`, "pass"},
+		{"allowList empty fails", `{"sharingCapability":"externalUserSharingOnly","sharingDomainRestrictionMode":"allowList","sharingAllowedDomainList":[" "]}`, "fail"},
+		{"blockList with domain passes", `{"sharingCapability":"externalUserSharingOnly","sharingDomainRestrictionMode":"blockList","sharingBlockedDomainList":["blocked.example"]}`, "pass"},
+		{"blockList empty fails", `{"sharingCapability":"externalUserSharingOnly","sharingDomainRestrictionMode":"blockList","sharingBlockedDomainList":[]}`, "fail"},
+		{"none fails", `{"sharingCapability":"externalUserAndGuestSharing","sharingDomainRestrictionMode":"none"}`, "fail"},
+		{"unknownFutureValue is not_assessed", `{"sharingCapability":"externalUserSharingOnly","sharingDomainRestrictionMode":"unknownFutureValue"}`, "not_assessed"},
+		{"omitted is not_assessed", `{"sharingCapability":"externalUserSharingOnly"}`, "not_assessed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{spoPath: tc.body}, nil)
+			if f := finding(snap, "M365-SPO-DOMAIN-RESTRICTION"); f.Status != tc.want {
+				t.Errorf("got %s (%s), want %s", f.Status, f.CurrentValue, tc.want)
+			}
+		})
+	}
+	t.Run("403 reports not_assessed citing SharePointTenantSettings.Read.All", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{spoPath: ""}, nil)
+		if f := finding(snap, "M365-SPO-DOMAIN-RESTRICTION"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "SharePointTenantSettings.Read.All") {
+			t.Errorf("got %+v, want not_assessed citing SharePointTenantSettings.Read.All", f)
 		}
 	})
 }

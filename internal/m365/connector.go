@@ -701,6 +701,7 @@ func buildDemoSnapshot() *Snapshot {
 		DeviceRegistration: DeviceRegistrationSummary{
 			MultiFactorAuthConfiguration: "required",
 			LocalAdminPasswordEnabled:    &deviceRegLAPS,
+			RegisteringUsersLocalAdmin:   "none",
 		},
 		AuthMethods: AuthMethodsSummary{
 			ConfiguredMethodsFound:       4,
@@ -731,6 +732,8 @@ func buildDemoSnapshot() *Snapshot {
 			IdleSessionWarnAfterSeconds:    300,
 			IdleSessionSignOutAfterSeconds: 3600,
 			UnmanagedSyncAppRestricted:     &spoSyncRestricted,
+			SharingDomainRestrictionMode:   "allowList",
+			SharingAllowedDomainsCount:     3,
 		},
 		ExchangeEmail: ExchangeEmailSummary{
 			SafeLinksEnabled:       true,

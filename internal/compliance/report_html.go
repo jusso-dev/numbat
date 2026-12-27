@@ -287,7 +287,20 @@ func deviceRegistrationSummary(d m365.DeviceRegistrationSummary) string {
 			laps = "disabled"
 		}
 	}
-	return fmt.Sprintf("MFA to join devices: %s. Entra LAPS: %s.", mfa, laps)
+	joinAdmin := notReported
+	if v := strings.TrimSpace(d.RegisteringUsersLocalAdmin); v != "" {
+		switch v {
+		case "none":
+			joinAdmin = "none"
+		case "selected":
+			joinAdmin = "selected users or groups"
+		case "all":
+			joinAdmin = "all registering users"
+		default:
+			joinAdmin = "Unrecognised (" + v + ")"
+		}
+	}
+	return fmt.Sprintf("MFA to join devices: %s. Entra LAPS: %s. Local admin on Entra join: %s.", mfa, laps, joinAdmin)
 }
 
 func weakMethodSummary(a m365.AuthMethodsSummary) string {
@@ -430,7 +443,20 @@ func sharePointSummary(p m365.SharePointSummary) string {
 	}
 	syncApp := boolWord(p.UnmanagedSyncAppRestricted, "blocked", "allowed")
 	match := boolWord(p.RequireAcceptingUserMatch, "required", "not required")
-	return fmt.Sprintf("External sharing: %s. Guest resharing: %s. Legacy auth: %s. Idle sign-out: %s. Unmanaged sync: %s. Guest invite match: %s.", sharing, reshare, legacy, idle, syncApp, match)
+	domains := notReported
+	if v := strings.TrimSpace(p.SharingDomainRestrictionMode); v != "" {
+		switch strings.ToLower(v) {
+		case "allowlist":
+			domains = fmt.Sprintf("allowlist (%d)", p.SharingAllowedDomainsCount)
+		case "blocklist":
+			domains = fmt.Sprintf("blocklist (%d)", p.SharingBlockedDomainsCount)
+		case "none":
+			domains = "none"
+		default:
+			domains = "Unrecognised (" + v + ")"
+		}
+	}
+	return fmt.Sprintf("External sharing: %s. Guest resharing: %s. Legacy auth: %s. Idle sign-out: %s. Unmanaged sync: %s. Guest invite match: %s. Domain restrictions: %s.", sharing, reshare, legacy, idle, syncApp, match, domains)
 }
 
 func knownAs(d *store.Device, section, value string) string {

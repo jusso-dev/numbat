@@ -1140,4 +1140,26 @@ describe('M365Page', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'SharePoint' }))
     expect(within(screen.getByRole('row', { name: /Guest invitation account match/ })).getByText('Not reported')).toHaveClass('text-warning')
   })
+
+  it('shows Local admin on Entra join on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, device_registration_policy: ok },
+      device_registration: { multi_factor_auth_configuration: 'required', registering_users_local_admin: 'all' },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Local admin on Entra join/ })).getByText('All registering users')).toHaveClass('text-critical')
+  })
+
+  it('shows External sharing domain restrictions on SharePoint tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, sharepoint_settings: ok },
+      sharepoint: { sharing_domain_restriction_mode: 'allowList', sharing_allowed_domains_count: 2 },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'SharePoint' }))
+    expect(within(screen.getByRole('row', { name: /External sharing domain restrictions/ })).getByText('Allowlist (2 domains)')).not.toHaveClass('text-critical')
+  })
 })
