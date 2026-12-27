@@ -159,6 +159,18 @@ func entraUserRiskPolicy(f *facts) assessment {
 	}, "Microsoft Entra ID: Conditional Access blocks or requires MFA and password change for high-risk users.")
 }
 
+func entraAdminSessionLimits(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaConditionalAccess, checkID: "M365-CA-ADMIN-SESSION", label: "Conditional Access administrator session controls"},
+	}, "Microsoft Entra ID: Conditional Access limits administrator sign-in frequency to 24 hours or less and disables persistent browser sessions.")
+}
+
+func entraRegSecurityInfo(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaConditionalAccess, checkID: "M365-CA-REG-SECURITY-INFO", label: "Conditional Access security info registration protection"},
+	}, "Microsoft Entra ID: Conditional Access protects security info registration with MFA or a managed device.")
+}
+
 func entraJoinLocalAdmin(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaDeviceRegistration, checkID: "M365-ENTRA-JOIN-LOCAL-ADMIN", label: "Local administrator assignment on Entra ID join"},
@@ -337,9 +349,9 @@ func azurePerimeterAndPublicData(f *facts) assessment {
 
 func cloudEncryptionInTransit(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-APPGW-TLS", "AZ-STORAGE-HTTPS", "AZ-STORAGE-TLS", "AZ-SQL-TLS", "AZ-SQLMI-TLS", "AZ-REDIS-SSL", "AZ-REDIS-TLS", "AZ-REDISENT-TLS", "AZ-MESSAGING-TLS", "AZ-CONTAINERAPP-HTTPS", "AZ-WEB-HTTPS", "AZ-WEB-TLS", "AZ-WEB-SCM-TLS", "AZ-WEB-FTPS", "AZ-IOTHUB-TLS", "AZ-APIM-TLS"},
+		[]string{"AZ-APPGW-TLS", "AZ-STORAGE-HTTPS", "AZ-STORAGE-TLS", "AZ-SQL-TLS", "AZ-SQLMI-TLS", "AZ-REDIS-SSL", "AZ-REDIS-TLS", "AZ-REDISENT-TLS", "AZ-MESSAGING-TLS", "AZ-CONTAINERAPP-HTTPS", "AZ-WEB-HTTPS", "AZ-WEB-TLS", "AZ-WEB-SCM-TLS", "AZ-WEB-FTPS", "AZ-IOTHUB-TLS", "AZ-APIM-TLS", "AZ-COSMOS-TLS"},
 		"encryption in transit",
-		"Azure: Application Gateways, storage accounts, SQL servers, SQL Managed Instances, Redis caches, Redis Enterprise clusters, messaging namespaces, container apps, web apps and SCM endpoints, IoT hubs and API Management services require encrypted HTTPS, FTPS or SSL connections with TLS 1.2 or newer.",
+		"Azure: Application Gateways, storage accounts, SQL servers, SQL Managed Instances, Cosmos DB accounts, Redis caches, Redis Enterprise clusters, messaging namespaces, container apps, web apps and SCM endpoints, IoT hubs and API Management services require encrypted HTTPS, FTPS or SSL connections with TLS 1.2 or newer.",
 	)
 }
 

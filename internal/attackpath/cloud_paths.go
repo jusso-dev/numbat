@@ -641,6 +641,106 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-COSMOS-META-WRITE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Cosmos DB account", "Cosmos DB accounts")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Cosmos DB account lets leaked keys alter database metadata", "Azure Cosmos DB accounts let leaked keys alter database metadata")
+		entryID := "entry:cloud:azure-cosmos-meta-write"
+		vulnID := "vuln:cloud:az-cosmos-meta-write"
+		crownID := "crown:cloud:azure-cosmos-metadata"
+		cosmosStep := "One or more Azure Cosmos DB accounts allow account keys to modify databases, containers and throughput settings."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			cosmosStep = fmt.Sprintf("Key-based metadata write access is allowed on %s.", names)
+		case f.WrongTotal > 0:
+			cosmosStep = fmt.Sprintf("Key-based metadata write access is allowed on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-COSMOS-KEY-WRITE",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Cosmos DB databases, containers and throughput settings",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Account keys can change database structure and throughput on %s outside Azure RBAC.", names), svc),
+			BusinessRisk:    "A leaked data-plane key lets an attacker alter or delete Cosmos DB databases and containers without an Azure RBAC role.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Impact"},
+			MITRETechniques: []string{"T1552", "T1098"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked Cosmos DB account key", Sublabel: "Bypasses Azure RBAC", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Key-based metadata write enabled", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Cosmos DB databases, containers and throughput settings", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a leaked data-plane key", Evidence: f.Found, Exploitability: 0.84},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Alter or remove databases and containers", Evidence: fmt.Sprintf("Key-based metadata write enabled on %s", names), Exploitability: 0.80},
+			},
+			Steps: []string{
+				cosmosStep,
+				"An attacker obtains an account key from code, logs or an application setting.",
+				"They use the key directly to modify or delete databases, containers and throughput outside Azure RBAC.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable key-based metadata write access on Azure Cosmos DB accounts", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"DATABASEACCOUNTS\"\n| extend Account = tostring(column_ifexists(\"Resource\", \"\")), Action = tostring(column_ifexists(\"OperationName\", \"\")), AuthType = tostring(column_ifexists(\"authMechanism_s\", \"\")), CallerIP = tostring(column_ifexists(\"clientIpAddress_s\", \"\"))\n| summarize Calls=count(), Callers=dcount(CallerIP) by Account, Action, AuthType",
+		})
+	}
+
+	if f, ok := failed["AZ-AKS-NET-POLICY"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An AKS cluster allows unrestricted pod-to-pod lateral movement", "AKS clusters allow unrestricted pod-to-pod lateral movement")
+		entryID := "entry:cloud:azure-aks-net-policy"
+		vulnID := "vuln:cloud:az-aks-net-policy"
+		crownID := "crown:cloud:azure-aks-workloads"
+		aksStep := "One or more AKS clusters do not enable a Kubernetes network policy plugin."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			aksStep = fmt.Sprintf("No Kubernetes network policy plugin is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			aksStep = fmt.Sprintf("No Kubernetes network policy plugin is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-NET-POLICY",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "network",
+			CrownJewel:      "Cluster workloads and service secrets in AKS",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Pods in %s can reach every other pod and service with no network policy restriction.", names), svc),
+			BusinessRisk:    "One compromised pod can scan and reach every other service and namespace inside the cluster.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Discovery", "Lateral Movement"},
+			MITRETechniques: []string{"T1046", "T1021"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised cluster pod", Sublabel: "Unsegmented cluster network", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "No AKS network policy plugin", Sublabel: cloudNames(f, 2, "cluster", "clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Cluster workloads and service secrets in AKS", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1046", Label: "Scan services across namespaces", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1021", Label: "Connect freely to internal workloads", Evidence: fmt.Sprintf("No network policy plugin on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				aksStep,
+				"An attacker gains code execution inside a single pod running in the cluster.",
+				"With no network policy plugin active, they scan and reach services across every namespace.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable a Kubernetes network policy plugin on AKS clusters", "cloud_config", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"MANAGEDCLUSTERS\"\n| extend Cluster = tostring(column_ifexists(\"Resource\", \"\")), CategoryName = tostring(column_ifexists(\"Category\", \"\")), Action = tostring(column_ifexists(\"OperationName\", \"\"))\n| summarize Events=count() by Cluster, CategoryName, Action",
+		})
+	}
+
 	if f, ok := failed["AZ-DISK-PUBLIC"]; ok {
 		n := cloudCount(f)
 		names := cloudNames(f, 3, "managed disk", "managed disks")

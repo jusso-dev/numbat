@@ -834,3 +834,72 @@ func TestAzureContainerAppEnvAttackPath(t *testing.T) {
 	}
 	assertCloudPathInvariants(t, empty)
 }
+
+func TestAzureCosmosMetaWriteAndAKSNetPolicyAttackPaths(t *testing.T) {
+	// Pass, not_known and nothing findings never emit a path.
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+			cloud.Finding{Check: cloud.Check{ID: "AZ-COSMOS-META-WRITE"}, Status: st},
+			cloud.Finding{Check: cloud.Check{ID: "AZ-AKS-NET-POLICY"}, Status: st},
+		)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	// Disconnected Azure never emits a path.
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.Azure, Name: "Azure", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: []cloud.Finding{
+			failFinding("AZ-COSMOS-META-WRITE", "Cosmos DB accounts allow key-based metadata writes", "Set disableKeyBasedMetadataWriteAccess to true.", "cosmos-prod"),
+			failFinding("AZ-AKS-NET-POLICY", "AKS clusters do not enforce pod-to-pod network policies", "Enable a network policy plugin.", "aks-prod"),
+		}},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+	for _, tc := range []struct {
+		name      string
+		finding   cloud.Finding
+		wantID    string
+		wantSev   string
+		wantEntry string
+	}{
+		{
+			name:      "cosmos metadata write",
+			finding:   failFinding("AZ-COSMOS-META-WRITE", "Cosmos DB accounts allow key-based metadata writes", "Set disableKeyBasedMetadataWriteAccess to true.", "cosmos-prod"),
+			wantID:    "AP-CLOUD-AZURE-COSMOS-KEY-WRITE",
+			wantSev:   "high",
+			wantEntry: "cloud_identity",
+		},
+		{
+			name:      "aks network policy",
+			finding:   failFinding("AZ-AKS-NET-POLICY", "AKS clusters do not enforce pod-to-pod network policies", "Enable a network policy plugin.", "aks-prod"),
+			wantID:    "AP-CLOUD-AZURE-AKS-NET-POLICY",
+			wantSev:   "high",
+			wantEntry: "network",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", tc.finding)}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != tc.wantSev || p.EntryVector != tc.wantEntry {
+				t.Fatalf("%s: got %s/%s, want %s/%s", p.ID, p.Severity, p.EntryVector, tc.wantSev, tc.wantEntry)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", p.ID, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", p.ID, sim.After.TotalPaths)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+	empty := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		cloud.Finding{Check: cloud.Check{ID: "AZ-COSMOS-META-WRITE", Problem: "Cosmos DB accounts allow key-based metadata writes", Fix: "Set disableKeyBasedMetadataWriteAccess to true."}, Status: cloud.Fail, Found: "Enabled."},
+		cloud.Finding{Check: cloud.Check{ID: "AZ-AKS-NET-POLICY", Problem: "AKS clusters do not enforce pod-to-pod network policies", Fix: "Enable a network policy plugin."}, Status: cloud.Fail, Found: "None."},
+	)}})
+	if len(empty.Paths) != 2 {
+		t.Fatalf("expected 2 paths for empty Wrong lists, got %d", len(empty.Paths))
+	}
+	assertCloudPathInvariants(t, empty)
+}
