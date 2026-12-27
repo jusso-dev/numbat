@@ -72,6 +72,12 @@ var azureAreas = []azureArea{
 		", network = tostring(properties.publicNetworkAccess)"},
 	{"Machine Learning workspaces", "resources | where type =~ 'microsoft.machinelearningservices/workspaces' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess)"},
+	{"Synapse workspaces", "resources | where type =~ 'microsoft.synapse/workspaces' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess), entraOnly = properties.azureADOnlyAuthentication"},
+	{"SignalR services", "resources | where type =~ 'microsoft.signalrservice/signalr' | project " + thisResource +
+		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
+	{"Batch accounts", "resources | where type =~ 'microsoft.batch/batchaccounts' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess), authModes = properties.allowedAuthenticationModes"},
 	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
 		" | where role in ('" + ownerRole + "', '" + accessAdminRole + "') | project id, name, role, scope = tolower(tostring(properties.scope)), who = tostring(properties.principalId), kind = tostring(properties.principalType)"},
 	{"Defender plans", "securityresources | where type =~ 'microsoft.security/pricings' | project id, name, subscription = subscriptionId, tier = tostring(properties.pricingTier)"},
@@ -92,29 +98,31 @@ type azureRow struct {
 	Group        string `json:"group"`
 	Subscription string `json:"subscription"`
 
-	Public           *bool  `json:"public"`
-	HTTPS            *bool  `json:"https"`
-	Keys             *bool  `json:"keys"`
-	CrossTenant      *bool  `json:"crossTenant"`
-	Purge            *bool  `json:"purge"`
-	SoftDelete       *bool  `json:"softDelete"`
-	RBAC             *bool  `json:"rbac"`
-	Entra            *bool  `json:"entra"`
-	DisableLocalAuth *bool  `json:"disableLocalAuth"`
-	Anonymous        *bool  `json:"anonymous"`
-	Admin            *bool  `json:"admin"`
-	HasIngress       *bool  `json:"hasIngress"`
-	AllowInsecure    *bool  `json:"allowInsecure"`
-	RemoteDebug      *bool  `json:"remoteDebug"`
-	PublicAccess     *bool  `json:"publicAccess"`
-	TLS              string `json:"tls"`
-	FTPS             string `json:"ftps"`
-	NetPolicy        string `json:"netPolicy"`
-	Network          string `json:"network"`
-	Fallback         string `json:"fallback"`
-	ResourceType     string `json:"resourceType"`
-	PGEntraAuth      string `json:"pgEntraAuth"`
-	PGPasswordAuth   string `json:"pgPasswordAuth"`
+	Public           *bool    `json:"public"`
+	HTTPS            *bool    `json:"https"`
+	Keys             *bool    `json:"keys"`
+	CrossTenant      *bool    `json:"crossTenant"`
+	Purge            *bool    `json:"purge"`
+	SoftDelete       *bool    `json:"softDelete"`
+	RBAC             *bool    `json:"rbac"`
+	Entra            *bool    `json:"entra"`
+	EntraOnly        *bool    `json:"entraOnly"`
+	AuthModes        []string `json:"authModes"`
+	DisableLocalAuth *bool    `json:"disableLocalAuth"`
+	Anonymous        *bool    `json:"anonymous"`
+	Admin            *bool    `json:"admin"`
+	HasIngress       *bool    `json:"hasIngress"`
+	AllowInsecure    *bool    `json:"allowInsecure"`
+	RemoteDebug      *bool    `json:"remoteDebug"`
+	PublicAccess     *bool    `json:"publicAccess"`
+	TLS              string   `json:"tls"`
+	FTPS             string   `json:"ftps"`
+	NetPolicy        string   `json:"netPolicy"`
+	Network          string   `json:"network"`
+	Fallback         string   `json:"fallback"`
+	ResourceType     string   `json:"resourceType"`
+	PGEntraAuth      string   `json:"pgEntraAuth"`
+	PGPasswordAuth   string   `json:"pgPasswordAuth"`
 
 	HostEncryption    *bool            `json:"hostEncryption"`
 	SecurityType      string           `json:"securityType"`
@@ -714,6 +722,43 @@ func (d *azureData) findings() []Finding {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
 		look(amlNetwork, "Machine Learning workspace", "Machine Learning workspaces", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(synapseNetwork, "Synapse workspace", "Synapse workspaces", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(synapseEntra, "Synapse workspace", "Synapse workspaces", func(r azureRow) (verdict, Resource) {
+			return d.must(r.EntraOnly, true, unsure, r, "SQL local authentication is enabled")
+		}),
+		look(signalRAuth, "SignalR service", "SignalR services", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local access key authentication is enabled")
+		}),
+		look(signalRNetwork, "SignalR service", "SignalR services", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(batchAuth, "Batch account", "Batch accounts", func(r azureRow) (verdict, Resource) {
+			if len(r.AuthModes) == 0 {
+				return unsure, d.at(r, "Allowed authentication modes were not returned")
+			}
+			recognised := 0
+			unknown := false
+			for _, raw := range r.AuthModes {
+				mode := strings.TrimSpace(raw)
+				switch {
+				case strings.EqualFold(mode, "SharedKey"):
+					return wrong, d.at(r, "SharedKey authentication is allowed")
+				case strings.EqualFold(mode, "AAD"), strings.EqualFold(mode, "TaskAuthenticationToken"):
+					recognised++
+				default:
+					unknown = true
+				}
+			}
+			if unknown || recognised == 0 {
+				return unsure, d.at(r, "Unrecognised authentication modes were returned")
+			}
+			return good, d.at(r, "")
+		}),
+		look(batchNetwork, "Batch account", "Batch accounts", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
 	}

@@ -31,6 +31,12 @@ var (
 	vmTrustedLaunch = Check{ID: "AZ-VM-TRUSTED-LAUNCH", Service: Azure, Area: "Compute", Severity: "medium", Title: "Virtual machines use Trusted Launch with Secure Boot and vTPM", Problem: "Virtual machines do not use Trusted Launch with Secure Boot and vTPM",
 		Why: "Without Trusted Launch, Secure Boot and vTPM, bootkits and tampered firmware are harder to prevent and detect.",
 		Fix: "Use a Generation 2 image with securityType set to TrustedLaunch (or ConfidentialVM), and turn on Secure Boot and vTPM.", Learn: "https://learn.microsoft.com/azure/virtual-machines/trusted-launch"}
+	batchAuth = Check{ID: "AZ-BATCH-AUTH", Service: Azure, Area: "Compute", Severity: "medium", Title: "Batch accounts disable shared key authentication", Problem: "Batch accounts allow shared key authentication",
+		Why: "Shared account keys bypass Entra ID sign-in, MFA and central role reviews until rotated.",
+		Fix: "Move Batch clients to Entra ID authentication, then remove SharedKey from allowedAuthenticationModes.", Learn: "https://learn.microsoft.com/azure/batch/batch-aad-auth"}
+	batchNetwork = Check{ID: "AZ-BATCH-NETWORK", Service: Azure, Area: "Compute", Severity: "medium", Title: "Batch accounts have no public address", Problem: "Batch accounts allow public network access",
+		Why: "Public Batch endpoints expose job and pool control APIs to callers from anywhere on the internet.",
+		Fix: "Connect clients through private endpoints on the Batch account, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/batch/private-connectivity"}
 
 	remoteAccess = Check{ID: "AZ-NETWORK-REMOTE", Service: Azure, Area: "Network", Severity: "high", Title: "No network security group lets the internet reach remote access", Problem: "A network security group lets the internet reach remote access",
 		Why: "Ransomware groups look for open Remote Desktop and SSH all day, and try stolen passwords on them.",
@@ -120,6 +126,12 @@ var (
 	eventGridNetwork = Check{ID: "AZ-EVENTGRID-NETWORK", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Event Grid topics and domains have no public address", Problem: "Event Grid topics or domains allow public network access",
 		Why: "Public endpoints let anyone with a leaked key or token publish events from the internet.",
 		Fix: "Use private endpoints on the Event Grid topic or domain, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/event-grid/configure-private-endpoints"}
+	signalRAuth = Check{ID: "AZ-SIGNALR-AUTH", Service: Azure, Area: "Messaging", Severity: "medium", Title: "SignalR services disable local access keys", Problem: "SignalR services allow local access key authentication",
+		Why: "Shared access keys bypass Entra ID sign-in, MFA and central role reviews until rotated.",
+		Fix: "Move SignalR clients to Entra ID roles or managed identities, then set disableLocalAuth to true.", Learn: "https://learn.microsoft.com/azure/azure-signalr/howto-authorize-access-azure-active-directory"}
+	signalRNetwork = Check{ID: "AZ-SIGNALR-NETWORK", Service: Azure, Area: "Messaging", Severity: "medium", Title: "SignalR services have no public address", Problem: "SignalR services allow public network access",
+		Why: "Public SignalR endpoints let anyone with a leaked key or token reach real-time hubs from the internet.",
+		Fix: "Use private endpoints on the SignalR service, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/azure-signalr/howto-private-endpoints"}
 
 	registryAnonymous = Check{ID: "AZ-REGISTRY-ANONYMOUS", Service: Azure, Area: "Containers", Severity: "high", Title: "Container images cannot be downloaded without signing in", Problem: "Anyone can download container images",
 		Why: "Anyone can download your images, with the code and sometimes the passwords in them.",
@@ -182,6 +194,12 @@ var (
 	adfNetwork = Check{ID: "AZ-ADF-NETWORK", Service: Azure, Area: "Data", Severity: "medium", Title: "Data Factories have no public address", Problem: "Data Factories allow public network access",
 		Why: "Public endpoints increase the attack surface around data pipelines and linked services.",
 		Fix: "Use managed private endpoints on the Data Factory, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/data-factory/data-factory-private-link"}
+	synapseNetwork = Check{ID: "AZ-SYNAPSE-NETWORK", Service: Azure, Area: "Data", Severity: "medium", Title: "Synapse workspaces have no public address", Problem: "Synapse workspaces allow public network access",
+		Why: "Public endpoints expose analytics warehouses, pipelines and notebooks to callers from the internet.",
+		Fix: "Use private endpoints with managed virtual networks on the Synapse workspace, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/synapse-analytics/security/how-to-connect-to-workspace-with-private-links"}
+	synapseEntra = Check{ID: "AZ-SYNAPSE-ENTRA", Service: Azure, Area: "Data", Severity: "medium", Title: "Synapse workspaces only accept sign-ins from Entra ID", Problem: "Synapse workspaces allow local SQL authentication",
+		Why: "Local SQL passwords bypass Entra ID MFA, Conditional Access and central access reviews.",
+		Fix: "Enable Microsoft Entra-only authentication on the Synapse workspace.", Learn: "https://learn.microsoft.com/azure/synapse-analytics/sql/active-directory-authentication"}
 
 	fewOwners = Check{ID: "AZ-ACCESS-OWNERS", Service: Azure, Area: "Access", Severity: "high", Title: "No more than three owners for each subscription", Problem: "Subscriptions have more than three owners",
 		Why: "An owner can delete everything and let others in. Each one is another account to phish.",

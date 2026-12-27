@@ -75,6 +75,9 @@ func sampleAzure(now time.Time) *Snapshot {
 			"App Configuration stores":    {{Name: "appcs-civic-prod", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"Data Factories":              {{Name: "adf-civic-reporting", Group: "rg-data", Subscription: prod, Network: "Disabled"}},
 			"Machine Learning workspaces": {{Name: "aml-civic-forecast", Group: "rg-shared", Subscription: prod, Network: "Disabled"}},
+			"Synapse workspaces":          {{Name: "syn-civic-analytics", Group: "rg-data", Subscription: prod, Network: "Disabled", EntraOnly: yes(true)}},
+			"SignalR services":            {{Name: "sigr-civic-live", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
+			"Batch accounts":              {{Name: "batchcivicjobs", Group: "rg-shared", Subscription: prod, Network: "Disabled", AuthModes: []string{"AAD"}}},
 			"role assignments": {
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "1", Kind: "User"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "2", Kind: "User"},
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "3", Kind: "Group"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "4", Kind: "User"},

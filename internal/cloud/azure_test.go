@@ -798,3 +798,43 @@ func TestAzureEventGridDataFactoryAndMLChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureSynapseSignalRAndBatchChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.synapse/workspaces"] = strings.Join([]string{
+		`{"name":"syn-ok","subscription":"s1","network":"Disabled","entraOnly":true}`,
+		`{"name":"syn-bad","subscription":"s1","network":"Enabled","entraOnly":false}`,
+		`{"name":"syn-blank","subscription":"s1","network":"Custom"}`,
+	}, ",")
+	f.rows["microsoft.signalrservice/signalr"] = strings.Join([]string{
+		`{"name":"sigr-ok","subscription":"s1","disableLocalAuth":true,"network":"Disabled"}`,
+		`{"name":"sigr-bad","subscription":"s1","disableLocalAuth":false,"network":"Enabled"}`,
+		`{"name":"sigr-blank","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.batch/batchaccounts"] = strings.Join([]string{
+		`{"name":"batch-ok","subscription":"s1","network":"Disabled","authModes":["AAD","TaskAuthenticationToken"]}`,
+		`{"name":"batch-bad","subscription":"s1","network":"Enabled","authModes":["AAD","sharedkey"]}`,
+		`{"name":"batch-empty","subscription":"s1","network":"Custom","authModes":[]}`,
+		`{"name":"batch-unknown","subscription":"s1","network":"Disabled","authModes":["AAD","FutureMode"]}`,
+	}, ",")
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, wrongName, unsureName string
+		wantUnsure                int
+	}{
+		{synapseNetwork.ID, "syn-bad", "syn-blank", 1},
+		{synapseEntra.ID, "syn-bad", "syn-blank", 1},
+		{signalRAuth.ID, "sigr-bad", "sigr-blank", 1},
+		{signalRNetwork.ID, "sigr-bad", "sigr-blank", 1},
+		{batchAuth.ID, "batch-bad", "batch-empty", 2},
+		{batchNetwork.ID, "batch-bad", "batch-empty", 1},
+	} {
+		got := result(t, snap, tc.id)
+		if got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != tc.wrongName || got.UnsureTotal != tc.wantUnsure || got.Unsure[0].Name != tc.unsureName {
+			t.Errorf("%s: unexpected finding %+v", tc.id, got)
+		}
+	}
+}
