@@ -59,7 +59,7 @@ var azureAreas = []azureArea{
 	{"PostgreSQL and MySQL servers", "resources | where type in~ ('microsoft.dbforpostgresql/flexibleservers', 'microsoft.dbformysql/flexibleservers') | project " + thisResource +
 		", resourceType = tolower(type), network = tostring(properties.network.publicNetworkAccess), pgEntraAuth = tostring(properties.authConfig.activeDirectoryAuth), pgPasswordAuth = tostring(properties.authConfig.passwordAuth)"},
 	{"Cosmos DB accounts", "resources | where type =~ 'microsoft.documentdb/databaseaccounts' | project " + thisResource +
-		", network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableLocalAuth"},
+		", network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minimalTlsVersion), disableMetaWrite = properties.disableKeyBasedMetadataWriteAccess"},
 	{"Redis caches", "resources | where type =~ 'microsoft.cache/redis' | project " + thisResource +
 		", nonSSL = properties.enableNonSslPort, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
 	{"Redis Enterprise clusters", "resources | where type =~ 'microsoft.cache/redisenterprise' | project " + thisResource +
@@ -77,7 +77,7 @@ var azureAreas = []azureArea{
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
 		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess)"},
 	{"AKS clusters", "resources | where type =~ 'microsoft.containerservice/managedclusters' | project " + thisResource +
-		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges"},
+		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges, netPolicy = tostring(properties.networkProfile.networkPolicy), azurePolicy = properties.addonProfiles.azurepolicy.enabled"},
 	{"Container Apps", "resources | where type =~ 'microsoft.app/containerapps' | project " + thisResource +
 		", hasIngress = isnotnull(properties.configuration.ingress), allowInsecure = properties.configuration.ingress.allowInsecure"},
 	{"Container Apps environments", "resources | where type =~ 'microsoft.app/managedenvironments' | project " + thisResource +
@@ -161,6 +161,8 @@ type azureRow struct {
 	NoPublicIP         *bool    `json:"noPublicIP"`
 	DiskEncryption     *bool    `json:"diskEncryption"`
 	DisableLocalAuth   *bool    `json:"disableLocalAuth"`
+	DisableMetaWrite   *bool    `json:"disableMetaWrite"`
+	AzurePolicy        *bool    `json:"azurePolicy"`
 	Anonymous          *bool    `json:"anonymous"`
 	Admin              *bool    `json:"admin"`
 	HasIngress         *bool    `json:"hasIngress"`
@@ -649,6 +651,12 @@ func (d *azureData) findings() []Finding {
 		look(cosmosKeys, "Cosmos DB account", "Cosmos DB accounts", func(r azureRow) (verdict, Resource) {
 			return d.must(r.DisableLocalAuth, true, unsure, r, "Account master keys can still be used")
 		}),
+		look(cosmosTLS, "Cosmos DB account", "Cosmos DB accounts", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.TLS, []string{"Tls12", "Tls13"}, []string{"Tls", "Tls11"}, r)
+		}),
+		look(cosmosMetadataWrite, "Cosmos DB account", "Cosmos DB accounts", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableMetaWrite, true, unsure, r, "Key-based metadata write access is allowed")
+		}),
 		look(redisSSL, "Redis cache", "Redis caches", func(r azureRow) (verdict, Resource) {
 			return d.must(r.NonSSL, false, unsure, r, "Unencrypted port 6379 is open")
 		}),
@@ -721,6 +729,12 @@ func (d *azureData) findings() []Finding {
 				return wrong, d.at(r, "Public API server has no authorized IP ranges")
 			}
 			return unsure, d.at(r, "")
+		}),
+		look(aksNetworkPolicy, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.NetPolicy, []string{"azure", "calico", "cilium"}, []string{"none"}, r)
+		}),
+		look(aksAzurePolicy, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			return d.must(r.AzurePolicy, true, unsure, r, "Azure Policy add-on is disabled")
 		}),
 		look(webHTTPS, "web app", "web apps", func(r azureRow) (verdict, Resource) { return d.must(r.HTTPS, true, unsure, r, "") }),
 		look(webTLS, "web app", "web apps", func(r azureRow) (verdict, Resource) {

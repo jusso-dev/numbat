@@ -85,7 +85,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			"SQL servers":                  {{Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true), TLS: "1.2"}},
 			"SQL Managed Instances":        {{Name: "sqlmi-civic-core", Group: "rg-data", Subscription: prod, PublicDataEndpoint: yes(false), Entra: yes(true), TLS: "1.2"}},
 			"PostgreSQL and MySQL servers": {{Name: "pg-analytics-prod", Group: "rg-data", Subscription: prod, ResourceType: "microsoft.dbforpostgresql/flexibleservers", Network: "Disabled", PGEntraAuth: "Enabled", PGPasswordAuth: "Disabled"}},
-			"Cosmos DB accounts":           {{Name: "cosmos-citizen-events", Group: "rg-data", Subscription: prod, Network: "Disabled", DisableLocalAuth: yes(true)}},
+			"Cosmos DB accounts":           {{Name: "cosmos-citizen-events", Group: "rg-data", Subscription: prod, Network: "Disabled", DisableLocalAuth: yes(true), TLS: "Tls12", DisableMetaWrite: yes(true)}},
 			"Redis caches":                 {{Name: "redis-portal-prod", Group: "rg-data", Subscription: prod, NonSSL: yes(false), TLS: "1.2", Network: "Disabled"}},
 			"Redis Enterprise clusters":    {{Name: "redise-civic-session", Group: "rg-data", Subscription: prod, TLS: "1.2", Network: "Disabled"}},
 			"Virtual Desktop host pools":   {{Name: "vdpool-civic-corp", Group: "rg-vdi", Subscription: prod, Network: "Disabled"}},
@@ -94,7 +94,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Event Grid":                   {{Name: "egt-civic-events", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"Event Grid namespaces":        {{Name: "egns-civic-events", Group: "rg-shared", Subscription: prod, Network: "Disabled"}},
 			"container registries":         {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false), Network: "Disabled"}},
-			"AKS clusters":                 {{Name: "aks-civic-prod", Group: "rg-shared", Subscription: prod, RBAC: yes(true), DisableLocalAuth: yes(true), PrivateCluster: yes(true)}},
+			"AKS clusters":                 {{Name: "aks-civic-prod", Group: "rg-shared", Subscription: prod, RBAC: yes(true), DisableLocalAuth: yes(true), PrivateCluster: yes(true), NetPolicy: "cilium", AzurePolicy: yes(true)}},
 			"Container Apps":               {{Name: "ca-citizen-api", Group: "rg-web", Subscription: prod, HasIngress: yes(true), AllowInsecure: yes(false)}},
 			"Container Apps environments":  {{Name: "cae-civic-prod", Group: "rg-web", Subscription: prod, Network: "Disabled"}},
 			"web apps": {

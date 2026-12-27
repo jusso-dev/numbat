@@ -333,6 +333,18 @@ var (
 	staticWebNetwork = Check{ID: "AZ-STATICWEB-NETWORK", Service: Azure, Area: "Web apps", Severity: "medium", Title: "Static Web Apps have no public address", Problem: "Static Web Apps allow public network access",
 		Why: "Internal portals hosted on Static Web Apps remain reachable from the public internet unless public network access is disabled.",
 		Fix: "Connect private Static Web Apps through Azure Private Link, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/static-web-apps/private-endpoint"}
+	cosmosTLS = Check{ID: "AZ-COSMOS-TLS", Service: Azure, Area: "Databases", Severity: "medium", Title: "Cosmos DB accounts require TLS 1.2 or newer", Problem: "Cosmos DB accounts allow older TLS versions",
+		Why: "TLS 1.0 and 1.1 have known weaknesses and allow outdated encryption for database connections.",
+		Fix: "Set minimalTlsVersion to Tls12 on the Cosmos DB account.", Learn: "https://learn.microsoft.com/azure/cosmos-db/how-to-setup-tls-12"}
+	cosmosMetadataWrite = Check{ID: "AZ-COSMOS-META-WRITE", Service: Azure, Area: "Databases", Severity: "high", Title: "Cosmos DB accounts block key-based metadata changes", Problem: "Cosmos DB accounts allow account keys to modify databases and containers",
+		Why: "If a data-plane key is leaked, an attacker can alter or delete Cosmos DB databases, containers and throughput settings outside Azure RBAC.",
+		Fix: "Set disableKeyBasedMetadataWriteAccess to true on the Cosmos DB account so metadata changes require Azure RBAC.", Learn: "https://learn.microsoft.com/azure/cosmos-db/role-based-access-control#prevent-changes-from-sdk"}
+	aksNetworkPolicy = Check{ID: "AZ-AKS-NET-POLICY", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters enable a Kubernetes network policy plugin", Problem: "AKS clusters do not enforce pod-to-pod network policies",
+		Why: "Without a network policy plugin, any compromised pod in the cluster can talk freely to every other pod and service.",
+		Fix: "Configure the AKS cluster with an Azure, Calico or Cilium network policy plugin (networkProfile.networkPolicy).", Learn: "https://learn.microsoft.com/azure/aks/use-network-policies"}
+	aksAzurePolicy = Check{ID: "AZ-AKS-AZURE-POLICY", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters enable the Azure Policy add-on", Problem: "AKS clusters do not run the Azure Policy add-on",
+		Why: "Without the Azure Policy add-on, workloads that run as privileged containers or break cluster security guardrails are not audited or blocked at admission.",
+		Fix: "Enable the Azure Policy add-on (addonProfiles.azurepolicy.enabled set to true) on the AKS cluster.", Learn: "https://learn.microsoft.com/azure/governance/policy/concepts/policy-for-kubernetes"}
 
 	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",

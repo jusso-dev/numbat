@@ -1308,3 +1308,55 @@ func TestAzureVMSSStorageOAuthAndStaticWebChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureCosmosAndAKSHardeningChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.documentdb/databaseaccounts"] = strings.Join([]string{
+		`{"name":"cosmos-good","group":"rg1","subscription":"s1","tls":"Tls12","disableMetaWrite":true}`,
+		`{"name":"cosmos-good13","group":"rg1","subscription":"s1","tls":"Tls13","disableMetaWrite":true}`,
+		`{"name":"cosmos-bad","group":"rg1","subscription":"s1","tls":"Tls11","disableMetaWrite":false}`,
+		`{"name":"cosmos-bad10","group":"rg1","subscription":"s1","tls":"Tls","disableMetaWrite":true}`,
+		`{"name":"cosmos-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.containerservice/managedclusters"] = strings.Join([]string{
+		`{"name":"aks-azure","group":"rg1","subscription":"s1","netPolicy":"azure","azurePolicy":true}`,
+		`{"name":"aks-calico","group":"rg1","subscription":"s1","netPolicy":"calico","azurePolicy":true}`,
+		`{"name":"aks-cilium","group":"rg1","subscription":"s1","netPolicy":"cilium","azurePolicy":true}`,
+		`{"name":"aks-bad","group":"rg1","subscription":"s1","netPolicy":"none","azurePolicy":false}`,
+		`{"name":"aks-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, cosmosTLS.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 1 || got.Unsure[0].Name != "cosmos-blank" {
+		t.Errorf("%s: unexpected finding %+v", cosmosTLS.ID, got)
+	}
+	if got := result(t, snap, cosmosMetadataWrite.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "cosmos-bad" || got.UnsureTotal != 1 || got.Unsure[0].Name != "cosmos-blank" {
+		t.Errorf("%s: unexpected finding %+v", cosmosMetadataWrite.ID, got)
+	}
+	if got := result(t, snap, aksNetworkPolicy.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "aks-bad" || got.UnsureTotal != 1 || got.Unsure[0].Name != "aks-blank" {
+		t.Errorf("%s: unexpected finding %+v", aksNetworkPolicy.ID, got)
+	}
+	if got := result(t, snap, aksAzurePolicy.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "aks-bad" || got.UnsureTotal != 1 || got.Unsure[0].Name != "aks-blank" {
+		t.Errorf("%s: unexpected finding %+v", aksAzurePolicy.ID, got)
+	}
+
+	f.fails["microsoft.documentdb/databaseaccounts"] = http.StatusForbidden
+	f.fails["microsoft.containerservice/managedclusters"] = http.StatusForbidden
+	snap, err = f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{cosmosTLS.ID, cosmosMetadataWrite.ID, aksNetworkPolicy.ID, aksAzurePolicy.ID} {
+		if got := result(t, snap, id); got.Status != NotKnown {
+			t.Errorf("%s on 403: got %s, want not_known", id, got.Status)
+		}
+	}
+	for _, area := range []string{"Cosmos DB accounts", "AKS clusters"} {
+		if snap.Unread[area] == "" {
+			t.Errorf("expected snap.Unread[%q] to be recorded on 403", area)
+		}
+	}
+}
