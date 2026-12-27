@@ -2,7 +2,14 @@ package scanner
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -455,5 +462,118 @@ func TestSaveKeepsWhatCouldNotBeChecked(t *testing.T) {
 
 	if diff := scan(first.AddDate(0, 0, 3), nil); len(diff.ResolvedFindings) != 1 {
 		t.Fatalf("once it is checked and gone, it is fixed: %+v", diff)
+	}
+}
+
+func makeTestCert(t *testing.T, commonName string, signer any, key any, parent *x509.Certificate, alg x509.SignatureAlgorithm, isCA bool) *x509.Certificate {
+	t.Helper()
+	now := time.Now().UTC()
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: commonName},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(180 * day),
+		DNSNames:              []string{commonName},
+		SignatureAlgorithm:    alg,
+		BasicConstraintsValid: true,
+		IsCA:                  isCA,
+	}
+	var pub any
+	switch k := key.(type) {
+	case *rsa.PrivateKey:
+		pub = &k.PublicKey
+	case *ecdsa.PrivateKey:
+		pub = &k.PublicKey
+	default:
+		t.Fatalf("unsupported key type %T", key)
+	}
+	if parent == nil {
+		parent = tmpl
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, pub, signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert
+}
+
+func TestCheckCertificateKeyAndSignature(t *testing.T) {
+	now := time.Now().UTC()
+	it := about{host: "portal.agency.gov.au", port: 443, protocol: "tcp", category: "tls"}
+
+	// Trusted P-256 SHA-256 root and leaf should pass key and signature checks.
+	rootKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := makeTestCert(t, "Test Root CA", rootKey, rootKey, nil, x509.ECDSAWithSHA256, true)
+	roots := x509.NewCertPool()
+	roots.AddCert(root)
+
+	goodKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goodLeaf := makeTestCert(t, "portal.agency.gov.au", rootKey, goodKey, root, x509.ECDSAWithSHA256, false)
+	if got := checkCertificate(it, []*x509.Certificate{goodLeaf, root}, "portal.agency.gov.au", roots, now); len(got) != 0 {
+		t.Fatalf("expected P-256 SHA-256 cert to pass, got %q", titles(got))
+	}
+
+	// Self-signed SHA-1 root should be ignored when leaf itself uses SHA-256.
+	sha1RootKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha1Root := makeTestCert(t, "Legacy Root CA", sha1RootKey, sha1RootKey, nil, x509.SHA1WithRSA, true)
+	sha1Roots := x509.NewCertPool()
+	sha1Roots.AddCert(sha1Root)
+	leafUnderSHA1Root := makeTestCert(t, "portal.agency.gov.au", sha1RootKey, goodKey, sha1Root, x509.SHA256WithRSA, false)
+	without(t, checkCertificate(it, []*x509.Certificate{leafUnderSHA1Root, sha1Root}, "portal.agency.gov.au", sha1Roots, now), "weak signature algorithm")
+
+	// SHA-1 leaf should fail.
+	sha1LeafKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha1Leaf := makeTestCert(t, "portal.agency.gov.au", sha1RootKey, sha1LeafKey, sha1Root, x509.SHA1WithRSA, false)
+	wants(t, checkCertificate(it, []*x509.Certificate{sha1Leaf, sha1Root}, "portal.agency.gov.au", sha1Roots, now), "Its certificate uses a weak signature algorithm")
+
+	// P-224 ECDSA leaf should fail key length check.
+	p224Key, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p224Leaf := makeTestCert(t, "portal.agency.gov.au", rootKey, p224Key, root, x509.ECDSAWithSHA256, false)
+	wants(t, checkCertificate(it, []*x509.Certificate{p224Leaf, root}, "portal.agency.gov.au", roots, now), "Its certificate uses a key that is too short")
+
+	// Weak non-self-signed intermediate should also fail.
+	weakInter := makeTestCert(t, "Legacy Intermediate CA", sha1RootKey, sha1LeafKey, sha1Root, x509.SHA1WithRSA, true)
+	leafUnderWeakInter := makeTestCert(t, "portal.agency.gov.au", sha1LeafKey, goodKey, weakInter, x509.SHA256WithRSA, false)
+	wants(t, checkCertificate(it, []*x509.Certificate{leafUnderWeakInter, weakInter, sha1Root}, "portal.agency.gov.au", sha1Roots, now), "Its certificate uses a weak signature algorithm")
+}
+
+func TestLANMetadataMergesBannerAndNoPassword(t *testing.T) {
+	both := lanFindingMetadata("RFB 003.008", unprotected[5900].name, 5900)
+	if both["banner"] != "RFB 003.008" || both[noPasswordKey] != true {
+		t.Fatalf("expected both banner and %s preserved, got %+v", noPasswordKey, both)
+	}
+	bannerOnly := lanFindingMetadata("SSH-2.0-OpenSSH_9.6", "It offers SSH", 22)
+	if bannerOnly["banner"] != "SSH-2.0-OpenSSH_9.6" || bannerOnly[noPasswordKey] != nil {
+		t.Fatalf("expected banner only, got %+v", bannerOnly)
+	}
+	openOnly := lanFindingMetadata("", unprotected[6379].name, 6379)
+	if openOnly[noPasswordKey] != true || openOnly["banner"] != nil {
+		t.Fatalf("expected %s only, got %+v", noPasswordKey, openOnly)
+	}
+	if empty := lanFindingMetadata("", "It offers HTTPS", 443); empty != nil {
+		t.Fatalf("expected nil metadata when neither applies, got %+v", empty)
 	}
 }

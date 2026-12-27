@@ -221,8 +221,8 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 			Likelihood:      fmt.Sprintf("Default cross-tenant access settings in %s accept MFA or device claims from unlisted external organisations.", target),
 			BusinessRisk:    "An attacker who signs in through a weakly secured external tenant can satisfy your Conditional Access checks without completing MFA or device checks you control.",
 			BlastRadius:     1,
-			MITRETactics:    []string{"Initial Access", "Defense Evasion"},
-			MITRETechniques: []string{"T1078.004", "T1556"},
+			MITRETactics:    []string{"Initial Access", "Lateral Movement"},
+			MITRETechniques: []string{"T1078.004", "T1550.001"},
 			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
 			Nodes: []GraphNode{
 				{ID: entryID, Type: NodeEntryPoint, Label: "An unlisted external organisation", Sublabel: "External tenant", Severity: sev},
@@ -231,7 +231,7 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 			},
 			Edges: []GraphEdge{
 				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Present external MFA or device claims", Evidence: cloudSentence(fTrust.CurrentValue), Exploitability: 0.85},
-				{From: vulnID, To: crownID, TechniqueID: "T1556", Label: "Bypass local MFA or device checks", Evidence: fmt.Sprintf("Default cross-tenant inbound trust is enabled in %s", target), Exploitability: 0.86},
+				{From: vulnID, To: crownID, TechniqueID: "T1550.001", Label: "Bypass local MFA or device checks", Evidence: fmt.Sprintf("Default cross-tenant inbound trust is enabled in %s", target), Exploitability: 0.86},
 			},
 			Steps: []string{
 				fmt.Sprintf("Default cross-tenant access settings in %s trust inbound MFA or device claims from any external organisation.", target),
@@ -301,8 +301,8 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 			Likelihood:      fmt.Sprintf("Device registration settings in %s do not require MFA to register or join devices.", target),
 			BusinessRisk:    "An attacker with a stolen password can enrol their own device to bypass device-based controls and persist in the tenant.",
 			BlastRadius:     1,
-			MITRETactics:    []string{"Initial Access", "Defense Evasion"},
-			MITRETechniques: []string{"T1078.004", "T1556"},
+			MITRETactics:    []string{"Initial Access", "Persistence"},
+			MITRETechniques: []string{"T1078.004", "T1098"},
 			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
 			Nodes: []GraphNode{
 				{ID: entryID, Type: NodeEntryPoint, Label: "A stolen staff password", Sublabel: "Without MFA", Severity: sev},
@@ -311,7 +311,7 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 			},
 			Edges: []GraphEdge{
 				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Register a rogue device with a password", Evidence: cloudSentence(fDevMFA.CurrentValue), Exploitability: 0.78},
-				{From: vulnID, To: crownID, TechniqueID: "T1556", Label: "Obtain trusted device tokens", Evidence: fmt.Sprintf("Device registration does not require MFA in %s", target), Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Obtain trusted device tokens", Evidence: fmt.Sprintf("Device registration does not require MFA in %s", target), Exploitability: 0.76},
 			},
 			Steps: []string{
 				fmt.Sprintf("Entra ID device registration settings in %s allow staff accounts to register or join devices without completing MFA.", target),

@@ -717,7 +717,7 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 			Likelihood:      cloudLikelihood(fmt.Sprintf("Account keys can change database structure and throughput on %s outside Azure RBAC.", names), svc),
 			BusinessRisk:    "A leaked data-plane key lets an attacker alter or delete Cosmos DB databases and containers without an Azure RBAC role.",
 			BlastRadius:     maxInt(n, 1),
-			MITRETactics:    []string{"Credential Access", "Impact"},
+			MITRETactics:    []string{"Credential Access", "Persistence"},
 			MITRETechniques: []string{"T1552", "T1098"},
 			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
 			Nodes: []GraphNode{

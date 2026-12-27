@@ -218,6 +218,7 @@ func TestM365PosturePathsIndividualAndCombined(t *testing.T) {
 			if len(p.Title) > 120 || strings.HasSuffix(p.Title, ".") {
 				t.Errorf("%s invalid title: %q", p.ID, p.Title)
 			}
+			assertCloudPathInvariants(t, res)
 		})
 	}
 

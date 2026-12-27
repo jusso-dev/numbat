@@ -1,6 +1,7 @@
 package scanner
 
 import (
+	"crypto/ecdsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"fmt"
@@ -54,7 +55,36 @@ func checkCertificate(it about, chain []*x509.Certificate, name string, roots *x
 	}
 
 	if key, ok := leaf.PublicKey.(*rsa.PublicKey); ok && key.N.BitLen() < 2048 {
-		findings = append(findings, it.found("high", "Its certificate uses a key that is too short", "Keys under 2048 bits can be broken.", fmt.Sprintf("A %d-bit RSA key", key.N.BitLen()), "Get a new certificate with an ECDSA key, or an RSA key of at least 2048 bits."))
+		findings = append(findings, it.found("high", "Its certificate uses a key that is too short", "Keys under 2048 bits can be broken.", fmt.Sprintf("A %d-bit RSA key", key.N.BitLen()), "Get a new certificate with an ECDSA key of at least 256 bits, or an RSA key of at least 2048 bits."))
+	}
+	if key, ok := leaf.PublicKey.(*ecdsa.PublicKey); ok && key.Curve.Params().BitSize < 256 {
+		findings = append(findings, it.found("high", "Its certificate uses a key that is too short", "Short elliptic curve keys can be broken.", fmt.Sprintf("A %d-bit ECDSA key", key.Curve.Params().BitSize), "Get a new certificate with an ECDSA key of at least 256 bits, or an RSA key of at least 2048 bits."))
+	}
+	for i, c := range chain {
+		if i > 0 && c.Subject.String() == c.Issuer.String() {
+			continue
+		}
+		if isWeakSignatureAlgorithm(c.SignatureAlgorithm) {
+			where := "This certificate"
+			if i > 0 {
+				if c.Subject.CommonName != "" {
+					where = fmt.Sprintf("Intermediate certificate %q", c.Subject.CommonName)
+				} else {
+					where = "An intermediate certificate"
+				}
+			}
+			findings = append(findings, it.found("high", "Its certificate uses a weak signature algorithm", "Old signature algorithms such as MD5 and SHA-1 can be forged.", fmt.Sprintf("%s uses %s", where, c.SignatureAlgorithm), "Replace the certificate chain with certificates signed using SHA-256 or stronger."))
+			break
+		}
 	}
 	return findings
+}
+
+func isWeakSignatureAlgorithm(alg x509.SignatureAlgorithm) bool {
+	switch alg {
+	case x509.MD2WithRSA, x509.MD5WithRSA, x509.SHA1WithRSA, x509.DSAWithSHA1, x509.ECDSAWithSHA1:
+		return true
+	default:
+		return false
+	}
 }

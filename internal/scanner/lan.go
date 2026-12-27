@@ -96,12 +96,7 @@ func RunLANScan(ctx context.Context, opts LANOptions) (*store.ScanRun, error) {
 				} else {
 					f = it.found("info", fmt.Sprintf("It offers %s", cmp.Or(plainPorts[port], fmt.Sprintf("something on port %d", port))), "This is normal for many machines.", evidence, "Turn it off if nobody uses it.")
 				}
-				if banner != "" {
-					f.Metadata = map[string]any{"banner": banner}
-				}
-				if s, ok := unprotected[port]; ok && s.name == f.Title {
-					f.Metadata = map[string]any{noPasswordKey: true}
-				}
+				f.Metadata = lanFindingMetadata(banner, f.Title, port)
 				perHost[i] = append(perHost[i], f)
 				perHost[i] = append(perHost[i], closerLook(ctx, t, port, it, timeout)...)
 			}
@@ -189,4 +184,18 @@ func sanitiseBanner(raw string, maxLen int) string {
 		}
 	}
 	return strings.TrimSpace(b.String())
+}
+
+func lanFindingMetadata(banner, title string, port int) map[string]any {
+	meta := map[string]any{}
+	if banner != "" {
+		meta["banner"] = banner
+	}
+	if s, ok := unprotected[port]; ok && s.name == title {
+		meta[noPasswordKey] = true
+	}
+	if len(meta) == 0 {
+		return nil
+	}
+	return meta
 }
