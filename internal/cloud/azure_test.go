@@ -762,3 +762,39 @@ func TestAzureSearchAppConfigAndPGEntraChecks(t *testing.T) {
 		}
 	})
 }
+
+func TestAzureEventGridDataFactoryAndMLChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.eventgrid/topics"] = strings.Join([]string{
+		`{"name":"egt-ok","subscription":"s1","disableLocalAuth":true,"network":"Disabled"}`,
+		`{"name":"egt-bad","subscription":"s1","disableLocalAuth":false,"network":"Enabled"}`,
+		`{"name":"egt-blank","subscription":"s1","network":"Custom"}`,
+	}, ",")
+	f.rows["microsoft.datafactory/factories"] = strings.Join([]string{
+		`{"name":"adf-ok","subscription":"s1","network":"Disabled"}`,
+		`{"name":"adf-bad","subscription":"s1","network":"Enabled"}`,
+		`{"name":"adf-blank","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.machinelearningservices/workspaces"] = strings.Join([]string{
+		`{"name":"aml-ok","subscription":"s1","network":"Disabled"}`,
+		`{"name":"aml-bad","subscription":"s1","network":"Enabled"}`,
+		`{"name":"aml-blank","subscription":"s1","network":"Unknown"}`,
+	}, ",")
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, wrongName, unsureName string
+	}{
+		{eventGridAuth.ID, "egt-bad", "egt-blank"},
+		{eventGridNetwork.ID, "egt-bad", "egt-blank"},
+		{adfNetwork.ID, "adf-bad", "adf-blank"},
+		{amlNetwork.ID, "aml-bad", "aml-blank"},
+	} {
+		got := result(t, snap, tc.id)
+		if got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != tc.wrongName || got.UnsureTotal != 1 || got.Unsure[0].Name != tc.unsureName {
+			t.Errorf("%s: unexpected finding %+v", tc.id, got)
+		}
+	}
+}

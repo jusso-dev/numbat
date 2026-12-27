@@ -50,6 +50,8 @@ var azureAreas = []azureArea{
 		", nonSSL = properties.enableNonSslPort, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
 	{"Service Bus and Event Hubs", "resources | where type in~ ('microsoft.servicebus/namespaces', 'microsoft.eventhub/namespaces') | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
+	{"Event Grid", "resources | where type in~ ('microsoft.eventgrid/topics', 'microsoft.eventgrid/domains') | project " + thisResource +
+		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
 		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess)"},
 	{"AKS clusters", "resources | where type =~ 'microsoft.containerservice/managedclusters' | project " + thisResource +
@@ -66,6 +68,10 @@ var azureAreas = []azureArea{
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
 	{"App Configuration stores", "resources | where type =~ 'microsoft.appconfiguration/configurationstores' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
+	{"Data Factories", "resources | where type =~ 'microsoft.datafactory/factories' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess)"},
+	{"Machine Learning workspaces", "resources | where type =~ 'microsoft.machinelearningservices/workspaces' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess)"},
 	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
 		" | where role in ('" + ownerRole + "', '" + accessAdminRole + "') | project id, name, role, scope = tolower(tostring(properties.scope)), who = tostring(properties.principalId), kind = tostring(properties.principalType)"},
 	{"Defender plans", "securityresources | where type =~ 'microsoft.security/pricings' | project id, name, subscription = subscriptionId, tier = tostring(properties.pricingTier)"},
@@ -125,13 +131,13 @@ type azureRow struct {
 	SSLPolicyName     string           `json:"sslPolicyName"`
 	SSLMinProtocol    string           `json:"sslMinProtocol"`
 	Used              *bool            `json:"used"`
-	Rules          []azureRule      `json:"rules"`
-	NSG            string           `json:"nsg"`
-	IPConfigs      *[]azureIPConfig `json:"ipConfigs"`
-	Subnets        []azureSubnet    `json:"subnets"`
-	NonSSL         *bool            `json:"nonSSL"`
-	PrivateCluster *bool            `json:"privateCluster"`
-	AuthRanges     []string         `json:"authRanges"`
+	Rules             []azureRule      `json:"rules"`
+	NSG               string           `json:"nsg"`
+	IPConfigs         *[]azureIPConfig `json:"ipConfigs"`
+	Subnets           []azureSubnet    `json:"subnets"`
+	NonSSL            *bool            `json:"nonSSL"`
+	PrivateCluster    *bool            `json:"privateCluster"`
+	AuthRanges        []string         `json:"authRanges"`
 
 	Role  string `json:"role"`
 	Scope string `json:"scope"`
@@ -605,6 +611,12 @@ func (d *azureData) findings() []Finding {
 		look(messagingNetwork, "messaging namespace", "Service Bus and Event Hubs", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
+		look(eventGridAuth, "Event Grid resource", "Event Grid", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local access key authentication is enabled")
+		}),
+		look(eventGridNetwork, "Event Grid resource", "Event Grid", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
 		look(registryAnonymous, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Anonymous, false, unsure, r, "") }),
 		look(registryAdmin, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Admin, false, unsure, r, "") }),
 		look(registryNetwork, "container registry", "container registries", func(r azureRow) (verdict, Resource) {
@@ -696,6 +708,12 @@ func (d *azureData) findings() []Finding {
 			return d.must(r.DisableLocalAuth, true, unsure, r, "Local access key authentication is enabled")
 		}),
 		look(appConfigNetwork, "App Configuration store", "App Configuration stores", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(adfNetwork, "Data Factory", "Data Factories", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(amlNetwork, "Machine Learning workspace", "Machine Learning workspaces", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
 	}

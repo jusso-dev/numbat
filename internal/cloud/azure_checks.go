@@ -114,6 +114,12 @@ var (
 	messagingNetwork = Check{ID: "AZ-MESSAGING-NETWORK", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Service Bus and Event Hubs have no public address", Problem: "Service Bus or Event Hubs namespaces allow public network access",
 		Why: "Public endpoints let anyone with a leaked key or token reach queues, topics or streams from the internet.",
 		Fix: "Connect applications through private endpoints, then disable public network access on the namespace.", Learn: "https://learn.microsoft.com/azure/service-bus-messaging/private-link-service"}
+	eventGridAuth = Check{ID: "AZ-EVENTGRID-AUTH", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Event Grid topics and domains disable local access keys", Problem: "Event Grid topics or domains allow local access key authentication",
+		Why: "Shared access keys bypass Entra ID sign-in, MFA and central role reviews until rotated.",
+		Fix: "Move publishers to Entra ID roles or managed identities, then set disableLocalAuth to true on the Event Grid topic or domain.", Learn: "https://learn.microsoft.com/azure/event-grid/authenticate-with-access-keys-shared-access-signatures"}
+	eventGridNetwork = Check{ID: "AZ-EVENTGRID-NETWORK", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Event Grid topics and domains have no public address", Problem: "Event Grid topics or domains allow public network access",
+		Why: "Public endpoints let anyone with a leaked key or token publish events from the internet.",
+		Fix: "Use private endpoints on the Event Grid topic or domain, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/event-grid/configure-private-endpoints"}
 
 	registryAnonymous = Check{ID: "AZ-REGISTRY-ANONYMOUS", Service: Azure, Area: "Containers", Severity: "high", Title: "Container images cannot be downloaded without signing in", Problem: "Anyone can download container images",
 		Why: "Anyone can download your images, with the code and sometimes the passwords in them.",
@@ -169,6 +175,13 @@ var (
 	searchNetwork = Check{ID: "AZ-SEARCH-NETWORK", Service: Azure, Area: "AI services", Severity: "medium", Title: "AI Search services have no public address", Problem: "AI Search services allow public network access",
 		Why: "Public endpoints expose search indexes and data to anyone holding a leaked key or token.",
 		Fix: "Use private endpoints on the AI Search service, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/search/service-create-private-endpoint"}
+	amlNetwork = Check{ID: "AZ-AML-NETWORK", Service: Azure, Area: "AI services", Severity: "medium", Title: "Machine Learning workspaces have no public address", Problem: "Machine Learning workspaces allow public network access",
+		Why: "Public workspace endpoints expose notebooks, models and training metadata to callers from anywhere on the internet.",
+		Fix: "Use private endpoints on the Machine Learning workspace, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/machine-learning/how-to-configure-private-link"}
+
+	adfNetwork = Check{ID: "AZ-ADF-NETWORK", Service: Azure, Area: "Data", Severity: "medium", Title: "Data Factories have no public address", Problem: "Data Factories allow public network access",
+		Why: "Public endpoints increase the attack surface around data pipelines and linked services.",
+		Fix: "Use managed private endpoints on the Data Factory, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/data-factory/data-factory-private-link"}
 
 	fewOwners = Check{ID: "AZ-ACCESS-OWNERS", Service: Azure, Area: "Access", Severity: "high", Title: "No more than three owners for each subscription", Problem: "Subscriptions have more than three owners",
 		Why: "An owner can delete everything and let others in. Each one is another account to phish.",
