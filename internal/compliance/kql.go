@@ -225,6 +225,22 @@ AuditLogs
 | project TimeGenerated, OperationName, Result, InitiatedBy, TargetResources
 | order by TimeGenerated desc`
 
+	q11 := `// Numbat: Devices with impaired or inactive Defender sensors
+// Looks for endpoints whose Defender for Endpoint sensor has stopped reporting normally.
+DeviceInfo
+| where Timestamp > ago(7d)
+| where isnotempty(SensorHealthState) and SensorHealthState !~ "Active"
+| summarize LastSeen=max(Timestamp), States=make_set(SensorHealthState, 5) by DeviceId, DeviceName, OSPlatform, OSVersion
+| order by LastSeen desc`
+
+	q12 := `// Numbat: External guest sign-ins across tenants
+// Looks for successful external or guest account sign-ins over the last 30 days.
+SigninLogs
+| where TimeGenerated > ago(30d)
+| where ResultType == "0" and UserPrincipalName has "#EXT#"
+| summarize SignIns=count(), DistinctIPs=dcount(IPAddress), Apps=make_set(AppDisplayName, 10) by UserPrincipalName, Location, RiskLevelDuringSignIn
+| order by SignIns desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -295,6 +311,20 @@ AuditLogs
 			Target:      "Microsoft Sentinel",
 			Description: "Secrets or certificates added to apps, and accounts added to Entra ID roles over the last 30 days.",
 			KQL:         q10,
+		},
+		{
+			ID:          "KQL-DEFENDER-SENSOR-HEALTH",
+			Title:       "Devices with impaired or inactive Defender sensors",
+			Target:      "Defender XDR",
+			Description: "Endpoints whose Defender for Endpoint sensor reported anything other than Active over the last 7 days.",
+			KQL:         q11,
+		},
+		{
+			ID:          "KQL-ENTRA-CROSS-TENANT-ACCESS",
+			Title:       "External guest sign-ins across tenants",
+			Target:      "Microsoft Sentinel",
+			Description: "Successful external or guest sign-ins over the last 30 days, to spot unexpected cross-tenant access.",
+			KQL:         q12,
 		},
 	}, nil
 }

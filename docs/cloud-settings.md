@@ -85,8 +85,8 @@ It only reads names. It does not open work items or pages.
 
 Connected cloud checks and deepened Entra ID and Defender for Endpoint checks map into:
 
-- **CIS Controls and Benchmarks**: `CIS-M365-5.1.2` (app registration, user consent and admin consent workflow), `CIS-M365-5.1.6` (guest access, invitations and default cross-tenant B2B access), `CIS-M365-5.2.3` (SMS and Voice MFA), `CIS-M365-7.2` (SharePoint and OneDrive sharing and legacy authentication), and `CIS-AZURE-1` (network perimeter, unprotected public interfaces, public storage, anonymous container registries, open AKS API servers and public managed disks)
+- **CIS Controls and Benchmarks**: `CIS-M365-5.1.2` (app registration, user consent and admin consent workflow), `CIS-M365-5.1.6` (guest access, invitations and default cross-tenant B2B access), `CIS-M365-5.2.3` (SMS and Voice MFA), `CIS-M365-7.2` (SharePoint and OneDrive sharing and legacy authentication), and `CIS-AZURE-1` (network perimeter, unprotected public interfaces, public storage, anonymous container registries, open AKS API servers, public managed disks and web apps with remote debugging)
 - **ISO/IEC 27001:2022**: `A.5.23` (cloud services posture) and `A.8.16` (Defender sensor health and active High or Critical alerts)
 - **NIST CSF 2.0**: `PR.DS-02` (Azure storage, SQL, Redis, Service Bus, Event Hubs and web app HTTPS/FTPS/SSL and TLS 1.2 or newer) and `DE.CM-09` (Defender sensor health and active High or Critical alerts)
 
-The Defender XDR and Microsoft Sentinel hunting pack holds 10 queries, including `KQL-ENTRA-APP-CONSENT` and `KQL-ENTRA-CREDS-ROLES` over Entra ID `AuditLogs`. Evidence packs include `10-cloud-settings.csv` and `11-m365-checks.csv` alongside the technical HTML report.
+The Defender XDR and Microsoft Sentinel hunting pack holds 12 queries, including `KQL-ENTRA-APP-CONSENT` and `KQL-ENTRA-CREDS-ROLES` over Entra ID `AuditLogs`, `KQL-DEFENDER-SENSOR-HEALTH` over `DeviceInfo`, and `KQL-ENTRA-CROSS-TENANT-ACCESS` over `SigninLogs`. Evidence packs include `10-cloud-settings.csv` and `11-m365-checks.csv` alongside the technical HTML report.

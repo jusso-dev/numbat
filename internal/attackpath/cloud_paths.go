@@ -491,6 +491,56 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-WEB-REMOTE-DEBUG"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "web app", "web apps")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure web app leaves remote debugging turned on", "Azure web apps leave remote debugging turned on")
+		entryID := "entry:cloud:azure-web-debug"
+		vulnID := "vuln:cloud:az-web-remote-debug"
+		crownID := "crown:cloud:azure-webapps"
+		debugStep := "Remote debugging is turned on for one or more Azure web apps."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			debugStep = fmt.Sprintf("Remote debugging is turned on for %s.", names)
+		case f.WrongTotal > 0:
+			debugStep = fmt.Sprintf("Remote debugging is turned on for %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-WEB-DEBUG",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Web applications and secrets in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Remote debugging is turned on for %s.", names), svc),
+			BusinessRisk:    "Exposed debugging endpoints let attackers inspect running application memory, requests and stored secrets.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Initial Access", "Credential Access"},
+			MITRETechniques: []string{"T1595", "T1190", "T1552"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Debugging enabled", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Remote debugging turned on", Sublabel: cloudNames(f, 2, "app", "apps"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Web applications and secrets in Azure", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Find exposed web app debugging interface", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1552", Label: "Inspect live app memory and secrets", Evidence: fmt.Sprintf("Remote debugging enabled on %s", names), Exploitability: 0.78},
+			},
+			Steps: []string{
+				debugStep,
+				"An attacker probes the running web app for exposed debugging endpoints.",
+				"With access to the debugger, they inspect memory, active requests and application secrets.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Turn off remote debugging on Azure web apps", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AppServiceHTTPLogs\n| where TimeGenerated > ago(7d)\n| where ScStatus in (200, 401, 403)\n| summarize Requests=count(), Callers=dcount(CIp) by CsHost, CsMethod, CsUriStem\n| order by Requests desc",
+		})
+	}
+
 	if f, ok := failed["AZ-ACCESS-APPS"]; ok {
 		n := cloudCount(f)
 		subs := cloudNames(f, 3, "subscription", "subscriptions")
