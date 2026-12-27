@@ -321,6 +321,18 @@ var (
 	eventGridNSNetwork = Check{ID: "AZ-EVENTGRID-NS-NETWORK", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Event Grid namespaces have no public address", Problem: "Event Grid namespaces allow public network access",
 		Why: "Public Event Grid namespace endpoints expose MQTT brokers and pull-delivery event topics to the internet.",
 		Fix: "Connect publishers and subscribers over private endpoints, then set publicNetworkAccess to Disabled on the Event Grid namespace.", Learn: "https://learn.microsoft.com/azure/event-grid/configure-private-endpoints"}
+	vmssEncryptionAtHost = Check{ID: "AZ-VMSS-HOST-ENCRYPTION", Service: Azure, Area: "Compute", Severity: "medium", Title: "Virtual machine scale sets turn on encryption at host", Problem: "Virtual machine scale sets do not enable encryption at host",
+		Why: "Without encryption at host, temporary disks and disk caches on scale set instances are not encrypted end to end on the host.",
+		Fix: "Enable encryptionAtHost in virtualMachineProfile.securityProfile on the virtual machine scale set.", Learn: "https://learn.microsoft.com/azure/virtual-machines/disks-enable-host-based-encryption-portal"}
+	vmssTrustedLaunch = Check{ID: "AZ-VMSS-TRUSTED-LAUNCH", Service: Azure, Area: "Compute", Severity: "medium", Title: "Virtual machine scale sets use Trusted Launch with Secure Boot and vTPM", Problem: "Virtual machine scale sets do not enforce Trusted Launch, Secure Boot and vTPM",
+		Why: "Scale set instances without Trusted Launch, Secure Boot and vTPM are more exposed to bootkits and unsigned kernel tampering.",
+		Fix: "Deploy Generation 2 scale sets with securityType set to TrustedLaunch (or ConfidentialVM) and both secureBootEnabled and vTpmEnabled enabled.", Learn: "https://learn.microsoft.com/azure/virtual-machines/trusted-launch"}
+	storageOAuthDefault = Check{ID: "AZ-STORAGE-OAUTH", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts default to Entra ID authorisation", Problem: "Storage accounts default to shared key authorisation in the Azure portal",
+		Why: "Defaulting portal and tooling access to shared keys encourages use of static keys instead of audited Entra ID roles.",
+		Fix: "Set defaultToOAuthAuthentication to true on the storage account so the Azure portal defaults to Microsoft Entra ID authorisation.", Learn: "https://learn.microsoft.com/azure/storage/blobs/authorize-data-operations-portal"}
+	staticWebNetwork = Check{ID: "AZ-STATICWEB-NETWORK", Service: Azure, Area: "Web apps", Severity: "medium", Title: "Static Web Apps have no public address", Problem: "Static Web Apps allow public network access",
+		Why: "Internal portals hosted on Static Web Apps remain reachable from the public internet unless public network access is disabled.",
+		Fix: "Connect private Static Web Apps through Azure Private Link, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/static-web-apps/private-endpoint"}
 
 	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",

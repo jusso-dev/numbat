@@ -1253,3 +1253,58 @@ func TestAzureContainerAppEnvBotAndEventGridNamespaceChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureVMSSStorageOAuthAndStaticWebChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.compute/virtualmachinescalesets"] = strings.Join([]string{
+		`{"name":"vmss-good","group":"rg1","subscription":"s1","hostEncryption":true,"securityType":"TrustedLaunch","secureBoot":true,"vTpm":true}`,
+		`{"name":"vmss-bad","group":"rg1","subscription":"s1","hostEncryption":false,"securityType":"Standard","secureBoot":false,"vTpm":true}`,
+		`{"name":"vmss-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.storage/storageaccounts"] = strings.Join([]string{
+		`{"name":"st-good","group":"rg1","subscription":"s1","oauthDefault":true}`,
+		`{"name":"st-bad","group":"rg1","subscription":"s1","oauthDefault":false}`,
+		`{"name":"st-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.web/staticsites"] = strings.Join([]string{
+		`{"name":"stapp-good","group":"rg1","subscription":"s1","network":"Disabled"}`,
+		`{"name":"stapp-bad","group":"rg1","subscription":"s1","network":"Enabled"}`,
+		`{"name":"stapp-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, wrongName, unsureName string
+	}{
+		{vmssEncryptionAtHost.ID, "vmss-bad", "vmss-blank"},
+		{vmssTrustedLaunch.ID, "vmss-bad", "vmss-blank"},
+		{storageOAuthDefault.ID, "st-bad", "st-blank"},
+		{staticWebNetwork.ID, "stapp-bad", "stapp-blank"},
+	} {
+		got := result(t, snap, tc.id)
+		if got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != tc.wrongName || got.UnsureTotal != 1 || got.Unsure[0].Name != tc.unsureName {
+			t.Errorf("%s: unexpected finding %+v", tc.id, got)
+		}
+	}
+
+	f.fails["microsoft.compute/virtualmachinescalesets"] = http.StatusForbidden
+	f.fails["microsoft.storage/storageaccounts"] = http.StatusForbidden
+	f.fails["microsoft.web/staticsites"] = http.StatusForbidden
+	snap, err = f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{vmssEncryptionAtHost.ID, vmssTrustedLaunch.ID, storageOAuthDefault.ID, staticWebNetwork.ID} {
+		if got := result(t, snap, id); got.Status != NotKnown {
+			t.Errorf("%s on 403: got %s, want not_known", id, got.Status)
+		}
+	}
+	for _, area := range []string{"virtual machine scale sets", "storage accounts", "Static Web Apps"} {
+		if snap.Unread[area] == "" {
+			t.Errorf("expected snap.Unread[%q] to be recorded on 403", area)
+		}
+	}
+}

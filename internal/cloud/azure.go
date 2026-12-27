@@ -22,9 +22,11 @@ const thisResource = "id, name, group = resourceGroup, subscription = subscripti
 
 var azureAreas = []azureArea{
 	{"storage accounts", "resources | where type =~ 'microsoft.storage/storageaccounts' | project " + thisResource +
-		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, crossTenant = properties.allowCrossTenantReplication, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, crossTenant = properties.allowCrossTenantReplication, oauthDefault = properties.defaultToOAuthAuthentication, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"virtual machines", "resources | where type =~ 'microsoft.compute/virtualmachines' | project " + thisResource +
 		", hostEncryption = properties.securityProfile.encryptionAtHost, securityType = tostring(properties.securityProfile.securityType), secureBoot = properties.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.securityProfile.uefiSettings.vTpmEnabled"},
+	{"virtual machine scale sets", "resources | where type =~ 'microsoft.compute/virtualmachinescalesets' | project " + thisResource +
+		", hostEncryption = properties.virtualMachineProfile.securityProfile.encryptionAtHost, securityType = tostring(properties.virtualMachineProfile.securityProfile.securityType), secureBoot = properties.virtualMachineProfile.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.virtualMachineProfile.securityProfile.uefiSettings.vTpmEnabled"},
 	{"managed disks", "resources | where type =~ 'microsoft.compute/disks' | project " + thisResource + ", netPolicy = tostring(properties.networkAccessPolicy)"},
 	{"network security groups", "resources | where type =~ 'microsoft.network/networksecuritygroups' | project " + thisResource +
 		", rules = properties.securityRules, used = coalesce(array_length(properties.networkInterfaces), 0) + coalesce(array_length(properties.subnets), 0) > 0"},
@@ -82,6 +84,8 @@ var azureAreas = []azureArea{
 		", network = tostring(properties.publicNetworkAccess)"},
 	{"web apps", "resources | where type =~ 'microsoft.web/sites' | project " + thisResource +
 		", https = properties.httpsOnly, tls = tostring(properties.siteConfig.minTlsVersion), scmTls = tostring(properties.siteConfig.scmMinTlsVersion), ftps = tostring(properties.siteConfig.ftpsState), remoteDebug = properties.siteConfig.remoteDebuggingEnabled"},
+	{"Static Web Apps", "resources | where type =~ 'microsoft.web/staticsites' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess)"},
 	{"Automation accounts", "resources | where type =~ 'microsoft.automation/automationaccounts' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, publicAccess = properties.publicNetworkAccess"},
 	{"AI services", "resources | where type =~ 'microsoft.cognitiveservices/accounts' | project " + thisResource +
@@ -144,6 +148,7 @@ type azureRow struct {
 	HTTPS              *bool    `json:"https"`
 	Keys               *bool    `json:"keys"`
 	CrossTenant        *bool    `json:"crossTenant"`
+	OAuthDefault       *bool    `json:"oauthDefault"`
 	Purge              *bool    `json:"purge"`
 	SoftDelete         *bool    `json:"softDelete"`
 	RBAC               *bool    `json:"rbac"`
@@ -570,44 +575,20 @@ func (d *azureData) findings() []Finding {
 		storage(storageCrossTenant, func(r azureRow) (verdict, Resource) {
 			return d.must(r.CrossTenant, false, unsure, r, "Cross-tenant object replication is allowed")
 		}),
+		storage(storageOAuthDefault, func(r azureRow) (verdict, Resource) {
+			return d.must(r.OAuthDefault, true, unsure, r, "Default to Entra ID authorisation is off")
+		}),
 		look(diskPublic, "managed disk", "managed disks", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.NetPolicy, []string{"DenyAll", "AllowPrivate"}, []string{"AllowAll"}, r)
 		}),
 		look(vmEncryptionAtHost, "virtual machine", "virtual machines", func(r azureRow) (verdict, Resource) {
 			return d.must(r.HostEncryption, true, unsure, r, "Encryption at host is off")
 		}),
-		look(vmTrustedLaunch, "virtual machine", "virtual machines", func(r azureRow) (verdict, Resource) {
-			st := strings.TrimSpace(r.SecurityType)
-			sbOff := r.SecureBoot != nil && !*r.SecureBoot
-			vtpmOff := r.VTPM != nil && !*r.VTPM
-			if strings.EqualFold(st, "Standard") {
-				return wrong, d.at(r, "Trusted Launch is off (Standard security type)")
-			}
-			if strings.EqualFold(st, "TrustedLaunch") || strings.EqualFold(st, "ConfidentialVM") {
-				switch {
-				case sbOff && vtpmOff:
-					return wrong, d.at(r, "Secure Boot and vTPM are off")
-				case sbOff:
-					return wrong, d.at(r, "Secure Boot is off")
-				case vtpmOff:
-					return wrong, d.at(r, "vTPM is off")
-				case r.SecureBoot == nil || r.VTPM == nil:
-					return unsure, d.at(r, "")
-				}
-				return good, Resource{}
-			}
-			switch {
-			case sbOff && vtpmOff:
-				return wrong, d.at(r, "Secure Boot and vTPM are off")
-			case sbOff:
-				return wrong, d.at(r, "Secure Boot is off")
-			case vtpmOff:
-				return wrong, d.at(r, "vTPM is off")
-			case st != "":
-				return unsure, d.at(r, st)
-			}
-			return unsure, d.at(r, "")
+		look(vmTrustedLaunch, "virtual machine", "virtual machines", d.trustedLaunch),
+		look(vmssEncryptionAtHost, "virtual machine scale set", "virtual machine scale sets", func(r azureRow) (verdict, Resource) {
+			return d.must(r.HostEncryption, true, unsure, r, "Encryption at host is off")
 		}),
+		look(vmssTrustedLaunch, "virtual machine scale set", "virtual machine scale sets", d.trustedLaunch),
 		look(vaultPurge, "key vault", "key vaults", func(r azureRow) (verdict, Resource) { return d.must(r.Purge, true, wrong, r, "") }),
 		look(vaultSoftDelete, "key vault", "key vaults", func(r azureRow) (verdict, Resource) {
 			return d.must(r.SoftDelete, true, unsure, r, "Soft delete is off")
@@ -993,8 +974,44 @@ func (d *azureData) findings() []Finding {
 		look(eventGridNSNetwork, "Event Grid namespace", "Event Grid namespaces", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled", "SecuredByPerimeter"}, []string{"Enabled"}, r)
 		}),
+		look(staticWebNetwork, "Static Web App", "Static Web Apps", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
 	}
 	return append(out, d.access()...)
+}
+
+func (d *azureData) trustedLaunch(r azureRow) (verdict, Resource) {
+	st := strings.TrimSpace(r.SecurityType)
+	sbOff := r.SecureBoot != nil && !*r.SecureBoot
+	vtpmOff := r.VTPM != nil && !*r.VTPM
+	if strings.EqualFold(st, "Standard") {
+		return wrong, d.at(r, "Trusted Launch is off (Standard security type)")
+	}
+	if strings.EqualFold(st, "TrustedLaunch") || strings.EqualFold(st, "ConfidentialVM") {
+		switch {
+		case sbOff && vtpmOff:
+			return wrong, d.at(r, "Secure Boot and vTPM are off")
+		case sbOff:
+			return wrong, d.at(r, "Secure Boot is off")
+		case vtpmOff:
+			return wrong, d.at(r, "vTPM is off")
+		case r.SecureBoot == nil || r.VTPM == nil:
+			return unsure, d.at(r, "")
+		}
+		return good, Resource{}
+	}
+	switch {
+	case sbOff && vtpmOff:
+		return wrong, d.at(r, "Secure Boot and vTPM are off")
+	case sbOff:
+		return wrong, d.at(r, "Secure Boot is off")
+	case vtpmOff:
+		return wrong, d.at(r, "vTPM is off")
+	case st != "":
+		return unsure, d.at(r, st)
+	}
+	return unsure, d.at(r, "")
 }
 
 // owners are who can do everything in one subscription.
