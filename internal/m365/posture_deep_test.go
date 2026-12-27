@@ -899,6 +899,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-BITLOCKER-KEYS":      "pass",
 		"M365-ENTRA-SELF-SERVICE-SIGNUP": "pass",
 		"M365-ENTRA-USER-CONSENT":        "fail",
+		"M365-ENTRA-RISKY-CONSENT":       "pass",
 		"M365-ENTRA-ADMIN-CONSENT":       "pass",
 		"M365-ENTRA-APP-CRED-POLICY":     "pass",
 		"M365-ENTRA-DEVICE-JOIN-MFA":     "pass",
@@ -910,6 +911,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-AUTH-CONTEXT":        "pass",
 		"M365-ENTRA-FIDO2-ENABLED":       "pass",
 		"M365-ENTRA-EMAIL-OTP":           "pass",
+		"M365-ENTRA-REG-CAMPAIGN":        "pass",
 		"M365-ENTRA-GUEST-ADMINS":        "pass",
 		"M365-DEFENDER-SENSORS":          "fail",
 		"M365-DEFENDER-ALERTS":           "fail",
@@ -937,8 +939,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 18 || total != 54 {
-		t.Errorf("demo counts: got %d of %d failing, want 18 of 54", failed, total)
+	if failed != 18 || total != 56 {
+		t.Errorf("demo counts: got %d of %d failing, want 18 of 56", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1527,4 +1529,45 @@ func TestEntraFido2AndEmailOTPChecks(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestEntraRiskyConsentAndRegCampaignChecks(t *testing.T) {
+	authzPath := graph1 + "policies/authorizationPolicy"
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{"risky consent false passes", `{"allowUserConsentForRiskyApps":false}`, "pass"},
+		{"risky consent true fails", `{"allowUserConsentForRiskyApps":true}`, "fail"},
+		{"risky consent omitted is not_assessed", `{}`, "not_assessed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{authzPath: tc.body}, nil)
+			if f := finding(snap, "M365-ENTRA-RISKY-CONSENT"); f.Status != tc.want {
+				t.Errorf("%s: got %s (%s), want %s", tc.name, f.Status, f.CurrentValue, tc.want)
+			}
+		})
+	}
+
+	authPath := graph1 + "policies/authenticationMethodsPolicy"
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{"campaign enabled passes", `{"registrationEnforcement":{"authenticationMethodsRegistrationCampaign":{"state":"enabled"}}}`, "pass"},
+		{"campaign disabled fails", `{"registrationEnforcement":{"authenticationMethodsRegistrationCampaign":{"state":"disabled"}}}`, "fail"},
+		{"campaign default is not_assessed", `{"registrationEnforcement":{"authenticationMethodsRegistrationCampaign":{"state":"default"}}}`, "not_assessed"},
+		{"campaign blank is not_assessed", `{"registrationEnforcement":{"authenticationMethodsRegistrationCampaign":{"state":""}}}`, "not_assessed"},
+		{"campaign unknown is not_assessed", `{"registrationEnforcement":{"authenticationMethodsRegistrationCampaign":{"state":"futureMode"}}}`, "not_assessed"},
+		{"campaign omitted is not_assessed", `{}`, "not_assessed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{authPath: tc.body}, nil)
+			if f := finding(snap, "M365-ENTRA-REG-CAMPAIGN"); f.Status != tc.want {
+				t.Errorf("%s: got %s (%s), want %s", tc.name, f.Status, f.CurrentValue, tc.want)
+			}
+		})
+	}
 }

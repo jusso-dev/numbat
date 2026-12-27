@@ -379,11 +379,11 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		"<td>Defender Secure Score for Devices</td><td>61</td>",
 		"<td>12 onboarded, 2 impaired, 1 inactive, 3 unknown</td>",
 		"<td>4, and 2 more with an unknown severity</td>",
-		"App registration: users cannot register apps. User consent: disabled. Guest role: restricted guest. Guest invitations: adminsAndGuestInviters. Tenant creation: users cannot create tenants. MSOL PowerShell: blocked. BitLocker recovery keys: blocked. Self-service sign-up: blocked. Security groups: users cannot create security groups.",
+		"App registration: users cannot register apps. User consent: disabled. Guest role: restricted guest. Guest invitations: adminsAndGuestInviters. Tenant creation: users cannot create tenants. MSOL PowerShell: blocked. BitLocker recovery keys: blocked. Self-service sign-up: blocked. Security groups: users cannot create security groups. Risky app consent: Not reported.",
 		"<td>Admin consent workflow</td><td>enabled with 2 reviewer scopes</td>",
 		"<td>App credential policy</td><td>client secrets limited to P180D</td>",
 		"<td>Device registration and LAPS</td><td>MFA to join devices: required. Entra LAPS: enabled. Local admin on Entra join: Not reported.</td>",
-		"SMS: on for all users. Voice: not on for all users. Unified policy migration: complete. Authenticator context: enabled for all users. FIDO2/passkeys: Not reported. Email OTP: Not reported.",
+		"SMS: on for all users. Voice: not on for all users. Unified policy migration: complete. Authenticator context: enabled for all users. FIDO2/passkeys: Not reported. Email OTP: Not reported. Registration campaign: Not reported.",
 		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: blocked for unlisted external organisations. Inbound direct connect: blocked for unlisted external organisations. Inbound trust: not trusted for unlisted external organisations.</td>",
 		"External sharing: anonymous links allowed. Guest resharing: allowed. Legacy auth: blocked. Idle sign-out: enabled (1 hour). Unmanaged sync: blocked. Guest invite match: required. Domain restrictions: Not reported.",
 		"<h3>Microsoft 365 checks</h3>",
@@ -412,12 +412,12 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	b.M365.SharePoint = m365.SharePointSummary{SharingCapability: "customMode"}
 	page, _ = RenderReportHTML(b)
 	for _, want := range []string{
-		"App registration: Not reported. User consent: Not reported. Guest role: Not reported. Guest invitations: Not reported. Tenant creation: Not reported. MSOL PowerShell: Not reported. BitLocker recovery keys: Not reported. Self-service sign-up: Not reported. Security groups: Not reported.",
+		"App registration: Not reported. User consent: Not reported. Guest role: Not reported. Guest invitations: Not reported. Tenant creation: Not reported. MSOL PowerShell: Not reported. BitLocker recovery keys: Not reported. Self-service sign-up: Not reported. Security groups: Not reported. Risky app consent: Not reported.",
 		"<td>Admin consent workflow</td><td>Not reported</td>",
 		"<td>App credential policy</td><td>Not reported</td>",
 		"<td>Device registration and LAPS</td><td>MFA to join devices: Not reported. Entra LAPS: Not reported. Local admin on Entra join: Not reported.</td>",
 		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: Not reported. Inbound direct connect: Not reported. Inbound trust: Not reported.</td>",
-		"SMS: Not reported. Voice: Not reported. Unified policy migration: Not reported. Authenticator context: Not reported. FIDO2/passkeys: Not reported. Email OTP: Not reported.",
+		"SMS: Not reported. Voice: Not reported. Unified policy migration: Not reported. Authenticator context: Not reported. FIDO2/passkeys: Not reported. Email OTP: Not reported. Registration campaign: Not reported.",
 		"External sharing: Unrecognised (customMode). Guest resharing: Not reported. Legacy auth: Not reported. Idle sign-out: Not reported. Unmanaged sync: Not reported. Guest invite match: Not reported. Domain restrictions: Not reported.",
 	} {
 		if !strings.Contains(string(page), want) {

@@ -595,6 +595,7 @@ func buildDemoSnapshot() *Snapshot {
 	bitlockerKeysAllowed := false
 	emailVerifiedJoin := false
 	emailBasedSubs := false
+	riskyConsentAllowed := false
 	adminConsentEnabled := true
 	appMgmtEnabled := true
 	deviceRegLAPS := true
@@ -708,6 +709,7 @@ func buildDemoSnapshot() *Snapshot {
 			AllowedToReadBitlockerKeysForOwnedDevice:  &bitlockerKeysAllowed,
 			AllowEmailVerifiedUsersToJoinOrganization: &emailVerifiedJoin,
 			AllowedToSignUpEmailBasedSubscriptions:    &emailBasedSubs,
+			AllowUserConsentForRiskyApps:              &riskyConsentAllowed,
 			PermissionGrantPoliciesKnown:              true,
 			PermissionGrantPoliciesAssigned:           []string{legacyUserConsentPolicy},
 			AllowInvitesFrom:                          "adminsAndGuestInviters",
@@ -744,6 +746,7 @@ func buildDemoSnapshot() *Snapshot {
 			Fido2State:                   "enabled",
 			EmailOTPState:                "disabled",
 			EmailOTPExternalState:        "disabled",
+			RegistrationCampaignState:    "enabled",
 		},
 		CrossTenant: CrossTenantSummary{
 			IsServiceDefault:                    &ctServiceDefault,

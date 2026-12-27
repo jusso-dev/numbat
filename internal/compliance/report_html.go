@@ -205,7 +205,11 @@ func entraPolicySummary(p m365.EntraPolicySummary) string {
 	if p.AllowedToCreateSecurityGroups != nil {
 		secGroups = map[bool]string{true: "users can create security groups", false: "users cannot create security groups"}[*p.AllowedToCreateSecurityGroups]
 	}
-	return fmt.Sprintf("App registration: %s. User consent: %s. Guest role: %s. Guest invitations: %s. Tenant creation: %s. MSOL PowerShell: %s. BitLocker recovery keys: %s. Self-service sign-up: %s. Security groups: %s.", apps, consent, role, invites, tenants, msol, bitlocker, selfService, secGroups)
+	riskyConsent := notReported
+	if p.AllowUserConsentForRiskyApps != nil {
+		riskyConsent = map[bool]string{true: "allowed", false: "blocked"}[*p.AllowUserConsentForRiskyApps]
+	}
+	return fmt.Sprintf("App registration: %s. User consent: %s. Guest role: %s. Guest invitations: %s. Tenant creation: %s. MSOL PowerShell: %s. BitLocker recovery keys: %s. Self-service sign-up: %s. Security groups: %s. Risky app consent: %s.", apps, consent, role, invites, tenants, msol, bitlocker, selfService, secGroups, riskyConsent)
 }
 
 func userConsentWording(policies []string) string {
@@ -368,7 +372,20 @@ func weakMethodSummary(a m365.AuthMethodsSummary) string {
 	case ext != "" && ext != "disabled":
 		emailOTP = "Unrecognised (" + extRaw + ")"
 	}
-	return fmt.Sprintf("SMS: %s. Voice: %s. Unified policy migration: %s. Authenticator context: %s. FIDO2/passkeys: %s. Email OTP: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers), migration, authCtx, fido2, emailOTP)
+	regCampaign := notReported
+	if raw := strings.TrimSpace(a.RegistrationCampaignState); raw != "" {
+		switch strings.ToLower(raw) {
+		case "enabled":
+			regCampaign = "enabled"
+		case "disabled":
+			regCampaign = "disabled"
+		case "default":
+			regCampaign = "Microsoft-managed default"
+		default:
+			regCampaign = "Unrecognised (" + raw + ")"
+		}
+	}
+	return fmt.Sprintf("SMS: %s. Voice: %s. Unified policy migration: %s. Authenticator context: %s. FIDO2/passkeys: %s. Email OTP: %s. Registration campaign: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers), migration, authCtx, fido2, emailOTP, regCampaign)
 }
 
 func crossTenantSettingWording(accessType string, allUsersTarget *bool, isServiceDefault *bool, defaultText string) string {

@@ -678,6 +678,7 @@ export interface M365Snapshot {
     allowed_to_read_bitlocker_keys_for_owned_device?: boolean
     allow_email_verified_users_to_join_organization?: boolean
     allowed_to_sign_up_email_based_subscriptions?: boolean
+    allow_user_consent_for_risky_apps?: boolean
     permission_grant_policies_assigned?: string[]
     permission_grant_policies_known?: boolean
     allow_invites_from?: string
@@ -719,6 +720,7 @@ export interface M365Snapshot {
     fido2_state?: string
     email_otp_state?: string
     email_otp_external_state?: string
+    registration_campaign_state?: string
   }
   cross_tenant?: {
     is_service_default?: boolean

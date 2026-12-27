@@ -40,6 +40,7 @@ type EntraPolicySummary struct {
 	AllowedToReadBitlockerKeysForOwnedDevice  *bool    `json:"allowed_to_read_bitlocker_keys_for_owned_device,omitempty"`
 	AllowEmailVerifiedUsersToJoinOrganization *bool    `json:"allow_email_verified_users_to_join_organization,omitempty"`
 	AllowedToSignUpEmailBasedSubscriptions    *bool    `json:"allowed_to_sign_up_email_based_subscriptions,omitempty"`
+	AllowUserConsentForRiskyApps              *bool    `json:"allow_user_consent_for_risky_apps,omitempty"`
 	PermissionGrantPoliciesAssigned           []string `json:"permission_grant_policies_assigned"`
 	PermissionGrantPoliciesKnown              bool     `json:"permission_grant_policies_known,omitempty"`
 	AllowInvitesFrom                          string   `json:"allow_invites_from,omitempty"`
@@ -89,6 +90,7 @@ type AuthMethodsSummary struct {
 	Fido2State                   string   `json:"fido2_state,omitempty"`
 	EmailOTPState                string   `json:"email_otp_state,omitempty"`
 	EmailOTPExternalState        string   `json:"email_otp_external_state,omitempty"`
+	RegistrationCampaignState    string   `json:"registration_campaign_state,omitempty"`
 }
 
 // SharePointSummary holds tenant-wide SharePoint and OneDrive sharing, legacy auth, idle sign-out and sync settings.
@@ -238,6 +240,7 @@ func (g graph) entraAuthorizationPolicy(ctx context.Context, snap *Snapshot) err
 		BlockMsolPowerShell                       *bool  `json:"blockMsolPowerShell"`
 		AllowEmailVerifiedUsersToJoinOrganization *bool  `json:"allowEmailVerifiedUsersToJoinOrganization"`
 		AllowedToSignUpEmailBasedSubscriptions    *bool  `json:"allowedToSignUpEmailBasedSubscriptions"`
+		AllowUserConsentForRiskyApps              *bool  `json:"allowUserConsentForRiskyApps"`
 		DefaultUserRolePermissions                *struct {
 			AllowedToCreateApps                      *bool     `json:"allowedToCreateApps"`
 			AllowedToCreateTenants                   *bool     `json:"allowedToCreateTenants"`
@@ -255,6 +258,7 @@ func (g graph) entraAuthorizationPolicy(ctx context.Context, snap *Snapshot) err
 		BlockMsolPowerShell: resp.BlockMsolPowerShell,
 		AllowEmailVerifiedUsersToJoinOrganization: resp.AllowEmailVerifiedUsersToJoinOrganization,
 		AllowedToSignUpEmailBasedSubscriptions:    resp.AllowedToSignUpEmailBasedSubscriptions,
+		AllowUserConsentForRiskyApps:              resp.AllowUserConsentForRiskyApps,
 	}
 	if d := resp.DefaultUserRolePermissions; d != nil {
 		p.AllowedToCreateApps = d.AllowedToCreateApps
@@ -518,7 +522,12 @@ func judgeAuthFeatureAllUsers(cfg *authMethodFeatureConfig) *bool {
 
 func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error {
 	var resp struct {
-		PolicyMigrationState               string `json:"policyMigrationState"`
+		PolicyMigrationState    string `json:"policyMigrationState"`
+		RegistrationEnforcement *struct {
+			AuthenticationMethodsRegistrationCampaign *struct {
+				State string `json:"state"`
+			} `json:"authenticationMethodsRegistrationCampaign"`
+		} `json:"registrationEnforcement"`
 		AuthenticationMethodConfigurations []struct {
 			ID             string `json:"id"`
 			State          string `json:"state"`
@@ -543,6 +552,9 @@ func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error
 	sum := AuthMethodsSummary{
 		ConfiguredMethodsFound: len(resp.AuthenticationMethodConfigurations),
 		PolicyMigrationState:   strings.TrimSpace(resp.PolicyMigrationState),
+	}
+	if resp.RegistrationEnforcement != nil && resp.RegistrationEnforcement.AuthenticationMethodsRegistrationCampaign != nil {
+		sum.RegistrationCampaignState = strings.TrimSpace(resp.RegistrationEnforcement.AuthenticationMethodsRegistrationCampaign.State)
 	}
 	for _, cfg := range resp.AuthenticationMethodConfigurations {
 		id := strings.ToLower(strings.TrimSpace(cfg.ID))
@@ -845,6 +857,29 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaEntraPolicies, "pass", "Standard users cannot create Entra ID security groups.", secGroups)
 	default:
 		addWithState(AreaEntraPolicies, "fail", "Standard users can create Entra ID security groups.", secGroups)
+	}
+
+	// 1a-ii-c. User consent for risky applications.
+	riskyConsent := M365Finding{
+		CheckID:     "M365-ENTRA-RISKY-CONSENT",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Block user consent to applications Microsoft flags as risky",
+		Remediation: "Set allowUserConsentForRiskyApps to false in Entra ID authorisation policy.",
+		Frameworks:  []string{"CIS M365 5.1.2.4", "ISM-1508"},
+	}
+	switch {
+	case s.Coverage[AreaEntraPolicies].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaEntraPolicies, riskyConsent))
+	case s.EntraPolicy.AllowUserConsentForRiskyApps == nil:
+		riskyConsent.Status = "not_assessed"
+		riskyConsent.CurrentValue = "Microsoft Graph did not return allowUserConsentForRiskyApps."
+		riskyConsent.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, riskyConsent)
+	case *s.EntraPolicy.AllowUserConsentForRiskyApps:
+		addWithState(AreaEntraPolicies, "fail", "Users are allowed to consent to applications Microsoft flags as risky.", riskyConsent)
+	default:
+		addWithState(AreaEntraPolicies, "pass", "User consent for risky applications is blocked.", riskyConsent)
 	}
 
 	// 1a-iii. Legacy MSOnline PowerShell module access.
@@ -1286,6 +1321,43 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 			emailOTP.CurrentValue = "Microsoft Graph did not return a recognised Email OTP state and allowExternalIdToUseEmailOtp setting."
 			emailOTP.Remediation = "Verify the app has Policy.Read.All (or Policy.Read.AuthenticationMethod) with admin consent, then sync again."
 			findings = append(findings, emailOTP)
+		}
+	}
+
+	// 2c-iv. Microsoft Authenticator registration campaign.
+	regCampaign := M365Finding{
+		CheckID:     "M365-ENTRA-REG-CAMPAIGN",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Enable the Microsoft Authenticator registration campaign",
+		Remediation: "Enable the Microsoft Authenticator registration campaign in Entra ID Authentication methods to nudge staff off SMS and Voice.",
+		Frameworks:  []string{"CIS M365 5.2.3"},
+	}
+	switch {
+	case s.Coverage[AreaAuthMethods].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaAuthMethods, regCampaign))
+	default:
+		raw := strings.TrimSpace(s.AuthMethods.RegistrationCampaignState)
+		switch strings.ToLower(raw) {
+		case "enabled":
+			addWithState(AreaAuthMethods, "pass", "Microsoft Authenticator registration campaign is enabled.", regCampaign)
+		case "disabled":
+			addWithState(AreaAuthMethods, "fail", "Microsoft Authenticator registration campaign is disabled.", regCampaign)
+		case "default":
+			regCampaign.Status = "not_assessed"
+			regCampaign.CurrentValue = "Registration campaign is set to Microsoft-managed default rather than explicitly enabled or disabled."
+			regCampaign.Remediation = "Explicitly enable the Microsoft Authenticator registration campaign so your setting does not depend on Microsoft defaults."
+			findings = append(findings, regCampaign)
+		case "":
+			regCampaign.Status = "not_assessed"
+			regCampaign.CurrentValue = "Microsoft Graph did not return registrationEnforcement.authenticationMethodsRegistrationCampaign.state."
+			regCampaign.Remediation = "Verify the app has Policy.Read.All (or Policy.Read.AuthenticationMethod) with admin consent, then sync again."
+			findings = append(findings, regCampaign)
+		default:
+			regCampaign.Status = "not_assessed"
+			regCampaign.CurrentValue = fmt.Sprintf("Microsoft Graph returned an unrecognised registration campaign state (%s).", raw)
+			regCampaign.Remediation = "Check the Microsoft Authenticator registration campaign setting in Entra ID Authentication methods."
+			findings = append(findings, regCampaign)
 		}
 	}
 

@@ -157,6 +157,22 @@ function renderEmailOTPState(am: M365Snapshot['auth_methods']): ReactNode {
   return notReported
 }
 
+function renderRiskyAppConsent(allowed: boolean | undefined): ReactNode {
+  if (allowed === true) return <span className={bad}>Allowed</span>
+  if (allowed === false) return 'Blocked'
+  return notReported
+}
+
+function renderRegCampaignState(raw: string | undefined): ReactNode {
+  const trimmed = raw?.trim()
+  if (!trimmed) return notReported
+  const lower = trimmed.toLowerCase()
+  if (lower === 'enabled') return 'Enabled'
+  if (lower === 'disabled') return <span className={bad}>Disabled</span>
+  if (lower === 'default') return <span className={warn}>Microsoft-managed default</span>
+  return <span className={warn}>Unrecognised ({trimmed})</span>
+}
+
 function renderUserConsentPolicy(policy: M365Snapshot['entra_policy']): ReactNode {
   if (!policy?.permission_grant_policies_known || !Array.isArray(policy.permission_grant_policies_assigned)) {
     return notReported
@@ -621,6 +637,10 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                   <td data-label="Current state">{renderUserConsentPolicy(entraPolicy)}</td>
                 </tr>
                 <tr>
+                  <td className="text-ink">User consent for risky apps</td>
+                  <td data-label="Current state">{renderRiskyAppConsent(entraPolicy?.allow_user_consent_for_risky_apps)}</td>
+                </tr>
+                <tr>
                   <td className="text-ink">Guest user role</td>
                   <td data-label="Current state">{renderGuestRole(entraPolicy?.guest_user_role_id)}</td>
                 </tr>
@@ -733,6 +753,10 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Email one-time passcode</td>
                   <td data-label="Current state">{renderEmailOTPState(authMethods)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Authenticator registration campaign</td>
+                  <td data-label="Current state">{renderRegCampaignState(authMethods?.registration_campaign_state)}</td>
                 </tr>
               </Table>
             )}

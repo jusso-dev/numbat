@@ -107,6 +107,7 @@ func BuildConditionalAccessTemplates(snap *Snapshot) []ConditionalAccessTemplate
 	adminStatus, adminName := detected(ca.PhishingResistantAdmins, ca.AdminMFA)
 	deviceStatus, deviceName := detected(ca.CompliantDeviceEnforced, ca.ManagedDevice)
 	riskStatus, riskName := detected(ca.SignInRiskEnforced, ca.SignInRisk)
+	userRiskStatus, userRiskName := detected(ca.UserRiskEnforced, ca.UserRisk)
 	infoStatus, infoName := detected(ca.RegSecurityInfoEnforced, ca.RegSecurityInfo)
 	tokenStatus, tokenName := similar("token protection")
 	againStatus, againName := detected(ca.AdminSessionEnforced, ca.AdminSession)
@@ -262,6 +263,35 @@ func BuildConditionalAccessTemplates(snap *Snapshot) []ConditionalAccessTemplate
 				"grantControls": map[string]any{
 					"operator":        "OR",
 					"builtInControls": []string{"block"},
+				},
+			},
+		},
+		{
+			ID:             "CA-BASE-09",
+			DisplayName:    "Require MFA and password change for high-risk users",
+			E8Control:      "E8-P7 Multi-Factor Authentication (ML3)",
+			ISMControl:     "",
+			StatusInTenant: userRiskStatus,
+			SimilarPolicy:  userRiskName,
+			WhyItMatters:   "Forces a compromised account to verify with MFA and change its password before continuing. It needs Entra ID P2.",
+			BreakGlassSafe: true,
+			GraphEndpoint:  graphEndpoint,
+			GraphPayload: map[string]any{
+				"displayName": "NUMBAT-CA09: Remediate High-Risk Users (Report-Only)",
+				"state":       "enabledForReportingButNotEnforced",
+				"conditions": map[string]any{
+					"clientAppTypes": []string{"all"},
+					"userRiskLevels": []string{"high"},
+					"applications":   map[string]any{"includeApplications": []string{"All"}},
+					"users": map[string]any{
+						"includeUsers":  []string{"All"},
+						"excludeGroups": []string{breakGlassPlaceholder},
+						"excludeRoles":  []string{directorySyncRoleID},
+					},
+				},
+				"grantControls": map[string]any{
+					"operator":        "AND",
+					"builtInControls": []string{"mfa", "passwordChange"},
 				},
 			},
 		},
