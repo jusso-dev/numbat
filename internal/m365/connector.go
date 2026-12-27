@@ -514,6 +514,7 @@ func buildDemoSnapshot() *Snapshot {
 	now := time.Now().UTC()
 	appRegAllowed := false
 	adminConsentEnabled := true
+	appMgmtEnabled := true
 	smsAllUsers := true
 	voiceAllUsers := false
 	spoResharing := true
@@ -622,6 +623,13 @@ func buildDemoSnapshot() *Snapshot {
 			ReviewerCount:         2,
 			NotifyReviewers:       &adminConsentEnabled,
 			RequestDurationInDays: 30,
+		},
+		AppManagement: AppManagementSummary{
+			IsEnabled:               &appMgmtEnabled,
+			RestrictionsKnown:       true,
+			PasswordLifetimeCapped:  true,
+			MaxPasswordLifetime:     "P180D",
+			MaxPasswordLifetimeDays: 180,
 		},
 		AuthMethods: AuthMethodsSummary{
 			ConfiguredMethodsFound: 4,

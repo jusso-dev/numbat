@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -42,6 +45,18 @@ type AdminConsentSummary struct {
 	ReviewerCount         int   `json:"reviewer_count,omitempty"`
 	NotifyReviewers       *bool `json:"notify_reviewers,omitempty"`
 	RequestDurationInDays int   `json:"request_duration_in_days,omitempty"`
+}
+
+// AppManagementSummary holds tenant-wide Entra ID default app management policy settings for client secrets.
+type AppManagementSummary struct {
+	IsEnabled               *bool  `json:"is_enabled,omitempty"`
+	RestrictionsKnown       bool   `json:"restrictions_known,omitempty"`
+	PasswordAdditionBlocked bool   `json:"password_addition_blocked,omitempty"`
+	PasswordLifetimeCapped  bool   `json:"password_lifetime_capped,omitempty"`
+	MaxPasswordLifetime     string `json:"max_password_lifetime,omitempty"`
+	MaxPasswordLifetimeDays int    `json:"max_password_lifetime_days,omitempty"`
+	PolicyUnclear           bool   `json:"policy_unclear,omitempty"`
+	UnclearReason           string `json:"unclear_reason,omitempty"`
 }
 
 // AuthMethodsSummary holds tenant-wide Entra ID authentication method policy findings.
@@ -173,6 +188,147 @@ func (g graph) adminConsentRequestPolicy(ctx context.Context, snap *Snapshot) er
 		}
 	}
 	snap.AdminConsent = sum
+	return nil
+}
+
+// parseISO8601DurationDays parses a positive ISO 8601 duration string such as P180D, P1Y or PT24H into days.
+func parseISO8601DurationDays(raw string) (float64, bool) {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	if !strings.HasPrefix(s, "P") || len(s) < 2 {
+		return 0, false
+	}
+	s = s[1:]
+	if strings.Count(s, "T") > 1 {
+		return 0, false
+	}
+	datePart, timePart, hasTime := strings.Cut(s, "T")
+	if hasTime && timePart == "" {
+		return 0, false
+	}
+	parseSection := func(part string, order string, mult map[byte]float64) (float64, bool, bool) {
+		if part == "" {
+			return 0, false, true
+		}
+		var total float64
+		seenAny := false
+		lastIdx := -1
+		for i := 0; i < len(part); {
+			start := i
+			for i < len(part) && part[i] >= '0' && part[i] <= '9' {
+				i++
+			}
+			if i == start || i >= len(part) {
+				return 0, false, false
+			}
+			n, err := strconv.ParseUint(part[start:i], 10, 32)
+			if err != nil {
+				return 0, false, false
+			}
+			unit := part[i]
+			idx := strings.IndexByte(order, unit)
+			if idx <= lastIdx {
+				return 0, false, false
+			}
+			lastIdx = idx
+			total += float64(n) * mult[unit]
+			seenAny = true
+			i++
+		}
+		return total, seenAny, true
+	}
+	dateDays, dateSeen, ok := parseSection(datePart, "YMWD", map[byte]float64{
+		'Y': 365, 'M': 30, 'W': 7, 'D': 1,
+	})
+	if !ok {
+		return 0, false
+	}
+	timeDays, timeSeen, ok := parseSection(timePart, "HMS", map[byte]float64{
+		'H': 1.0 / 24.0, 'M': 1.0 / 1440.0, 'S': 1.0 / 86400.0,
+	})
+	if !ok {
+		return 0, false
+	}
+	total := dateDays + timeDays
+	if (!dateSeen && !timeSeen) || total <= 0 {
+		return 0, false
+	}
+	return total, true
+}
+
+func (g graph) defaultAppManagementPolicy(ctx context.Context, snap *Snapshot) error {
+	var resp struct {
+		IsEnabled               *bool `json:"isEnabled"`
+		ApplicationRestrictions *struct {
+			PasswordCredentials *[]struct {
+				RestrictionType                     string `json:"restrictionType"`
+				State                               string `json:"state"`
+				MaxLifetime                         string `json:"maxLifetime"`
+				RestrictForAppsCreatedAfterDateTime string `json:"restrictForAppsCreatedAfterDateTime"`
+			} `json:"passwordCredentials"`
+		} `json:"applicationRestrictions"`
+	}
+	if err := g.get(ctx, "/v1.0/policies/defaultAppManagementPolicy", &resp); err != nil {
+		return err
+	}
+	sum := AppManagementSummary{IsEnabled: resp.IsEnabled}
+	if resp.ApplicationRestrictions != nil && resp.ApplicationRestrictions.PasswordCredentials != nil {
+		sum.RestrictionsKnown = true
+		for _, entry := range *resp.ApplicationRestrictions.PasswordCredentials {
+			if rawDate := strings.TrimSpace(entry.RestrictForAppsCreatedAfterDateTime); rawDate != "" {
+				cutoff, err := time.Parse(time.RFC3339Nano, rawDate)
+				if err != nil {
+					sum.PolicyUnclear = true
+					if sum.UnclearReason == "" {
+						sum.UnclearReason = "unrecognised restrictForAppsCreatedAfterDateTime"
+					}
+					continue
+				}
+				if cutoff.After(snap.SyncedAt) {
+					continue
+				}
+			}
+			rt := strings.ToLower(strings.TrimSpace(entry.RestrictionType))
+			state := strings.ToLower(strings.TrimSpace(entry.State))
+			switch rt {
+			case "passwordaddition":
+				switch state {
+				case "enabled":
+					sum.PasswordAdditionBlocked = true
+				case "disabled":
+				default:
+					sum.PolicyUnclear = true
+					if sum.UnclearReason == "" {
+						sum.UnclearReason = "unrecognised passwordAddition state"
+					}
+				}
+			case "passwordlifetime":
+				switch state {
+				case "enabled":
+					days, ok := parseISO8601DurationDays(entry.MaxLifetime)
+					if !ok {
+						sum.PolicyUnclear = true
+						if sum.UnclearReason == "" {
+							sum.UnclearReason = "unrecognised maxLifetime duration"
+						}
+						continue
+					}
+					rounded := int(math.Ceil(days))
+					if !sum.PasswordLifetimeCapped || rounded < sum.MaxPasswordLifetimeDays {
+						sum.PasswordLifetimeCapped = true
+						sum.MaxPasswordLifetime = strings.TrimSpace(entry.MaxLifetime)
+						sum.MaxPasswordLifetimeDays = rounded
+					}
+				case "disabled":
+				default:
+					sum.PolicyUnclear = true
+					if sum.UnclearReason == "" {
+						sum.UnclearReason = "unrecognised passwordLifetime state"
+					}
+				}
+			}
+		}
+	}
+	snap.AppManagement = sum
 	return nil
 }
 
@@ -487,6 +643,45 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaAdminConsent, "fail", "The Entra ID admin consent workflow is enabled, but no reviewers are assigned.", adminConsent)
 	default:
 		addWithState(AreaAdminConsent, "pass", fmt.Sprintf("The Entra ID admin consent workflow is enabled with %s.", countOf(s.AdminConsent.ReviewerCount, "reviewer scope", "reviewer scopes")), adminConsent)
+	}
+
+	// 1e. Entra ID default app management policy for client secrets.
+	appMgmt := M365Finding{
+		CheckID:     "M365-ENTRA-APP-CRED-POLICY",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Enforce tenant-wide limits on Entra ID app client secrets",
+		Remediation: "Enable the default Entra ID app management policy to block new client secrets or cap maxLifetime to 365 days or less.",
+		Frameworks:  []string{"Essential Eight: restrict administrative privileges", "CIS M365"},
+	}
+	switch {
+	case s.Coverage[AreaAppManagement].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaAppManagement, appMgmt))
+	case s.AppManagement.IsEnabled == nil:
+		appMgmt.Status = "not_assessed"
+		appMgmt.CurrentValue = "Microsoft Graph did not return isEnabled in the default app management policy."
+		appMgmt.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, appMgmt)
+	case !*s.AppManagement.IsEnabled:
+		addWithState(AreaAppManagement, "fail", "The tenant default app management policy is disabled, so apps have no tenant-wide limit on client secret lifetimes.", appMgmt)
+	case !s.AppManagement.RestrictionsKnown:
+		appMgmt.Status = "not_assessed"
+		appMgmt.CurrentValue = "Microsoft Graph did not return applicationRestrictions.passwordCredentials in the default app management policy."
+		appMgmt.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, appMgmt)
+	case s.AppManagement.PasswordAdditionBlocked:
+		addWithState(AreaAppManagement, "pass", "The tenant default app management policy blocks adding new client secrets to applications.", appMgmt)
+	case s.AppManagement.PasswordLifetimeCapped && s.AppManagement.MaxPasswordLifetimeDays > 0 && s.AppManagement.MaxPasswordLifetimeDays <= appSecretMaxLifetimeDays:
+		addWithState(AreaAppManagement, "pass", fmt.Sprintf("The tenant default app management policy limits application client secrets to %s (%s).", s.AppManagement.MaxPasswordLifetime, countOf(s.AppManagement.MaxPasswordLifetimeDays, "day", "days")), appMgmt)
+	case s.AppManagement.PasswordLifetimeCapped && s.AppManagement.MaxPasswordLifetimeDays > appSecretMaxLifetimeDays:
+		addWithState(AreaAppManagement, "fail", fmt.Sprintf("The tenant default app management policy allows application client secrets longer than %d days (%s).", appSecretMaxLifetimeDays, s.AppManagement.MaxPasswordLifetime), appMgmt)
+	case s.AppManagement.PolicyUnclear:
+		appMgmt.Status = "not_assessed"
+		appMgmt.CurrentValue = "Microsoft Graph returned an incomplete or unrecognised default app management policy (" + s.AppManagement.UnclearReason + ")."
+		appMgmt.Remediation = "Review the tenant default app management policy in Entra ID, then sync again."
+		findings = append(findings, appMgmt)
+	default:
+		addWithState(AreaAppManagement, "fail", "The tenant default app management policy is enabled, but does not block new client secrets or cap their lifetime.", appMgmt)
 	}
 
 	// 1c. Guest user directory role and invite restrictions.

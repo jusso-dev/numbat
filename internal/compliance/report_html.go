@@ -52,8 +52,9 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"sensorSummary":      sensorSummary,
 	"alertSummary":       alertSummary,
 	"entraPolicySummary":  entraPolicySummary,
-	"adminConsentSummary": adminConsentSummary,
-	"crossTenantSummary":  crossTenantSummary,
+	"adminConsentSummary":  adminConsentSummary,
+	"appManagementSummary": appManagementSummary,
+	"crossTenantSummary":   crossTenantSummary,
 	"weakMethodSummary":  weakMethodSummary,
 	"sharePointSummary":  sharePointSummary,
 	"severity": func(s string) string {
@@ -195,6 +196,28 @@ func adminConsentSummary(a m365.AdminConsentSummary) string {
 		return "enabled with no reviewers"
 	}
 	return fmt.Sprintf("enabled with %s", choose(a.ReviewerCount, "1 reviewer scope", fmt.Sprintf("%d reviewer scopes", a.ReviewerCount)))
+}
+
+func appManagementSummary(a m365.AppManagementSummary) string {
+	if a.IsEnabled == nil {
+		return notReported
+	}
+	if !*a.IsEnabled {
+		return "disabled"
+	}
+	if !a.RestrictionsKnown {
+		return "enabled, restrictions not reported"
+	}
+	if a.PasswordAdditionBlocked {
+		return "new client secrets blocked"
+	}
+	if a.PasswordLifetimeCapped {
+		return fmt.Sprintf("client secrets limited to %s", a.MaxPasswordLifetime)
+	}
+	if a.PolicyUnclear {
+		return "enabled, unrecognised settings"
+	}
+	return "enabled without secret restrictions"
 }
 
 func weakMethodSummary(a m365.AuthMethodsSummary) string {

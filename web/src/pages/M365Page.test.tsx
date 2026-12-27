@@ -573,4 +573,90 @@ describe('M365Page', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
     expect(screen.getByText(/Grant Policy\.Read\.All for admin consent\./)).toBeInTheDocument()
   })
+
+  it('shows App credential policy blocking new client secrets', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: ok },
+      app_management: { is_enabled: true, restrictions_known: true, password_addition_blocked: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /App credential policy/ })).getByText('New client secrets blocked')).not.toHaveClass('text-critical')
+  })
+
+  it('shows App credential policy capped within 365 days', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: ok },
+      app_management: { is_enabled: true, restrictions_known: true, password_lifetime_capped: true, max_password_lifetime: 'P180D', max_password_lifetime_days: 180 },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /App credential policy/ })).getByText('Client secrets limited to P180D (180 days)')).not.toHaveClass('text-critical')
+  })
+
+  it('flags App credential policy capped over 365 days', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: ok },
+      app_management: { is_enabled: true, restrictions_known: true, password_lifetime_capped: true, max_password_lifetime: 'P730D', max_password_lifetime_days: 730 },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /App credential policy/ })).getByText('Client secrets limited to P730D (730 days)')).toHaveClass('text-critical')
+  })
+
+  it('flags App credential policy when disabled', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: ok },
+      app_management: { is_enabled: false },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /App credential policy/ })).getByText('Disabled')).toHaveClass('text-critical')
+  })
+
+  it('flags App credential policy when enabled without secret restrictions', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: ok },
+      app_management: { is_enabled: true, restrictions_known: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /App credential policy/ })).getByText('Enabled without secret restrictions')).toHaveClass('text-critical')
+  })
+
+  it('shows Unclear when App credential policy has unrecognised settings', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: ok },
+      app_management: { is_enabled: true, restrictions_known: true, policy_unclear: true, unclear_reason: 'unrecognised maxLifetime duration' },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /App credential policy/ })).getByText('Unclear (unrecognised maxLifetime duration)')).toHaveClass('text-warning')
+  })
+
+  it('shows Not reported when app_management is omitted', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: ok },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /App credential policy/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
+
+  it('shows NotRead when app_management_policy was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: { status: 'no_permission', detail: 'Grant Policy.Read.All for app management.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByText(/Grant Policy\.Read\.All for app management\./)).toBeInTheDocument()
+  })
 })

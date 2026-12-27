@@ -668,6 +668,84 @@ func TestAdminConsentRequestPolicyChecks(t *testing.T) {
 	})
 }
 
+func TestDefaultAppManagementPolicyChecks(t *testing.T) {
+	const appMgmtPath = graph1 + "policies/defaultAppManagementPolicy"
+
+	t.Run("passwordAddition enabled passes", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			appMgmtPath: `{"isEnabled":true,"applicationRestrictions":{"passwordCredentials":[{"restrictionType":"passwordAddition","state":"enabled"}]}}`,
+		}, nil)
+		if !snap.Covers(AreaAppManagement) {
+			t.Fatalf("expected %s ok, got %+v", AreaAppManagement, snap.Coverage[AreaAppManagement])
+		}
+		if f := finding(snap, "M365-ENTRA-APP-CRED-POLICY"); f.Status != "pass" {
+			t.Fatalf("got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("passwordLifetime within 365 days passes", func(t *testing.T) {
+		for _, dur := range []string{"P180D", "P365D", "P1Y", "PT24H"} {
+			snap := syncTenant(t, map[string]string{
+				appMgmtPath: `{"isEnabled":true,"applicationRestrictions":{"passwordCredentials":[{"restrictionType":"passwordLifetime","state":"enabled","maxLifetime":"` + dur + `"}]}}`,
+			}, nil)
+			if f := finding(snap, "M365-ENTRA-APP-CRED-POLICY"); f.Status != "pass" {
+				t.Errorf("%s: got %s (%s), want pass", dur, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("passwordLifetime over 365 days fails", func(t *testing.T) {
+		for _, dur := range []string{"P366D", "P2Y"} {
+			snap := syncTenant(t, map[string]string{
+				appMgmtPath: `{"isEnabled":true,"applicationRestrictions":{"passwordCredentials":[{"restrictionType":"passwordLifetime","state":"enabled","maxLifetime":"` + dur + `"}]}}`,
+			}, nil)
+			if f := finding(snap, "M365-ENTRA-APP-CRED-POLICY"); f.Status != "fail" {
+				t.Errorf("%s: got %s (%s), want fail", dur, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("disabled, empty, or future cutoff fails", func(t *testing.T) {
+		for name, body := range map[string]string{
+			"disabled":      `{"isEnabled":false}`,
+			"empty rules":   `{"isEnabled":true,"applicationRestrictions":{"passwordCredentials":[]}}`,
+			"future cutoff": `{"isEnabled":true,"applicationRestrictions":{"passwordCredentials":[{"restrictionType":"passwordLifetime","state":"enabled","maxLifetime":"P90D","restrictForAppsCreatedAfterDateTime":"2099-01-01T00:00:00Z"}]}}`,
+		} {
+			snap := syncTenant(t, map[string]string{appMgmtPath: body}, nil)
+			if f := finding(snap, "M365-ENTRA-APP-CRED-POLICY"); f.Status != "fail" {
+				t.Errorf("%s: got %s (%s), want fail", name, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("invalid, unknown, or missing fields become not_assessed", func(t *testing.T) {
+		for name, body := range map[string]string{
+			"empty object":          `{}`,
+			"missing restrictions":  `{"isEnabled":true}`,
+			"missing passwordCreds": `{"isEnabled":true,"applicationRestrictions":{}}`,
+			"invalid duration":      `{"isEnabled":true,"applicationRestrictions":{"passwordCredentials":[{"restrictionType":"passwordLifetime","state":"enabled","maxLifetime":"90days"}]}}`,
+			"zero duration":         `{"isEnabled":true,"applicationRestrictions":{"passwordCredentials":[{"restrictionType":"passwordLifetime","state":"enabled","maxLifetime":"P0D"}]}}`,
+			"negative duration":     `{"isEnabled":true,"applicationRestrictions":{"passwordCredentials":[{"restrictionType":"passwordLifetime","state":"enabled","maxLifetime":"P-5D"}]}}`,
+			"unknown state":         `{"isEnabled":true,"applicationRestrictions":{"passwordCredentials":[{"restrictionType":"passwordLifetime","state":"unknownFutureValue","maxLifetime":"P90D"}]}}`,
+		} {
+			snap := syncTenant(t, map[string]string{appMgmtPath: body}, nil)
+			if f := finding(snap, "M365-ENTRA-APP-CRED-POLICY"); f.Status != "not_assessed" {
+				t.Errorf("%s: got %s (%s), want not_assessed", name, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("403 reports no_permission and not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{appMgmtPath: ""}, nil)
+		if snap.Coverage[AreaAppManagement].Status != AreaNoPermission {
+			t.Fatalf("expected no_permission, got %+v", snap.Coverage[AreaAppManagement])
+		}
+		if f := finding(snap, "M365-ENTRA-APP-CRED-POLICY"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
+			t.Fatalf("got %+v, want not_assessed citing Policy.Read.All", f)
+		}
+	})
+}
+
 func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 	demo := buildDemoSnapshot()
 	for _, area := range AllAreas {
@@ -679,6 +757,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-USER-APP-REG":     "pass",
 		"M365-ENTRA-USER-CONSENT":     "fail",
 		"M365-ENTRA-ADMIN-CONSENT":    "pass",
+		"M365-ENTRA-APP-CRED-POLICY":  "pass",
 		"M365-ENTRA-GUEST-ACCESS":     "pass",
 		"M365-ENTRA-WEAK-MFA-METHODS": "fail",
 		"M365-DEFENDER-SENSORS":       "fail",
@@ -698,8 +777,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 14 || total != 23 {
-		t.Errorf("demo counts: got %d of %d failing, want 14 of 23", failed, total)
+	if failed != 14 || total != 24 {
+		t.Errorf("demo counts: got %d of %d failing, want 14 of 24", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)

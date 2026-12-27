@@ -119,6 +119,30 @@ function renderAdminConsentWorkflow(ac: M365Snapshot['admin_consent']): ReactNod
   return notReported
 }
 
+function renderAppManagementPolicy(am: M365Snapshot['app_management']): ReactNode {
+  if (am?.is_enabled === false) {
+    return <span className={bad}>Disabled</span>
+  }
+  if (am?.is_enabled !== true) {
+    return notReported
+  }
+  if (!am.restrictions_known) {
+    return notReported
+  }
+  if (am.password_addition_blocked) {
+    return 'New client secrets blocked'
+  }
+  if (am.password_lifetime_capped) {
+    const days = am.max_password_lifetime_days ?? 0
+    const label = `Client secrets limited to ${am.max_password_lifetime || plural(days, 'day')}${am.max_password_lifetime && days > 0 ? ` (${plural(days, 'day')})` : ''}`
+    return days > 365 ? <span className={bad}>{label}</span> : label
+  }
+  if (am.policy_unclear) {
+    return <span className={warn}>Unclear ({am.unclear_reason || 'unrecognised settings'})</span>
+  }
+  return <span className={bad}>Enabled without secret restrictions</span>
+}
+
 function renderCrossTenantAccess(ct: M365Snapshot['cross_tenant']): ReactNode {
   const access = ct?.b2b_inbound_users_access_type?.trim()
   const lower = access?.toLowerCase() ?? ''
@@ -344,6 +368,20 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Admin consent workflow</td>
                   <td data-label="Current state">{renderAdminConsentWorkflow(snap.admin_consent)}</td>
+                </tr>
+              </Table>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">App credential policy</h4>
+            {!isCovered(snap.coverage, 'app_management_policy') ? (
+              <NotRead coverage={snap.coverage} area="app_management_policy" />
+            ) : (
+              <Table head={['Setting', 'Current state']}>
+                <tr>
+                  <td className="text-ink">App credential policy</td>
+                  <td data-label="Current state">{renderAppManagementPolicy(snap.app_management)}</td>
                 </tr>
               </Table>
             )}

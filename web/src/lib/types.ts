@@ -543,6 +543,7 @@ export type M365Area =
   | 'privileged_roles'
   | 'entra_policies'
   | 'admin_consent_policy'
+  | 'app_management_policy'
   | 'authentication_methods'
   | 'cross_tenant_access'
   | 'sharepoint_settings'
@@ -672,6 +673,16 @@ export interface M365Snapshot {
     reviewer_count?: number
     notify_reviewers?: boolean
     request_duration_in_days?: number
+  }
+  app_management?: {
+    is_enabled?: boolean
+    restrictions_known?: boolean
+    password_addition_blocked?: boolean
+    password_lifetime_capped?: boolean
+    max_password_lifetime?: string
+    max_password_lifetime_days?: number
+    policy_unclear?: boolean
+    unclear_reason?: string
   }
   auth_methods?: {
     configured_methods_found?: number
