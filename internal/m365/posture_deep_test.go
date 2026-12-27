@@ -293,7 +293,7 @@ func TestDefenderDeepPostureAndPermissionIndependence(t *testing.T) {
 		if snap.Defender.ActiveAlerts != 2 {
 			t.Errorf("active alerts mismatch: got %d, want 2", snap.Defender.ActiveAlerts)
 		}
-		if f := finding(snap, "M365-DEFENDER-SENSORS"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "3 of 4") {
+		if f := finding(snap, "M365-DEFENDER-SENSORS"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "3 of 4 onboarded devices have sensor issues") {
 			t.Errorf("unexpected sensor finding: %+v", f)
 		}
 		if f := finding(snap, "M365-DEFENDER-ALERTS"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "2 unresolved") {
@@ -376,8 +376,23 @@ func TestDefenderDeepPostureAndPermissionIndependence(t *testing.T) {
 		impairedAndUnknown := syncTenant(t, map[string]string{
 			"/api/machines": `{"value":[{"id":"m1","onboardingStatus":"Onboarded","healthStatus":"Inactive"},{"id":"m2","onboardingStatus":"Onboarded","healthStatus":"Unknown"}]}`,
 		}, nil)
-		if f := finding(impairedAndUnknown, "M365-DEFENDER-SENSORS"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "1 unknown") {
+		if f := finding(impairedAndUnknown, "M365-DEFENDER-SENSORS"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "2 of 2 onboarded devices have sensor issues") || !strings.Contains(f.CurrentValue, "1 unknown") {
 			t.Errorf("inactive plus unknown should fail with unknown noted: %+v", f)
+		}
+		oneOfEight := syncTenant(t, map[string]string{
+			"/api/machines": `{"value":[
+				{"id":"m1","onboardingStatus":"Onboarded","healthStatus":"ImpairedCommunication"},
+				{"id":"m2","onboardingStatus":"Onboarded","healthStatus":"Active"},
+				{"id":"m3","onboardingStatus":"Onboarded","healthStatus":"Active"},
+				{"id":"m4","onboardingStatus":"Onboarded","healthStatus":"Active"},
+				{"id":"m5","onboardingStatus":"Onboarded","healthStatus":"Active"},
+				{"id":"m6","onboardingStatus":"Onboarded","healthStatus":"Active"},
+				{"id":"m7","onboardingStatus":"Onboarded","healthStatus":"Active"},
+				{"id":"m8","onboardingStatus":"Onboarded","healthStatus":"Active"}
+			]}`,
+		}, nil)
+		if f := finding(oneOfEight, "M365-DEFENDER-SENSORS"); f.Status != "fail" || f.CurrentValue != "1 of 8 onboarded devices has sensor issues (1 impaired, 0 inactive)." {
+			t.Errorf("single unhealthy device should use singular 'has': %+v", f)
 		}
 	})
 

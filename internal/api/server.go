@@ -1164,23 +1164,134 @@ func rememberAddress(next http.Handler) http.Handler {
 	})
 }
 
-// behindProxies finds the caller's real address when there are proxies in front of the server. Each proxy
-// adds the address it was called from to the end of X-Forwarded-For, so with one proxy the last entry is
-// right. Entries before those can be made up by the caller, and with no proxies the whole header can.
+// behindProxies finds the caller's real address and public host when there are proxies in front of the server.
+// Each proxy adds the address it was called from to the end of X-Forwarded-For and the host it received to the
+// end of X-Forwarded-Host, so with one proxy the last entry is right. Entries before those can be made up by the
+// caller, and with no proxies the whole headers can.
 func behindProxies(proxies int, next http.Handler) http.Handler {
 	if proxies <= 0 {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		copied := false
+		clone := func() {
+			if !copied {
+				r = r.WithContext(r.Context()) // a copy, so the change stays here
+				copied = true
+			}
+		}
 		hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 		if i := len(hops) - proxies; i >= 0 {
 			if ip := parseHop(hops[i]); ip != nil {
-				r = r.WithContext(r.Context()) // a copy, so the change stays here
+				clone()
 				r.RemoteAddr = net.JoinHostPort(ip.String(), "0")
+			}
+		}
+		hostHops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-Host"), ","), ",")
+		if i := len(hostHops) - proxies; i >= 0 {
+			if host := parseForwardedHost(hostHops[i]); host != "" {
+				clone()
+				r.Host = host
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// parseForwardedHost validates a single X-Forwarded-Host hop as a safe hostname or IP literal (including bracketed
+// IPv6) with an optional numeric port in 1..65535. It returns the normalised host or "" if invalid.
+func parseForwardedHost(raw string) string {
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < 0x20 || raw[i] == 0x7f {
+			return ""
+		}
+	}
+	host := strings.Trim(raw, " ")
+	if host == "" {
+		return ""
+	}
+	for i := 0; i < len(host); i++ {
+		c := host[i]
+		if c <= 0x20 || c >= 0x7f {
+			return ""
+		}
+		switch c {
+		case '/', '\\', '@', '?', '#':
+			return ""
+		}
+	}
+	if strings.HasPrefix(host, "[") {
+		end := strings.IndexByte(host, ']')
+		if end <= 1 {
+			return ""
+		}
+		ipPart := host[1:end]
+		ip := net.ParseIP(ipPart)
+		if ip == nil || !strings.Contains(ipPart, ":") {
+			return ""
+		}
+		rest := host[end+1:]
+		if rest != "" {
+			if !strings.HasPrefix(rest, ":") || !validPort(rest[1:]) {
+				return ""
+			}
+		}
+		return strings.ToLower(host)
+	}
+	if strings.ContainsAny(host, "[]") {
+		return ""
+	}
+	name, port, hasPort := strings.Cut(host, ":")
+	if hasPort {
+		if strings.Contains(port, ":") || !validPort(port) {
+			return ""
+		}
+	}
+	if !validHostName(name) {
+		return ""
+	}
+	return strings.ToLower(host)
+}
+
+func validPort(p string) bool {
+	if p == "" || p[0] == '0' || len(p) > 5 {
+		return false
+	}
+	for i := 0; i < len(p); i++ {
+		if p[i] < '0' || p[i] > '9' {
+			return false
+		}
+	}
+	n, err := strconv.Atoi(p)
+	return err == nil && n >= 1 && n <= 65535
+}
+
+func validHostName(name string) bool {
+	if name == "" || len(name) > 253 {
+		return false
+	}
+	if ip := net.ParseIP(name); ip != nil && ip.To4() != nil {
+		return true
+	}
+	labels := strings.Split(name, ".")
+	allDigits := len(labels) > 1
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			isDigit := c >= '0' && c <= '9'
+			isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+			if !isDigit && !isAlpha && c != '-' {
+				return false
+			}
+			if !isDigit {
+				allDigits = false
+			}
+		}
+	}
+	return !allDigits
 }
 
 // parseHop reads one address from X-Forwarded-For. Some proxies, such as Azure Application Gateway, add the port:

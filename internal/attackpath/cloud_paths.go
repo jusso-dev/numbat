@@ -3,6 +3,8 @@ package attackpath
 import (
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jusso-dev/numbat/internal/cloud"
 )
@@ -141,6 +143,26 @@ func agree(n int, one, many string) string {
 		return one
 	}
 	return many
+}
+
+func cloudGapPhrase(problem string) string {
+	s := strings.TrimRight(strings.TrimSpace(problem), ".")
+	if s == "" {
+		return ""
+	}
+	for _, proper := range []string{"Azure DevOps", "Azure", "Jira", "Confluence"} {
+		if strings.HasPrefix(s, proper) {
+			if len(s) == len(proper) {
+				return s
+			}
+			next, _ := utf8.DecodeRuneInString(s[len(proper):])
+			if !unicode.IsLetter(next) {
+				return s
+			}
+		}
+	}
+	r, size := utf8.DecodeRuneInString(s)
+	return string(unicode.ToLower(r)) + s[size:]
 }
 
 func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []DiscoveredPath {
@@ -378,6 +400,13 @@ func discoverDevOpsPaths(svc cloud.Service, failed map[string]cloud.Finding) []D
 		entryID := "entry:cloud:devops-public"
 		vulnID := "vuln:cloud:do-project-public"
 		crownID := "crown:cloud:devops-source"
+		publicStep := "One or more Azure DevOps projects can be opened without signing in."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			publicStep = fmt.Sprintf("The Azure DevOps %s %s can be opened without signing in.", agree(n, "project", "projects"), names)
+		case f.WrongTotal > 0:
+			publicStep = fmt.Sprintf("%s in Azure DevOps can be opened without signing in.", names)
+		}
 		paths = append(paths, DiscoveredPath{
 			ID:              "AP-CLOUD-DEVOPS-PUBLIC",
 			Title:           title,
@@ -401,7 +430,7 @@ func discoverDevOpsPaths(svc cloud.Service, failed map[string]cloud.Finding) []D
 				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read repositories, work items and builds", Evidence: fmt.Sprintf("Public projects: %s", names), Exploitability: 0.94},
 			},
 			Steps: []string{
-				fmt.Sprintf("The Azure DevOps %s %s can be opened without signing in.", agree(n, "project", "projects"), names),
+				publicStep,
 				"An outsider downloads repositories, work items and build artefacts directly.",
 				"They search the code and logs for passwords, keys and ways into internal systems.",
 			},
@@ -439,7 +468,7 @@ func discoverDevOpsPaths(svc cloud.Service, failed map[string]cloud.Finding) []D
 		activeFindings = append(activeFindings, f)
 		actions = append(actions, cloudAction(cloud.DevOps, f, def.title, "cloud_config", def.e8))
 		steps = append(steps, def.step)
-		gaps = append(gaps, strings.ToLower(strings.TrimRight(f.Problem, ".")))
+		gaps = append(gaps, cloudGapPhrase(f.Problem))
 	}
 	if len(actions) > 0 {
 		entryVector := "cloud_identity"
@@ -515,6 +544,9 @@ func discoverAtlassianPath(svc cloud.Service, failed map[string]cloud.Finding) (
 	var steps []string
 	var gaps []string
 	hasSevere := false
+	hasContent := false
+	hasPeople := false
+	hasWrite := false
 	for _, def := range defs {
 		f, ok := failed[def.id]
 		if !ok {
@@ -523,14 +555,38 @@ func discoverAtlassianPath(svc cloud.Service, failed map[string]cloud.Finding) (
 		if def.severe {
 			hasSevere = true
 		}
+		switch def.id {
+		case "AT-JIRA-PROJECTS", "AT-CONFLUENCE-SPACES", "AT-JIRA-FILTERS", "AT-JIRA-DASHBOARDS":
+			hasContent = true
+		case "AT-JIRA-PEOPLE":
+			hasPeople = true
+		case "AT-JIRA-WRITE":
+			hasWrite = true
+		}
 		activeFindings = append(activeFindings, f)
 		actions = append(actions, cloudAction(cloud.Atlassian, f, def.title, "cloud_config", "ISM-1420"))
 		steps = append(steps, def.step)
-		gaps = append(gaps, strings.ToLower(strings.TrimRight(f.Problem, ".")))
+		gaps = append(gaps, cloudGapPhrase(f.Problem))
 	}
 	if len(actions) == 0 {
 		return DiscoveredPath{}, false
 	}
+
+	var impacts []string
+	if hasContent {
+		if hasSevere {
+			impacts = append(impacts, "read internal runbooks and exposed passwords")
+		} else {
+			impacts = append(impacts, "see internal data in shared Jira searches or dashboards")
+		}
+	}
+	if hasPeople {
+		impacts = append(impacts, "collect staff lists for targeted phishing")
+	}
+	if hasWrite {
+		impacts = append(impacts, "create spam or untrusted work items")
+	}
+	businessRisk := "Outsiders can " + andList(impacts) + "."
 
 	score := 74
 	title := "Anyone can see or add to Jira without signing in"
@@ -553,7 +609,7 @@ func discoverAtlassianPath(svc cloud.Service, failed map[string]cloud.Finding) (
 		EntryVector:     "internet",
 		CrownJewel:      crown,
 		Likelihood:      cloudLikelihood(fmt.Sprintf("Without signing in to %s, %s.", target, andList(gaps)), svc),
-		BusinessRisk:    "Outsiders can read runbooks, exposed passwords or staff details for phishing.",
+		BusinessRisk:    businessRisk,
 		BlastRadius:     len(actions),
 		MITRETactics:    []string{"Reconnaissance", "Collection", "Credential Access"},
 		MITRETechniques: []string{"T1595", "T1530", "T1552"},

@@ -377,11 +377,103 @@ func TestCloudDevOpsAndAtlassianVariants(t *testing.T) {
 		makeCloudService(cloud.Azure, "Azure",
 			cloud.Finding{Check: cloud.Check{ID: "AZ-ACCESS-APPS", Problem: "An app is an owner", Fix: "Give the app a smaller role."}, Status: cloud.Fail, Found: "1 subscription."},
 		),
+		makeCloudService(cloud.DevOps, "Azure DevOps",
+			cloud.Finding{Check: cloud.Check{ID: "DO-PROJECT-PUBLIC", Problem: "Anyone can read a project", Fix: "Change project visibility to private."}, Status: cloud.Fail, Found: "Public project."},
+		),
 	}})
-	if len(emptyWrong.Paths) != 1 {
-		t.Fatalf("got %d paths, want 1", len(emptyWrong.Paths))
+	if len(emptyWrong.Paths) != 2 {
+		t.Fatalf("got %d paths, want 2", len(emptyWrong.Paths))
+	}
+	for _, path := range emptyWrong.Paths {
+		if path.ID == "AP-CLOUD-DEVOPS-PUBLIC" {
+			if strings.Contains(path.Steps[0], "projects the affected resources") {
+				t.Fatalf("awkward empty-Wrong phrasing: %q", path.Steps[0])
+			}
+			if path.Steps[0] != "One or more Azure DevOps projects can be opened without signing in." {
+				t.Fatalf("unexpected empty-Wrong DevOps step: %q", path.Steps[0])
+			}
+		}
 	}
 	assertCloudPathInvariants(t, emptyWrong)
+
+	// Proper nouns are preserved in Likelihood and Edges[0].Evidence.
+	properRes := Analyze(Input{Cloud: []cloud.Service{
+		makeCloudService(cloud.DevOps, "Azure DevOps",
+			failFinding("DO-CONNECTION-OPEN", "Azure DevOps service connections are open to all pipelines", "Restrict service connections.", "Prod"),
+		),
+		makeCloudService(cloud.Atlassian, "Jira and Confluence",
+			failFinding("AT-JIRA-PROJECTS", "Anyone can read Jira projects", "Remove Public from Browse projects.", "HELP"),
+			failFinding("AT-CONFLUENCE-SPACES", "Confluence spaces are open to the internet", "Turn off anonymous access.", "ITOPS"),
+		),
+	}})
+	for _, path := range properRes.Paths {
+		switch path.ID {
+		case "AP-CLOUD-DEVOPS-PIPELINE":
+			if !strings.Contains(path.Likelihood, "Azure DevOps service connections") || !strings.Contains(path.Edges[0].Evidence, "Azure DevOps service connections") {
+				t.Errorf("lost Azure DevOps casing: likelihood=%q evidence=%q", path.Likelihood, path.Edges[0].Evidence)
+			}
+		case "AP-CLOUD-ATLASSIAN-PUBLIC":
+			if !strings.Contains(path.Likelihood, "anyone can read Jira projects") || !strings.Contains(path.Likelihood, "Confluence spaces") {
+				t.Errorf("lost Jira/Confluence casing in likelihood: %q", path.Likelihood)
+			}
+			if !strings.Contains(path.Edges[0].Evidence, "Jira") || !strings.Contains(path.Edges[0].Evidence, "Confluence spaces") {
+				t.Errorf("lost Jira/Confluence casing in evidence: %q", path.Edges[0].Evidence)
+			}
+		}
+	}
+	assertCloudPathInvariants(t, properRes)
+
+	// AP-CLOUD-ATLASSIAN-PUBLIC BusinessRisk only describes the risks that actually failed.
+	for _, tc := range []struct {
+		name     string
+		findings []cloud.Finding
+		want     []string
+		forbid   []string
+	}{
+		{
+			name:     "write only",
+			findings: []cloud.Finding{failFinding("AT-JIRA-WRITE", "Anyone can write in Jira", "Remove Public from Create work items.", "Public")},
+			want:     []string{"spam", "untrusted work items"},
+			forbid:   []string{"runbooks", "internal data", "phishing", "staff"},
+		},
+		{
+			name:     "people only",
+			findings: []cloud.Finding{failFinding("AT-JIRA-PEOPLE", "Anyone can look up your staff in Jira", "Remove Public from Browse users.", "Public")},
+			want:     []string{"staff lists", "phishing"},
+			forbid:   []string{"runbooks", "internal data", "spam", "untrusted"},
+		},
+		{
+			name:     "filters only",
+			findings: []cloud.Finding{failFinding("AT-JIRA-FILTERS", "Anyone can see saved searches in Jira", "Restrict filter sharing.", "Open")},
+			want:     []string{"internal data"},
+			forbid:   []string{"runbooks", "phishing", "staff", "spam", "untrusted"},
+		},
+		{
+			name:     "confluence only",
+			findings: []cloud.Finding{failFinding("AT-CONFLUENCE-SPACES", "Anyone can read Confluence spaces", "Turn off anonymous access.", "ITOPS")},
+			want:     []string{"runbooks"},
+			forbid:   []string{"phishing", "staff", "spam", "untrusted"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Atlassian, "Jira and Confluence", tc.findings...)}})
+			if len(res.Paths) != 1 {
+				t.Fatalf("got %d paths, want 1", len(res.Paths))
+			}
+			risk := res.Paths[0].BusinessRisk
+			for _, w := range tc.want {
+				if !strings.Contains(risk, w) {
+					t.Errorf("BusinessRisk %q missing %q", risk, w)
+				}
+			}
+			for _, b := range tc.forbid {
+				if strings.Contains(risk, b) {
+					t.Errorf("BusinessRisk %q should not mention %q", risk, b)
+				}
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
 }
 
 func TestDemoEstateWithSampleCloudMaintainsSeverityInvariants(t *testing.T) {

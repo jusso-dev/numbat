@@ -61,6 +61,7 @@ func TestValidateStateURLAndConfig(t *testing.T) {
 		{"ftp scheme rejected", "ftp://state.example.com/db", "/data/numbat.db", true, true},
 		{"memory db rejected", "http://127.0.0.1:8080/db", ":memory:", false, true},
 		{"uri db rejected", "http://127.0.0.1:8080/db", "file:/tmp/numbat.db", false, true},
+		{"uppercase uri db rejected", "http://127.0.0.1:8080/db", "FILE:numbat.db", false, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

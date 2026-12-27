@@ -43,6 +43,11 @@ func (s *Server) connections(ctx context.Context) ([]connection, error) {
 		}
 		out = append(out, connection{hosts, "Reading Microsoft 365 settings", "Read requests only"})
 	}
+	for _, t := range s.deps.Cloud.LiveTargets() {
+		if len(t.Hosts) > 0 {
+			out = append(out, connection{t.Hosts, "Reading " + t.Name + " settings", "Read requests only"})
+		}
+	}
 	if s.deps.OnlineFeeds {
 		out = append(out, connection{
 			feeds.DefaultEndpoints.Hosts(),

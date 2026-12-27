@@ -137,7 +137,7 @@ func isInternalStateHost(host string) bool {
 // NewStateSyncClient validates configuration and returns a client ready for RestoreIfExists and Push.
 func NewStateSyncClient(cfg StateSyncConfig) (*StateSyncClient, error) {
 	dbPath := strings.TrimSpace(cfg.DBPath)
-	if dbPath == "" || dbPath == ":memory:" || strings.HasPrefix(dbPath, "file:") {
+	if dbPath == "" || dbPath == ":memory:" || strings.HasPrefix(strings.ToLower(dbPath), "file:") {
 		return nil, errors.New("remote state sync requires a file database path and cannot be used with :memory: or URI paths")
 	}
 	u, err := ValidateStateURL(cfg.Endpoint, cfg.AllowHTTP)

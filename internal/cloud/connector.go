@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -81,6 +82,61 @@ type Service struct {
 	// Problem says why the last reading failed. The snapshot is then from before that.
 	Problem  string    `json:"problem,omitempty"`
 	Snapshot *Snapshot `json:"snapshot"`
+}
+
+// LiveTarget describes a configured live cloud service host without exposing credentials.
+type LiveTarget struct {
+	ID    string
+	Name  string
+	Hosts []string
+}
+
+// LiveTargets reports remote hosts for each configured live cloud service.
+// It returns nil for a nil Connector or when sample mode is active.
+func (c *Connector) LiveTargets() []LiveTarget {
+	if c == nil || c.sample {
+		return nil
+	}
+	var out []LiveTarget
+	if c.config.Azure.configured() {
+		out = append(out, LiveTarget{
+			ID:    Azure,
+			Name:  "Azure",
+			Hosts: []string{targetHost(c.config.Azure.ManagementURL, "management.azure.com")},
+		})
+	}
+	if c.config.DevOps.connected() {
+		out = append(out, LiveTarget{
+			ID:    DevOps,
+			Name:  "Azure DevOps",
+			Hosts: []string{targetHost(c.config.DevOps.BaseURL, "dev.azure.com")},
+		})
+	}
+	if c.config.Atlassian.Site != "" {
+		if host := targetHost(c.config.Atlassian.Site, ""); host != "" {
+			out = append(out, LiveTarget{
+				ID:    Atlassian,
+				Name:  "Jira and Confluence",
+				Hosts: []string{host},
+			})
+		}
+	}
+	return out
+}
+
+func targetHost(raw, fallback string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fallback
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return fallback
+	}
+	return strings.ToLower(u.Hostname())
 }
 
 // Live reports whether there is anything real to read.

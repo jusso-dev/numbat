@@ -267,3 +267,131 @@ func TestAuditorCanReadEverythingAndChangeNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestBehindProxiesForwardedHostHardening(t *testing.T) {
+	newHandler := func(proxyCount int) http.Handler {
+		t.Helper()
+		st, err := store.Open(":memory:")
+		if err != nil {
+			t.Fatalf("open store: %v", err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+		authSvc := auth.NewService(st, auth.Config{
+			SessionSecret: "forwarded-host-test-secret-32b!!",
+			LocalDemoAuth: true,
+		})
+		srv := NewServer(Dependencies{
+			Store:      st,
+			Audit:      audit.NewLogger(st.DB()),
+			Auth:       authSvc,
+			ProxyCount: proxyCount,
+		})
+		return srv.Handler()
+	}
+
+	doPost := func(h http.Handler, host string, xfh []string, origin string) int {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "http://"+host+"/api/v1/auth/logout", nil)
+		req.Host = host
+		for _, v := range xfh {
+			req.Header.Add("X-Forwarded-Host", v)
+		}
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	t.Run("ProxyCount=1 accepts matching Origin against X-Forwarded-Host without Sec-Fetch-Site", func(t *testing.T) {
+		h := newHandler(1)
+		if code := doPost(h, "container", []string{"numbat.example"}, "https://numbat.example"); code != http.StatusOK {
+			t.Fatalf("got HTTP %d, want 200", code)
+		}
+		// Rightmost hop wins when a caller injects an earlier value.
+		if code := doPost(h, "container", []string{"spoof.example, numbat.example"}, "https://numbat.example"); code != http.StatusOK {
+			t.Fatalf("comma-separated rightmost hop: got HTTP %d, want 200", code)
+		}
+		if code := doPost(h, "container", []string{"spoof.example, numbat.example"}, "https://spoof.example"); code != http.StatusForbidden {
+			t.Fatalf("spoofed earlier hop must be rejected: got HTTP %d, want 403", code)
+		}
+		// Multiple header lines use the same rightmost-hop selection.
+		if code := doPost(h, "container", []string{"spoof.example", "numbat.example:8443"}, "https://numbat.example:8443"); code != http.StatusOK {
+			t.Fatalf("host with port: got HTTP %d, want 200", code)
+		}
+		if code := doPost(h, "container", []string{"[::1]:8443"}, "https://[::1]:8443"); code != http.StatusOK {
+			t.Fatalf("bracketed IPv6 with port: got HTTP %d, want 200", code)
+		}
+		if code := doPost(h, "container", []string{"203.0.113.10"}, "https://203.0.113.10"); code != http.StatusOK {
+			t.Fatalf("IPv4 literal: got HTTP %d, want 200", code)
+		}
+		// Mixed-case hostname is normalised so lowercase browser Origin matches.
+		if code := doPost(h, "container", []string{"Numbat.Example"}, "https://numbat.example"); code != http.StatusOK {
+			t.Fatalf("mixed-case host: got HTTP %d, want 200", code)
+		}
+	})
+
+	t.Run("ProxyCount=1 rejects mismatched Origin with 403", func(t *testing.T) {
+		h := newHandler(1)
+		if code := doPost(h, "container", []string{"numbat.example"}, "https://evil.example"); code != http.StatusForbidden {
+			t.Fatalf("got HTTP %d, want 403", code)
+		}
+	})
+
+	t.Run("ProxyCount=2 selects second hop from right", func(t *testing.T) {
+		h := newHandler(2)
+		if code := doPost(h, "container", []string{"spoof.example, numbat.example, edge.internal"}, "https://numbat.example"); code != http.StatusOK {
+			t.Fatalf("got HTTP %d, want 200", code)
+		}
+		if code := doPost(h, "container", []string{"spoof.example, numbat.example, edge.internal"}, "https://edge.internal"); code != http.StatusForbidden {
+			t.Fatalf("wrong hop accepted: got HTTP %d, want 403", code)
+		}
+		if code := doPost(h, "container", []string{"only-one.example"}, "https://only-one.example"); code != http.StatusForbidden {
+			t.Fatalf("fewer hops than ProxyCount must not trust header: got HTTP %d, want 403", code)
+		}
+	})
+
+	t.Run("ProxyCount=0 never trusts X-Forwarded-Host", func(t *testing.T) {
+		h := newHandler(0)
+		if code := doPost(h, "container", []string{"evil.example"}, "https://evil.example"); code != http.StatusForbidden {
+			t.Fatalf("spoofed X-Forwarded-Host must be rejected when ProxyCount=0: got HTTP %d, want 403", code)
+		}
+	})
+
+	t.Run("malformed X-Forwarded-Host values are ignored", func(t *testing.T) {
+		h := newHandler(1)
+		badValues := []string{
+			"evil.example/path",
+			`evil.example\path`,
+			"a b",
+			"user@host",
+			"evil.example?q=1",
+			"evil.example#frag",
+			"host:99999",
+			"host:0",
+			"host:abc",
+			"host:",
+			":8080",
+			"host:80:80",
+			"host\r\nX-Injected: 1",
+			"host\tvalue",
+			"[::1]extra",
+			"[127.0.0.1]",
+			"bad..example",
+			"-bad.example",
+			"bad-.example",
+			"999.999.999.999",
+			"   ",
+			"",
+		}
+		for _, bad := range badValues {
+			if code := doPost(h, "container", []string{bad}, "https://container"); code != http.StatusOK {
+				t.Errorf("malformed %q overwrote r.Host: got HTTP %d, want 200", bad, code)
+			}
+			if code := doPost(h, "container", []string{bad}, "https://"+bad); code != http.StatusForbidden {
+				t.Errorf("malformed %q was trusted: got HTTP %d, want 403", bad, code)
+			}
+		}
+	})
+}

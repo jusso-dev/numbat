@@ -427,9 +427,14 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaDefenderSensors, "fail", "No devices are onboarded to Defender for Endpoint.", sensors)
 	case s.Defender.ImpairedSensors > 0 || s.Defender.InactiveSensors > 0:
 		unhealthy := s.Defender.ImpairedSensors + s.Defender.InactiveSensors
-		msg := fmt.Sprintf("%d of %d onboarded devices have sensor issues (%d impaired, %d inactive).", unhealthy, s.Defender.OnboardedDevices, s.Defender.ImpairedSensors, s.Defender.InactiveSensors)
+		total := unhealthy + s.Defender.UnknownSensors
+		verb := "have"
+		if total == 1 {
+			verb = "has"
+		}
+		msg := fmt.Sprintf("%d of %d onboarded devices %s sensor issues (%d impaired, %d inactive).", total, s.Defender.OnboardedDevices, verb, s.Defender.ImpairedSensors, s.Defender.InactiveSensors)
 		if s.Defender.UnknownSensors > 0 {
-			msg = fmt.Sprintf("%d of %d onboarded devices have sensor issues (%d impaired, %d inactive, %d unknown).", unhealthy+s.Defender.UnknownSensors, s.Defender.OnboardedDevices, s.Defender.ImpairedSensors, s.Defender.InactiveSensors, s.Defender.UnknownSensors)
+			msg = fmt.Sprintf("%d of %d onboarded devices %s sensor issues (%d impaired, %d inactive, %d unknown).", total, s.Defender.OnboardedDevices, verb, s.Defender.ImpairedSensors, s.Defender.InactiveSensors, s.Defender.UnknownSensors)
 		}
 		addWithState(AreaDefenderSensors, "fail", msg, sensors)
 	case s.Defender.UnknownSensors > 0:
