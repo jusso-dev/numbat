@@ -65,6 +65,19 @@ func (c *Connector) syncLiveGraph(ctx context.Context) (*Snapshot, error) {
 	domains, orgErr := g.organisation(ctx, snap)
 	policies, caErr := g.conditionalAccess(ctx, snap)
 
+	var (
+		defTokenOnce sync.Once
+		defToken     string
+		defTokenErr  error
+	)
+	getDefenderToken := func() (string, error) {
+		defTokenOnce.Do(func() {
+			defToken, defTokenErr = c.acquireToken(ctx, defenderScope)
+		})
+		return defToken, defTokenErr
+	}
+	defBase := strings.TrimRight(c.cfg.DefenderBaseURL, "/")
+
 	var mu sync.Mutex
 	cov := map[string]AreaStatus{
 		AreaConditionalAccess: areaResult(caErr, "Policy.Read.All"),
@@ -79,8 +92,30 @@ func (c *Connector) syncLiveGraph(ctx context.Context) (*Snapshot, error) {
 		AreaIntune:          {"DeviceManagementManagedDevices.Read.All", func() error { return g.intune(ctx, snap) }},
 		AreaMFA:             {"AuditLog.Read.All", func() error { return g.mfaRegistration(ctx, snap) }},
 		AreaPrivilegedRoles: {"RoleManagement.Read.Directory", func() error { return g.privilegedRoles(ctx, snap, policies) }},
+		AreaEntraPolicies:   {"Policy.Read.All", func() error { return g.entraAuthorizationPolicy(ctx, snap) }},
+		AreaAuthMethods:     {"Policy.Read.All (or Policy.Read.AuthenticationMethod)", func() error { return g.entraAuthMethodsPolicy(ctx, snap) }},
 		AreaAppCredentials:  {"Application.Read.All", func() error { return g.appCredentials(ctx, snap) }},
-		AreaDefender:        {"Vulnerability.Read.All and Score.Read.All on the Defender for Endpoint API", func() error { return c.defender(ctx, snap) }},
+		AreaDefender: {"Vulnerability.Read.All and Score.Read.All on the Defender for Endpoint API", func() error {
+			tok, err := getDefenderToken()
+			if err != nil {
+				return err
+			}
+			return c.defenderWithToken(ctx, defBase, tok, snap)
+		}},
+		AreaDefenderSensors: {"Machine.Read.All on the Defender for Endpoint API", func() error {
+			tok, err := getDefenderToken()
+			if err != nil {
+				return err
+			}
+			return graph{c: c, token: tok}.defenderSensors(ctx, defBase, snap)
+		}},
+		AreaDefenderAlerts: {"Alert.Read.All on the Defender for Endpoint API", func() error {
+			tok, err := getDefenderToken()
+			if err != nil {
+				return err
+			}
+			return graph{c: c, token: tok}.defenderAlerts(ctx, defBase, snap)
+		}},
 		AreaEmailAuth: {"Organization.Read.All", func() error {
 			if orgErr != nil {
 				return orgErr
@@ -617,9 +652,17 @@ func (g graph) appCredentials(ctx context.Context, snap *Snapshot) error {
 	}
 	for _, app := range apps {
 		var oldest time.Time
+		maxLifetimeDays := 0
 		for _, pc := range app.PasswordCredentials {
-			if pc.EndDateTime.After(snap.SyncedAt) && (oldest.IsZero() || pc.StartDateTime.Before(oldest)) {
-				oldest = pc.StartDateTime
+			if pc.EndDateTime.After(snap.SyncedAt) {
+				if oldest.IsZero() || pc.StartDateTime.Before(oldest) {
+					oldest = pc.StartDateTime
+				}
+				if !pc.StartDateTime.IsZero() && pc.EndDateTime.After(pc.StartDateTime) {
+					if lifetime := int(pc.EndDateTime.Sub(pc.StartDateTime).Hours() / 24); lifetime > maxLifetimeDays {
+						maxLifetimeDays = lifetime
+					}
+				}
 			}
 		}
 		if oldest.IsZero() {
@@ -627,7 +670,8 @@ func (g graph) appCredentials(ctx context.Context, snap *Snapshot) error {
 		}
 		risk := ServicePrincipalRisk{
 			AppID: app.AppID, DisplayName: app.DisplayName, CredentialType: "client_secret",
-			SecretAgeDays: int(snap.SyncedAt.Sub(oldest).Hours() / 24),
+			SecretAgeDays:         int(snap.SyncedAt.Sub(oldest).Hours() / 24),
+			MaxSecretLifetimeDays: maxLifetimeDays,
 		}
 		for _, perm := range byApp[app.AppID] {
 			if tier0Permissions[perm] {
@@ -677,11 +721,14 @@ type defenderVulnerability struct {
 }
 
 func (c *Connector) defender(ctx context.Context, snap *Snapshot) error {
-	base := strings.TrimRight(c.cfg.DefenderBaseURL, "/")
 	token, err := c.acquireToken(ctx, defenderScope)
 	if err != nil {
 		return err
 	}
+	return c.defenderWithToken(ctx, strings.TrimRight(c.cfg.DefenderBaseURL, "/"), token, snap)
+}
+
+func (c *Connector) defenderWithToken(ctx context.Context, base, token string, snap *Snapshot) error {
 	g := graph{c: c, token: token}
 	vulns, err := g.defenderVulnerabilities(ctx, base)
 	if err != nil {
@@ -704,6 +751,13 @@ func (c *Connector) defender(ctx context.Context, snap *Snapshot) error {
 		return err
 	}
 	snap.Defender.ExposureScore = int(score.Score)
+	// Device Secure Score is supplementary so a missing or empty response does not fail vulnerabilities or exposure score.
+	var configScore struct {
+		Score *float64 `json:"score"`
+	}
+	if err := g.get(ctx, base+"/api/configurationScore", &configScore); err == nil && configScore.Score != nil {
+		snap.Defender.DeviceSecureScore = int(*configScore.Score)
+	}
 	return nil
 }
 

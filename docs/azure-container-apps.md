@@ -26,13 +26,15 @@ Create a single-tenant app registration and a client secret. Numbat uses it for 
 | --- | --- |
 | `Organization.Read.All` | Tenant name and domains |
 | `DeviceManagementManagedDevices.Read.All` | Intune compliance |
-| `Policy.Read.All` | Conditional Access |
+| `Policy.Read.All` | Conditional Access, Entra ID authorisation policy and authentication methods policy (or use `Policy.Read.AuthenticationMethod` for authentication methods only) |
 | `GroupMember.Read.All` | Recognising emergency accounts, if your policies leave them out through a group |
 | `AuditLog.Read.All` | MFA registration. Also needs an Entra ID P1 licence |
 | `RoleManagement.Read.Directory` | Administrator roles, with PIM detail on Entra ID P2 |
 | `SecurityEvents.Read.All` | Secure Score |
 | `Application.Read.All` | App secrets, and the permissions apps hold |
-| `Vulnerability.Read.All`, `Score.Read.All` on WindowsDefenderATP | Defender for Endpoint |
+| `Vulnerability.Read.All`, `Score.Read.All` on WindowsDefenderATP | Defender for Endpoint vulnerabilities, exposure score and device secure score |
+| `Machine.Read.All` on WindowsDefenderATP | Optional: Defender for Endpoint sensor health and onboarded device counts |
+| `Alert.Read.All` on WindowsDefenderATP | Optional: Defender for Endpoint active High and Critical alerts |
 
 Anything Numbat cannot read is listed on the **Microsoft 365** page with the permission it needs. It is left out of scores, not counted as a pass.
 

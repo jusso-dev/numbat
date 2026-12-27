@@ -476,6 +476,7 @@ func evaluateM365Findings(s *Snapshot) []M365Finding {
 			Frameworks:  []string{"Essential Eight: restrict administrative privileges"},
 		})
 	}
+	findings = append(findings, evaluateDeepFindings(s)...)
 	return findings
 }
 
@@ -511,6 +512,9 @@ func dmarcText(d DomainEmailPosture) string {
 
 func buildDemoSnapshot() *Snapshot {
 	now := time.Now().UTC()
+	appRegAllowed := false
+	smsAllUsers := true
+	voiceAllUsers := false
 	snap := &Snapshot{
 		TenantID:           "7a8c91d4-3f2b-4c6e-9a10-550e8400e29b",
 		TenantName:         "Southern Cross Civic Services",
@@ -539,6 +543,8 @@ func buildDemoSnapshot() *Snapshot {
 			ExposureScore:     44,
 			DeviceSecureScore: 76,
 			OnboardedDevices:  8,
+			ImpairedSensors:   1,
+			InactiveSensors:   0,
 			ActiveAlerts:      2,
 			Vulnerabilities: []DefenderVuln{
 				{CVEID: "CVE-2025-0411", Product: "7-Zip", Severity: "High", CVSS: 7.0, ExposedMachines: 2, ExploitAvailable: true, Recommendation: "Upgrade 7-Zip to 24.09 via Winget Auto-Heal"},
@@ -598,6 +604,19 @@ func buildDemoSnapshot() *Snapshot {
 				{PrincipalName: "david.patel@southerncross.gov.au", DisplayName: "David Patel", RoleName: "Security Administrator", Tier: "Tier1", AssignmentType: "pim_eligible", IsBreakGlass: false},
 			},
 		},
+		EntraPolicy: EntraPolicySummary{
+			AllowedToCreateApps:             &appRegAllowed,
+			PermissionGrantPoliciesKnown:    true,
+			PermissionGrantPoliciesAssigned: []string{legacyUserConsentPolicy},
+			AllowInvitesFrom:                "adminsAndGuestInviters",
+			GuestUserRoleID:                 guestRoleRestrictedID,
+		},
+		AuthMethods: AuthMethodsSummary{
+			ConfiguredMethodsFound: 4,
+			SMSEnabledAllUsers:     &smsAllUsers,
+			VoiceEnabledAllUsers:   &voiceAllUsers,
+			WeakMethodsAllUsers:    []string{"Sms"},
+		},
 		ExchangeEmail: ExchangeEmailSummary{
 			SafeLinksEnabled:       true,
 			SafeAttachmentsEnabled: true,
@@ -631,6 +650,7 @@ func buildDemoSnapshot() *Snapshot {
 				DisplayName:              "Legacy HR Sync Automation",
 				CredentialType:           "client_secret",
 				SecretAgeDays:            412,
+				MaxSecretLifetimeDays:    730,
 				HighPrivilegePermissions: []string{"RoleManagement.ReadWrite.Directory", "Application.ReadWrite.All"},
 				Tier0Escalation:          true,
 				OwnerEmail:               "legacy.admin@southerncross.gov.au",
@@ -641,6 +661,7 @@ func buildDemoSnapshot() *Snapshot {
 				DisplayName:              "Civic Mail Notification Relay",
 				CredentialType:           "client_secret",
 				SecretAgeDays:            195,
+				MaxSecretLifetimeDays:    365,
 				HighPrivilegePermissions: []string{"Mail.Send", "Mail.ReadBasic.All"},
 				Tier0Escalation:          false,
 				OwnerEmail:               "platform-ops@southerncross.gov.au",

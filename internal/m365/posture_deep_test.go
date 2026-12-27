@@ -1,0 +1,436 @@
+package m365
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jusso-dev/numbat/internal/store"
+)
+
+func TestEntraAuthorizationPolicyChecks(t *testing.T) {
+	const authzPath = graph1 + "policies/authorizationPolicy"
+
+	t.Run("hardened policy passes all three checks including empty consent slice", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			authzPath: `{"allowInvitesFrom":"adminsAndGuestInviters","guestUserRoleId":"` + guestRoleRestrictedID + `","defaultUserRolePermissions":{"allowedToCreateApps":false,"permissionGrantPoliciesAssigned":[]}}`,
+		}, nil)
+		if !snap.Covers(AreaEntraPolicies) {
+			t.Fatalf("expected %s ok, got %+v", AreaEntraPolicies, snap.Coverage[AreaEntraPolicies])
+		}
+		for _, id := range []string{"M365-ENTRA-USER-APP-REG", "M365-ENTRA-USER-CONSENT", "M365-ENTRA-GUEST-ACCESS"} {
+			if f := finding(snap, id); f.Status != "pass" {
+				t.Errorf("%s: got %s (%s), want pass", id, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("low and recommended consent policies pass and none invites passes", func(t *testing.T) {
+		for _, pol := range []string{lowUserConsentPolicy, recommendedUserConsentPolicy} {
+			snap := syncTenant(t, map[string]string{
+				authzPath: `{"allowInvitesFrom":"none","guestUserRoleId":"` + guestRoleRestrictedID + `","defaultUserRolePermissions":{"allowedToCreateApps":false,"permissionGrantPoliciesAssigned":["` + pol + `"]}}`,
+			}, nil)
+			if f := finding(snap, "M365-ENTRA-USER-CONSENT"); f.Status != "pass" {
+				t.Errorf("policy %s: got %s (%s), want pass", pol, f.Status, f.CurrentValue)
+			}
+			if f := finding(snap, "M365-ENTRA-GUEST-ACCESS"); f.Status != "pass" {
+				t.Errorf("allowInvitesFrom=none: got %s (%s), want pass", f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("permissive policy fails all three checks", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			authzPath: `{"allowInvitesFrom":"everyone","guestUserRoleId":"` + guestRoleUserID + `","defaultUserRolePermissions":{"allowedToCreateApps":true,"permissionGrantPoliciesAssigned":["` + legacyUserConsentPolicy + `"]}}`,
+		}, nil)
+		for _, id := range []string{"M365-ENTRA-USER-APP-REG", "M365-ENTRA-USER-CONSENT", "M365-ENTRA-GUEST-ACCESS"} {
+			if f := finding(snap, id); f.Status != "fail" {
+				t.Errorf("%s: got %s (%s), want fail", id, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("missing fields never pass", func(t *testing.T) {
+		for name, body := range map[string]string{
+			"empty object":       `{}`,
+			"array default mock": `{"value":[]}`,
+			"null sub-object":    `{"defaultUserRolePermissions":null}`,
+		} {
+			snap := syncTenant(t, map[string]string{authzPath: body}, nil)
+			for _, id := range []string{"M365-ENTRA-USER-APP-REG", "M365-ENTRA-USER-CONSENT", "M365-ENTRA-GUEST-ACCESS"} {
+				if f := finding(snap, id); f.Status != "not_assessed" {
+					t.Errorf("%s / %s: got %s (%s), want not_assessed", name, id, f.Status, f.CurrentValue)
+				}
+			}
+		}
+	})
+
+	t.Run("partial and unknown values become not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			authzPath: `{"allowInvitesFrom":"unexpectedValue","guestUserRoleId":"` + guestRoleRestrictedID + `","defaultUserRolePermissions":{"allowedToCreateApps":false,"permissionGrantPoliciesAssigned":["ManagePermissionGrantsForSelf.custom-policy"]}}`,
+		}, nil)
+		if f := finding(snap, "M365-ENTRA-USER-APP-REG"); f.Status != "pass" {
+			t.Errorf("app reg: got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+		if f := finding(snap, "M365-ENTRA-USER-CONSENT"); f.Status != "not_assessed" {
+			t.Errorf("custom consent: got %s (%s), want not_assessed", f.Status, f.CurrentValue)
+		}
+		if f := finding(snap, "M365-ENTRA-GUEST-ACCESS"); f.Status != "not_assessed" {
+			t.Errorf("unknown allowInvitesFrom: got %s (%s), want not_assessed", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("403 marks area no_permission and keeps auth methods independent", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			authzPath: "",
+			graph1 + "policies/authenticationMethodsPolicy": `{"authenticationMethodConfigurations":[{"id":"Sms","state":"disabled","includeTargets":[{"id":"all_users","targetType":"group"}]},{"id":"Voice","state":"disabled","includeTargets":[{"id":"all_users","targetType":"group"}]}]}`,
+		}, nil)
+		st := snap.Coverage[AreaEntraPolicies]
+		if st.Status != AreaNoPermission || !strings.Contains(st.Detail, "Policy.Read.All") {
+			t.Fatalf("unexpected coverage for %s: %+v", AreaEntraPolicies, st)
+		}
+		for _, id := range []string{"M365-ENTRA-USER-APP-REG", "M365-ENTRA-USER-CONSENT", "M365-ENTRA-GUEST-ACCESS"} {
+			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
+				t.Errorf("%s: got %s (%s)", id, f.Status, f.CurrentValue)
+			}
+		}
+		if !snap.Covers(AreaAuthMethods) || finding(snap, "M365-ENTRA-WEAK-MFA-METHODS").Status != "pass" {
+			t.Errorf("auth methods should remain independent: %+v, %+v", snap.Coverage[AreaAuthMethods], finding(snap, "M365-ENTRA-WEAK-MFA-METHODS"))
+		}
+	})
+
+	t.Run("empty consent slice survives store round-trip", func(t *testing.T) {
+		c, _ := tenant(t, map[string]string{
+			authzPath: `{"allowInvitesFrom":"none","guestUserRoleId":"` + guestRoleRestrictedID + `","defaultUserRolePermissions":{"allowedToCreateApps":false,"permissionGrantPoliciesAssigned":[]}}`,
+		}, nil)
+		if _, err := c.Sync(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		latest, err := c.Latest(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !latest.EntraPolicy.PermissionGrantPoliciesKnown || len(latest.EntraPolicy.PermissionGrantPoliciesAssigned) != 0 {
+			t.Fatalf("expected known empty consent slice after round-trip, got %+v", latest.EntraPolicy)
+		}
+		reEval := evaluateM365Findings(latest)
+		latest.Findings = reEval
+		if f := finding(latest, "M365-ENTRA-USER-CONSENT"); f.Status != "pass" {
+			t.Errorf("after round-trip: got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+	})
+}
+
+func TestEntraAuthenticationMethodsChecks(t *testing.T) {
+	const methodsPath = graph1 + "policies/authenticationMethodsPolicy"
+	cases := []struct {
+		name string
+		body string
+		want string
+		note string
+	}{
+		{
+			name: "sms and voice disabled",
+			body: `{"authenticationMethodConfigurations":[{"id":"Sms","state":"disabled","includeTargets":[{"id":"all_users"}]},{"id":"Voice","state":"disabled","includeTargets":[{"id":"all_users"}]}]}`,
+			want: "pass",
+		},
+		{
+			name: "sms scoped to migration group only",
+			body: `{"authenticationMethodConfigurations":[{"id":"Sms","state":"enabled","includeTargets":[{"id":"grp-migration","targetType":"group"}]},{"id":"Voice","state":"disabled","includeTargets":[]}]}`,
+			want: "pass",
+		},
+		{
+			name: "sms enabled for all_users with exclusion group still fails",
+			body: `{"authenticationMethodConfigurations":[{"id":"Sms","state":"enabled","includeTargets":[{"id":"all_users","targetType":"group"}],"excludeTargets":[{"id":"grp-breakglass","targetType":"group"}]},{"id":"Voice","state":"disabled","includeTargets":[]}]}`,
+			want: "fail",
+			note: "1 group excluded",
+		},
+		{
+			name: "voice enabled for all_users fails",
+			body: `{"authenticationMethodConfigurations":[{"id":"Sms","state":"disabled","includeTargets":[]},{"id":"Voice","state":"enabled","includeTargets":[{"id":"all_users","targetType":"group"}]}]}`,
+			want: "fail",
+			note: "Voice",
+		},
+		{
+			name: "all_users explicitly excluded from sms passes",
+			body: `{"authenticationMethodConfigurations":[{"id":"Sms","state":"enabled","includeTargets":[{"id":"all_users"}],"excludeTargets":[{"id":"all_users"}]},{"id":"Voice","state":"disabled","includeTargets":[]}]}`,
+			want: "pass",
+		},
+		{
+			name: "empty config list is not_assessed",
+			body: `{"authenticationMethodConfigurations":[]}`,
+			want: "not_assessed",
+		},
+		{
+			name: "missing voice config prevents pass",
+			body: `{"authenticationMethodConfigurations":[{"id":"Sms","state":"disabled","includeTargets":[]}]}`,
+			want: "not_assessed",
+		},
+		{
+			name: "enabled sms still fails even if voice config is missing",
+			body: `{"authenticationMethodConfigurations":[{"id":"Sms","state":"enabled","includeTargets":[{"id":"all_users"}]}]}`,
+			want: "fail",
+			note: "SMS",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{methodsPath: tc.body}, nil)
+			f := finding(snap, "M365-ENTRA-WEAK-MFA-METHODS")
+			if f.Status != tc.want {
+				t.Errorf("got %s (%s), want %s", f.Status, f.CurrentValue, tc.want)
+			}
+			if tc.note != "" && !strings.Contains(f.CurrentValue, tc.note) {
+				t.Errorf("expected %q in %q", tc.note, f.CurrentValue)
+			}
+		})
+	}
+
+	t.Run("403 on auth methods does not affect entra policies", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			methodsPath: "",
+			graph1 + "policies/authorizationPolicy": `{"allowInvitesFrom":"none","guestUserRoleId":"` + guestRoleRestrictedID + `","defaultUserRolePermissions":{"allowedToCreateApps":false,"permissionGrantPoliciesAssigned":[]}}`,
+		}, nil)
+		if snap.Coverage[AreaAuthMethods].Status != AreaNoPermission || !strings.Contains(snap.Coverage[AreaAuthMethods].Detail, "Policy.Read.All") {
+			t.Fatalf("unexpected coverage: %+v", snap.Coverage[AreaAuthMethods])
+		}
+		if finding(snap, "M365-ENTRA-WEAK-MFA-METHODS").Status != "not_assessed" {
+			t.Fatalf("expected not_assessed on 403")
+		}
+		if !snap.Covers(AreaEntraPolicies) || finding(snap, "M365-ENTRA-USER-APP-REG").Status != "pass" {
+			t.Fatalf("entra policies should remain independent: %+v", snap.Coverage[AreaEntraPolicies])
+		}
+	})
+}
+
+func TestDefenderDeepPostureAndPermissionIndependence(t *testing.T) {
+	t.Run("configurationScore, machines, alerts, pagination and single token", func(t *testing.T) {
+		var defenderTokenHits atomic.Int32
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token"):
+				_ = r.ParseForm()
+				if r.PostForm.Get("scope") == defenderScope {
+					defenderTokenHits.Add(1)
+				}
+				_, _ = w.Write([]byte(`{"access_token":"tok"}`))
+			case r.URL.Path == "/api/vulnerabilities":
+				_, _ = w.Write([]byte(`{"value":[{"id":"CVE-2026-0001","name":"CVE-2026-0001","severity":"High","cvssV3":8.5,"exposedMachines":1}]}`))
+			case r.URL.Path == "/api/exposureScore":
+				_, _ = w.Write([]byte(`{"score":29.4}`))
+			case r.URL.Path == "/api/configurationScore":
+				_, _ = w.Write([]byte(`{"time":"2026-12-27T00:00:00Z","score":340.6}`))
+			case r.URL.Path == "/api/machines" && r.URL.Query().Get("page") == "":
+				_, _ = w.Write([]byte(`{"value":[
+					{"id":"m1","onboardingStatus":"Onboarded","healthStatus":"Active"},
+					{"id":"m2","onboardingStatus":"Onboarded","healthStatus":"ImpairedCommunication"},
+					{"id":"m3","onboardingStatus":"CanBeOnboarded","healthStatus":"Inactive"}
+				],"@odata.nextLink":"` + srv.URL + `/api/machines?page=2"}`))
+			case r.URL.Path == "/api/machines" && r.URL.Query().Get("page") == "2":
+				_, _ = w.Write([]byte(`{"value":[
+					{"id":"m4","onboardingStatus":"Onboarded","healthStatus":"Inactive"},
+					{"id":"m5","onboardingStatus":"Onboarded","healthStatus":"NoSensorDataImpairedCommunication"}
+				]}`))
+			case r.URL.Path == "/api/alerts":
+				_, _ = w.Write([]byte(`{"value":[
+					{"id":"a1","severity":"High","status":"New"},
+					{"id":"a2","severity":"Critical","status":"InProgress"},
+					{"id":"a3","severity":"High","status":"Resolved"},
+					{"id":"a4","severity":"Medium","status":"New"},
+					{"id":"a5","severity":"Informational","status":"New"}
+				]}`))
+			default:
+				_, _ = w.Write([]byte(`{"value":[]}`))
+			}
+		}))
+		defer srv.Close()
+		st, err := store.Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		c := NewConnector(st, GraphConfig{TenantID: "tid", ClientID: "c", ClientSecret: "s", AuthorityURL: srv.URL, GraphBaseURL: srv.URL, DefenderBaseURL: srv.URL})
+		c.SetTXTResolver(fakeDNS{})
+		snap, err := c.Sync(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if defenderTokenHits.Load() != 1 {
+			t.Errorf("expected 1 Defender token acquisition, got %d", defenderTokenHits.Load())
+		}
+		if snap.Defender.ExposureScore != 29 || snap.Defender.DeviceSecureScore != 340 {
+			t.Errorf("scores mismatch: %+v", snap.Defender)
+		}
+		if snap.Defender.OnboardedDevices != 4 || snap.Defender.ImpairedSensors != 2 || snap.Defender.InactiveSensors != 1 {
+			t.Errorf("sensor counts mismatch: %+v", snap.Defender)
+		}
+		if snap.Defender.ActiveAlerts != 2 {
+			t.Errorf("active alerts mismatch: got %d, want 2", snap.Defender.ActiveAlerts)
+		}
+		if f := finding(snap, "M365-DEFENDER-SENSORS"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "3 of 4") {
+			t.Errorf("unexpected sensor finding: %+v", f)
+		}
+		if f := finding(snap, "M365-DEFENDER-ALERTS"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "2 unresolved") {
+			t.Errorf("unexpected alert finding: %+v", f)
+		}
+	})
+
+	t.Run("partial Defender 403 and configurationScore error preserve independent areas", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			"/api/vulnerabilities":    `{"value":[{"id":"CVE-2026-0002","name":"CVE-2026-0002","severity":"High","cvssV3":7.5,"exposedMachines":2}]}`,
+			"/api/exposureScore":      `{"score":41.0}`,
+			"/api/configurationScore": "",
+			"/api/machines":           "",
+			"/api/alerts":             "",
+		}, nil)
+		if !snap.Covers(AreaDefender) || snap.Defender.ExposureScore != 41 || len(snap.Defender.Vulnerabilities) != 1 {
+			t.Fatalf("AreaDefender should remain ok despite optional endpoint 403s: %+v, %+v", snap.Coverage[AreaDefender], snap.Defender)
+		}
+		if st := snap.Coverage[AreaDefenderSensors]; st.Status != AreaNoPermission || !strings.Contains(st.Detail, "Machine.Read.All") {
+			t.Errorf("unexpected sensors coverage: %+v", st)
+		}
+		if st := snap.Coverage[AreaDefenderAlerts]; st.Status != AreaNoPermission || !strings.Contains(st.Detail, "Alert.Read.All") {
+			t.Errorf("unexpected alerts coverage: %+v", st)
+		}
+		if f := finding(snap, "M365-DEFENDER-SENSORS"); f.Status != "not_assessed" {
+			t.Errorf("expected not_assessed for sensors, got %+v", f)
+		}
+		if f := finding(snap, "M365-DEFENDER-ALERTS"); f.Status != "not_assessed" {
+			t.Errorf("expected not_assessed for alerts, got %+v", f)
+		}
+	})
+
+	t.Run("healthy sensors and no alerts pass; zero onboarded devices fail; missing value is not_assessed", func(t *testing.T) {
+		clean := syncTenant(t, map[string]string{
+			"/api/machines": `{"value":[{"id":"m1","onboardingStatus":"Onboarded","healthStatus":"Active"}]}`,
+			"/api/alerts":   `{"value":[{"id":"a1","severity":"High","status":"Resolved"}]}`,
+		}, nil)
+		if f := finding(clean, "M365-DEFENDER-SENSORS"); f.Status != "pass" {
+			t.Errorf("healthy sensors: %+v", f)
+		}
+		if f := finding(clean, "M365-DEFENDER-ALERTS"); f.Status != "pass" {
+			t.Errorf("resolved alerts: %+v", f)
+		}
+
+		empty := syncTenant(t, map[string]string{
+			"/api/machines": `{"value":[]}`,
+			"/api/alerts":   `{}`,
+		}, nil)
+		if f := finding(empty, "M365-DEFENDER-SENSORS"); f.Status != "fail" {
+			t.Errorf("zero onboarded devices should fail: %+v", f)
+		}
+		if f := finding(empty, "M365-DEFENDER-ALERTS"); f.Status != "not_assessed" {
+			t.Errorf("missing value array should be not_assessed: %+v", f)
+		}
+		if snap := syncTenant(t, map[string]string{"/api/machines": `{}`}, nil); finding(snap, "M365-DEFENDER-SENSORS").Status != "not_assessed" {
+			t.Errorf("missing machines value array should be not_assessed")
+		}
+	})
+
+	t.Run("untrusted nextLink is rejected", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			"/api/machines": `{"value":[{"id":"m1","onboardingStatus":"Onboarded","healthStatus":"Active"}],"@odata.nextLink":"https://evil.example/api/machines?page=2"}`,
+		}, nil)
+		if snap.Coverage[AreaDefenderSensors].Status != AreaFailed || finding(snap, "M365-DEFENDER-SENSORS").Status != "not_assessed" {
+			t.Errorf("expected failed/not_assessed on untrusted nextLink, got %+v", snap.Coverage[AreaDefenderSensors])
+		}
+	})
+}
+
+func TestAppSecretAgeHygiene(t *testing.T) {
+	now := time.Now().UTC()
+	recentStart := now.Add(-30 * 24 * time.Hour).Format(time.RFC3339)
+	recentEnd := now.Add(150 * 24 * time.Hour).Format(time.RFC3339)
+	longEnd := now.Add(400 * 24 * time.Hour).Format(time.RFC3339)
+	oldStart := now.Add(-200 * 24 * time.Hour).Format(time.RFC3339)
+	oldEnd := now.Add(60 * 24 * time.Hour).Format(time.RFC3339)
+
+	baseRoutes := func(appsJSON string) map[string]string {
+		return map[string]string{
+			graph1 + "servicePrincipals(appId='" + graphAppID + "')": `{"id":"graph-sp","appRoles":[{"id":"r1","value":"RoleManagement.ReadWrite.Directory"},{"id":"r2","value":"Mail.Send"},{"id":"r3","value":"User.Read.All"}]}`,
+			graph1 + "servicePrincipals/graph-sp/appRoleAssignedTo":  `{"value":[{"principalId":"sp-1","appRoleId":"r1"},{"principalId":"sp-2","appRoleId":"r2"},{"principalId":"sp-3","appRoleId":"r3"}]}`,
+			graph1 + "servicePrincipals":                             `{"value":[{"id":"sp-1","appId":"app-1"},{"id":"sp-2","appId":"app-2"},{"id":"sp-3","appId":"app-3"}]}`,
+			graph1 + "applications":                                  appsJSON,
+		}
+	}
+
+	t.Run("short-lived fresh privileged secret and old low-priv secret pass", func(t *testing.T) {
+		snap := syncTenant(t, baseRoutes(`{"value":[
+			{"appId":"app-1","displayName":"Fresh Priv","passwordCredentials":[{"startDateTime":"`+recentStart+`","endDateTime":"`+recentEnd+`"}]},
+			{"appId":"app-3","displayName":"Old Reader","passwordCredentials":[{"startDateTime":"`+oldStart+`","endDateTime":"`+longEnd+`"}]}
+		]}`), nil)
+		if f := finding(snap, "M365-ENTRA-APP-SECRET-AGE"); f.Status != "pass" {
+			t.Errorf("got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+		if got := snap.ServicePrincipals[0].MaxSecretLifetimeDays; got < 178 || got > 182 {
+			t.Errorf("unexpected MaxSecretLifetimeDays: %d", got)
+		}
+	})
+
+	t.Run("secret older than 180d or lifetime over 365d fails", func(t *testing.T) {
+		snap := syncTenant(t, baseRoutes(`{"value":[
+			{"appId":"app-1","displayName":"Long Life Priv","passwordCredentials":[{"startDateTime":"`+recentStart+`","endDateTime":"`+longEnd+`"}]},
+			{"appId":"app-2","displayName":"Aged Mail Relay","passwordCredentials":[{"startDateTime":"`+oldStart+`","endDateTime":"`+oldEnd+`"}]}
+		]}`), nil)
+		f := finding(snap, "M365-ENTRA-APP-SECRET-AGE")
+		if f.Status != "fail" || !strings.Contains(f.CurrentValue, "Long Life Priv") || !strings.Contains(f.CurrentValue, "Aged Mail Relay") {
+			t.Fatalf("unexpected finding: %+v", f)
+		}
+	})
+
+	t.Run("403 on applications reports not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			graph1 + "servicePrincipals(appId='" + graphAppID + "')": "",
+		}, nil)
+		if f := finding(snap, "M365-ENTRA-APP-SECRET-AGE"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Application.Read.All") {
+			t.Fatalf("unexpected finding: %+v", f)
+		}
+	})
+}
+
+func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
+	demo := buildDemoSnapshot()
+	for _, area := range AllAreas {
+		if !demo.Covers(area) {
+			t.Errorf("demo snapshot missing coverage for %s: %+v", area, demo.Coverage[area])
+		}
+	}
+	wantDemo := map[string]string{
+		"M365-ENTRA-USER-APP-REG":     "pass",
+		"M365-ENTRA-USER-CONSENT":     "fail",
+		"M365-ENTRA-GUEST-ACCESS":     "pass",
+		"M365-ENTRA-WEAK-MFA-METHODS": "fail",
+		"M365-DEFENDER-SENSORS":       "fail",
+		"M365-DEFENDER-ALERTS":        "fail",
+		"M365-ENTRA-APP-SECRET-AGE":   "fail",
+	}
+	for id, want := range wantDemo {
+		f := finding(demo, id)
+		if f.Status != want {
+			t.Errorf("demo %s: got %s (%s), want %s", id, f.Status, f.CurrentValue, want)
+		}
+	}
+	for _, f := range demo.Findings {
+		if strings.Contains(f.Title+f.CurrentValue+f.Remediation, "\u2014") {
+			t.Errorf("em dash found in %s", f.CheckID)
+		}
+	}
+
+	nc := notConnectedSnapshot(false)
+	for _, area := range AllAreas {
+		if nc.Coverage[area].Status != AreaNotConnected {
+			t.Errorf("notConnected %s: got %+v", area, nc.Coverage[area])
+		}
+	}
+	nc.Findings = evaluateM365Findings(nc)
+	for id := range wantDemo {
+		if f := finding(nc, id); f.Status != "not_assessed" {
+			t.Errorf("notConnected %s: got %s, want not_assessed", id, f.Status)
+		}
+	}
+}

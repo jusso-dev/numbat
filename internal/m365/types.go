@@ -25,6 +25,8 @@ type Snapshot struct {
 	EntraMFA           EntraMFASummary          `json:"entra_mfa"`
 	ConditionalAccess  ConditionalAccessSummary `json:"conditional_access"`
 	PrivilegedIdentity PIMSummary               `json:"privileged_identity"`
+	EntraPolicy        EntraPolicySummary       `json:"entra_policy"`
+	AuthMethods        AuthMethodsSummary       `json:"auth_methods"`
 	ExchangeEmail      ExchangeEmailSummary     `json:"exchange_email"`
 	ServicePrincipals  []ServicePrincipalRisk   `json:"service_principals,omitempty"`
 	Findings           []M365Finding            `json:"findings"`
@@ -47,13 +49,18 @@ const (
 	AreaEmailAuth         = "email_authentication"
 	AreaExchange          = "exchange_protection"
 	AreaDefender          = "defender"
+	AreaDefenderSensors   = "defender_sensors"
+	AreaDefenderAlerts    = "defender_alerts"
+	AreaEntraPolicies     = "entra_policies"
+	AreaAuthMethods       = "authentication_methods"
 	AreaAppCredentials    = "app_credentials"
 )
 
 // AllAreas lists every area in display order.
 var AllAreas = []string{
 	AreaSecureScore, AreaIntune, AreaConditionalAccess, AreaMFA, AreaPrivilegedRoles,
-	AreaEmailAuth, AreaExchange, AreaDefender, AreaAppCredentials,
+	AreaEntraPolicies, AreaAuthMethods, AreaEmailAuth, AreaExchange,
+	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaAppCredentials,
 }
 
 // Area outcomes.
@@ -198,6 +205,8 @@ func (s *Snapshot) withoutNils() *Snapshot {
 	fill(&s.EntraMFA.Users)
 	fill(&s.ConditionalAccess.Policies)
 	fill(&s.PrivilegedIdentity.Assignments)
+	fill(&s.EntraPolicy.PermissionGrantPoliciesAssigned)
+	fill(&s.AuthMethods.WeakMethodsAllUsers)
 	fill(&s.ExchangeEmail.Domains)
 	fill(&s.ServicePrincipals)
 	fill(&s.Findings)
@@ -252,6 +261,7 @@ type ServicePrincipalRisk struct {
 	DisplayName              string   `json:"display_name"`
 	CredentialType           string   `json:"credential_type"` // client_secret, certificate, managed_identity
 	SecretAgeDays            int      `json:"secret_age_days"`
+	MaxSecretLifetimeDays    int      `json:"max_secret_lifetime_days,omitempty"`
 	HighPrivilegePermissions []string `json:"high_privilege_permissions"`
 	Tier0Escalation          bool     `json:"tier0_escalation"`
 	OwnerEmail               string   `json:"owner_email"`
@@ -280,8 +290,10 @@ type IntuneDeviceRecord struct {
 
 type DefenderSummary struct {
 	ExposureScore     int            `json:"exposure_score"`      // lower is better (0-100)
-	DeviceSecureScore int            `json:"device_secure_score"` // higher is better (0-100)
+	DeviceSecureScore int            `json:"device_secure_score"` // Defender Secure Score for Devices (raw score from /api/configurationScore)
 	OnboardedDevices  int            `json:"onboarded_devices"`
+	ImpairedSensors   int            `json:"impaired_sensors,omitempty"`
+	InactiveSensors   int            `json:"inactive_sensors,omitempty"`
 	ActiveAlerts      int            `json:"active_alerts"`
 	Vulnerabilities   []DefenderVuln `json:"vulnerabilities"`
 }

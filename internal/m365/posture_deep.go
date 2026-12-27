@@ -1,0 +1,555 @@
+package m365
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+const (
+	// Entra ID built-in directory role template IDs for guest users.
+	// https://learn.microsoft.com/en-us/graph/api/resources/authorizationpolicy
+	guestRoleUserID       = "a0b1b346-4d3e-4e8b-98f8-753987be4970"
+	guestRoleGuestID      = "10dae51f-b6af-4016-8d66-8c2a99b929b3"
+	guestRoleRestrictedID = "2af84b1e-32c8-42b7-82bc-daa82404023b"
+
+	// Built-in Entra ID app user consent policies assigned via permissionGrantPoliciesAssigned.
+	legacyUserConsentPolicy      = "ManagePermissionGrantsForSelf.microsoft-user-default-legacy"
+	lowUserConsentPolicy         = "ManagePermissionGrantsForSelf.microsoft-user-default-low"
+	recommendedUserConsentPolicy = "ManagePermissionGrantsForSelf.microsoft-user-default-recommended"
+
+	defenderListPage = 10000
+
+	appSecretMaxAgeDays      = 180
+	appSecretMaxLifetimeDays = 365
+)
+
+// EntraPolicySummary holds tenant-wide Entra ID authorisation policy settings.
+type EntraPolicySummary struct {
+	AllowedToCreateApps             *bool    `json:"allowed_to_create_apps,omitempty"`
+	PermissionGrantPoliciesAssigned []string `json:"permission_grant_policies_assigned"`
+	PermissionGrantPoliciesKnown    bool     `json:"permission_grant_policies_known,omitempty"`
+	AllowInvitesFrom                string   `json:"allow_invites_from,omitempty"`
+	GuestUserRoleID                 string   `json:"guest_user_role_id,omitempty"`
+}
+
+// AuthMethodsSummary holds tenant-wide Entra ID authentication method policy findings.
+type AuthMethodsSummary struct {
+	ConfiguredMethodsFound int      `json:"configured_methods_found,omitempty"`
+	SMSEnabledAllUsers     *bool    `json:"sms_enabled_all_users,omitempty"`
+	VoiceEnabledAllUsers   *bool    `json:"voice_enabled_all_users,omitempty"`
+	SMSExcludedGroups      int      `json:"sms_excluded_groups,omitempty"`
+	VoiceExcludedGroups    int      `json:"voice_excluded_groups,omitempty"`
+	WeakMethodsAllUsers    []string `json:"weak_methods_all_users"`
+}
+
+func (g graph) entraAuthorizationPolicy(ctx context.Context, snap *Snapshot) error {
+	var resp struct {
+		AllowInvitesFrom           string `json:"allowInvitesFrom"`
+		GuestUserRoleID            string `json:"guestUserRoleId"`
+		DefaultUserRolePermissions *struct {
+			AllowedToCreateApps             *bool     `json:"allowedToCreateApps"`
+			PermissionGrantPoliciesAssigned *[]string `json:"permissionGrantPoliciesAssigned"`
+		} `json:"defaultUserRolePermissions"`
+	}
+	if err := g.get(ctx, "/v1.0/policies/authorizationPolicy", &resp); err != nil {
+		return err
+	}
+	p := EntraPolicySummary{
+		AllowInvitesFrom: strings.TrimSpace(resp.AllowInvitesFrom),
+		GuestUserRoleID:  strings.TrimSpace(resp.GuestUserRoleID),
+	}
+	if d := resp.DefaultUserRolePermissions; d != nil {
+		p.AllowedToCreateApps = d.AllowedToCreateApps
+		if d.PermissionGrantPoliciesAssigned != nil {
+			p.PermissionGrantPoliciesKnown = true
+			p.PermissionGrantPoliciesAssigned = slices.Clone(*d.PermissionGrantPoliciesAssigned)
+		}
+	}
+	snap.EntraPolicy = p
+	return nil
+}
+
+func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error {
+	var resp struct {
+		AuthenticationMethodConfigurations []struct {
+			ID             string `json:"id"`
+			State          string `json:"state"`
+			IncludeTargets []struct {
+				ID         string `json:"id"`
+				TargetType string `json:"targetType"`
+			} `json:"includeTargets"`
+			ExcludeTargets []struct {
+				ID         string `json:"id"`
+				TargetType string `json:"targetType"`
+			} `json:"excludeTargets"`
+		} `json:"authenticationMethodConfigurations"`
+	}
+	if err := g.get(ctx, "/v1.0/policies/authenticationMethodsPolicy", &resp); err != nil {
+		return err
+	}
+	sum := AuthMethodsSummary{
+		ConfiguredMethodsFound: len(resp.AuthenticationMethodConfigurations),
+	}
+	for _, cfg := range resp.AuthenticationMethodConfigurations {
+		id := strings.ToLower(strings.TrimSpace(cfg.ID))
+		if id != "sms" && id != "voice" {
+			continue
+		}
+		allUsersIncluded := false
+		for _, t := range cfg.IncludeTargets {
+			if strings.EqualFold(strings.TrimSpace(t.ID), "all_users") {
+				allUsersIncluded = true
+				break
+			}
+		}
+		allUsersExcluded := false
+		excludedGroups := 0
+		for _, t := range cfg.ExcludeTargets {
+			if strings.EqualFold(strings.TrimSpace(t.ID), "all_users") {
+				allUsersExcluded = true
+				continue
+			}
+			excludedGroups++
+		}
+		enabledAll := strings.EqualFold(strings.TrimSpace(cfg.State), "enabled") && allUsersIncluded && !allUsersExcluded
+		switch id {
+		case "sms":
+			sum.SMSEnabledAllUsers = &enabledAll
+			sum.SMSExcludedGroups = excludedGroups
+			if enabledAll {
+				sum.WeakMethodsAllUsers = append(sum.WeakMethodsAllUsers, "Sms")
+			}
+		case "voice":
+			sum.VoiceEnabledAllUsers = &enabledAll
+			sum.VoiceExcludedGroups = excludedGroups
+			if enabledAll {
+				sum.WeakMethodsAllUsers = append(sum.WeakMethodsAllUsers, "Voice")
+			}
+		}
+	}
+	snap.AuthMethods = sum
+	return nil
+}
+
+type defenderMachine struct {
+	ID               string `json:"id"`
+	OnboardingStatus string `json:"onboardingStatus"`
+	HealthStatus     string `json:"healthStatus"`
+}
+
+func (g graph) defenderSensors(ctx context.Context, base string, snap *Snapshot) error {
+	machines, err := getDefenderList[defenderMachine](ctx, g, base+"/api/machines")
+	if err != nil {
+		return err
+	}
+	onboarded, impaired, inactive := 0, 0, 0
+	for _, m := range machines {
+		if !strings.EqualFold(strings.TrimSpace(m.OnboardingStatus), "onboarded") {
+			continue
+		}
+		onboarded++
+		switch strings.ToLower(strings.TrimSpace(m.HealthStatus)) {
+		case "inactive":
+			inactive++
+		case "impairedcommunication", "nosensordata", "nosensordataimpairedcommunication":
+			impaired++
+		}
+	}
+	snap.Defender.OnboardedDevices = onboarded
+	snap.Defender.ImpairedSensors = impaired
+	snap.Defender.InactiveSensors = inactive
+	return nil
+}
+
+type defenderAlert struct {
+	ID       string `json:"id"`
+	Severity string `json:"severity"`
+	Status   string `json:"status"`
+}
+
+func (g graph) defenderAlerts(ctx context.Context, base string, snap *Snapshot) error {
+	alerts, err := getDefenderList[defenderAlert](ctx, g, base+"/api/alerts")
+	if err != nil {
+		return err
+	}
+	active := 0
+	for _, a := range alerts {
+		if strings.EqualFold(strings.TrimSpace(a.Status), "resolved") {
+			continue
+		}
+		sev := strings.ToLower(strings.TrimSpace(a.Severity))
+		if sev == "high" || sev == "critical" {
+			active++
+		}
+	}
+	snap.Defender.ActiveAlerts = active
+	return nil
+}
+
+// getDefenderList reads all pages from a Defender for Endpoint collection endpoint using $top/$skip
+// or @odata.nextLink. A missing or null "value" array returns an error so unreadable payloads are
+// never reported as empty clean results.
+func getDefenderList[T any](ctx context.Context, g graph, endpoint string) ([]T, error) {
+	var all []T
+	seen := map[string]bool{}
+	skip := 0
+	next := ""
+	for range maxPages {
+		target := next
+		if target == "" {
+			target = fmt.Sprintf("%s?$top=%d&$skip=%d", endpoint, defenderListPage, skip)
+		}
+		var page struct {
+			Value    *[]T   `json:"value"`
+			NextLink string `json:"@odata.nextLink"`
+		}
+		if err := g.get(ctx, target, &page); err != nil {
+			return nil, err
+		}
+		if page.Value == nil {
+			return nil, errors.New("Defender response did not include a value list")
+		}
+		rows := *page.Value
+		if len(rows) == 0 {
+			return all, nil
+		}
+		fresh := 0
+		for _, row := range rows {
+			id := itemID(row)
+			if id != "" {
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+			}
+			all = append(all, row)
+			fresh++
+		}
+		if fresh == 0 {
+			return all, nil
+		}
+		if page.NextLink != "" {
+			if !g.c.trustedLink(page.NextLink) {
+				return nil, errors.New("Defender returned a next page on a different host")
+			}
+			next = page.NextLink
+			continue
+		}
+		if len(rows) < defenderListPage {
+			return all, nil
+		}
+		next = ""
+		skip += len(rows)
+	}
+	return nil, fmt.Errorf("stopped after %d pages", maxPages)
+}
+
+func itemID(v any) string {
+	switch x := v.(type) {
+	case defenderMachine:
+		return x.ID
+	case defenderAlert:
+		return x.ID
+	default:
+		return ""
+	}
+}
+
+func evaluateDeepFindings(s *Snapshot) []M365Finding {
+	var findings []M365Finding
+	notAssessed := func(area string, f M365Finding) M365Finding {
+		f.Status = "not_assessed"
+		f.CurrentValue = s.Coverage[area].Detail
+		if f.CurrentValue == "" {
+			f.CurrentValue = "This area has not been read yet."
+		}
+		f.Remediation = "Grant the missing permission or fix the connection, then sync again."
+		if s.Mode == ModeLive && s.Rules != JudgingRules && s.Coverage[area].Detail == judgedBefore {
+			f.Remediation = "Numbat does this by itself. To do it now, read Microsoft 365 again."
+		}
+		return f
+	}
+	addWithState := func(area string, status, current string, f M365Finding) {
+		if s.Coverage[area].Status != AreaOK {
+			findings = append(findings, notAssessed(area, f))
+			return
+		}
+		f.Status = status
+		f.CurrentValue = current
+		findings = append(findings, f)
+	}
+
+	// 1a. Standard users registering Entra ID applications.
+	appReg := M365Finding{
+		CheckID:     "M365-ENTRA-USER-APP-REG",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Stop standard users from registering Entra ID apps",
+		Remediation: "In Microsoft Entra admin centre, under User settings, set Users can register applications to No.",
+		Frameworks:  []string{"Essential Eight: restrict administrative privileges", "CIS M365"},
+	}
+	switch {
+	case s.Coverage[AreaEntraPolicies].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaEntraPolicies, appReg))
+	case s.EntraPolicy.AllowedToCreateApps == nil:
+		appReg.Status = "not_assessed"
+		appReg.CurrentValue = "Microsoft Graph did not return allowedToCreateApps in the authorisation policy."
+		appReg.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, appReg)
+	case !*s.EntraPolicy.AllowedToCreateApps:
+		addWithState(AreaEntraPolicies, "pass", "Standard users cannot register Entra ID applications.", appReg)
+	default:
+		addWithState(AreaEntraPolicies, "fail", "Standard users can register Entra ID applications.", appReg)
+	}
+
+	// 1b. Standard users consenting to unverified apps.
+	userConsent := M365Finding{
+		CheckID:     "M365-ENTRA-USER-CONSENT",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Stop standard users from consenting to unverified apps",
+		Remediation: "Disable user consent for apps, or restrict it to verified publishers and low-impact permissions (microsoft-user-default-low or microsoft-user-default-recommended), and enable the admin consent workflow.",
+		Frameworks:  []string{"Essential Eight: restrict administrative privileges", "CIS M365"},
+	}
+	switch {
+	case s.Coverage[AreaEntraPolicies].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaEntraPolicies, userConsent))
+	case !s.EntraPolicy.PermissionGrantPoliciesKnown:
+		userConsent.Status = "not_assessed"
+		userConsent.CurrentValue = "Microsoft Graph did not return permissionGrantPoliciesAssigned in the authorisation policy."
+		userConsent.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, userConsent)
+	default:
+		status, current := judgeUserConsent(s.EntraPolicy.PermissionGrantPoliciesAssigned)
+		addWithState(AreaEntraPolicies, status, current, userConsent)
+	}
+
+	// 1c. Guest user directory role and invite restrictions.
+	guestAccess := M365Finding{
+		CheckID:     "M365-ENTRA-GUEST-ACCESS",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Restrict guest directory access and guest invitations",
+		Remediation: "In External Identities settings, set Guest user access to the most restricted level (2af84b1e-32c8-42b7-82bc-daa82404023b) and restrict invitations to adminsAndGuestInviters or none.",
+		Frameworks:  []string{"CIS M365"},
+	}
+	switch {
+	case s.Coverage[AreaEntraPolicies].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaEntraPolicies, guestAccess))
+	case s.EntraPolicy.GuestUserRoleID == "" || s.EntraPolicy.AllowInvitesFrom == "":
+		var missing []string
+		if s.EntraPolicy.GuestUserRoleID == "" {
+			missing = append(missing, "guestUserRoleId")
+		}
+		if s.EntraPolicy.AllowInvitesFrom == "" {
+			missing = append(missing, "allowInvitesFrom")
+		}
+		guestAccess.Status = "not_assessed"
+		guestAccess.CurrentValue = "Microsoft Graph did not return " + AndList(missing) + " in the authorisation policy."
+		guestAccess.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, guestAccess)
+	default:
+		status, current := judgeGuestAccess(s.EntraPolicy.GuestUserRoleID, s.EntraPolicy.AllowInvitesFrom)
+		addWithState(AreaEntraPolicies, status, current, guestAccess)
+	}
+
+	// 2. Weak MFA methods (SMS / Voice) enabled for all users.
+	weakMFA := M365Finding{
+		CheckID:     "M365-ENTRA-WEAK-MFA-METHODS",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Disable SMS and Voice MFA for all users",
+		Remediation: "In Entra ID Authentication methods, disable SMS and Voice for all users (or scope them strictly to temporary migration groups) and require phishing-resistant methods.",
+		Frameworks:  []string{"Essential Eight: multi-factor authentication", "CIS M365"},
+	}
+	switch {
+	case s.Coverage[AreaAuthMethods].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaAuthMethods, weakMFA))
+	case s.AuthMethods.ConfiguredMethodsFound == 0:
+		weakMFA.Status = "not_assessed"
+		weakMFA.CurrentValue = "Microsoft Graph returned no authentication method configurations."
+		weakMFA.Remediation = "Verify the app has Policy.Read.All (or Policy.Read.AuthenticationMethod) with admin consent, then sync again."
+		findings = append(findings, weakMFA)
+	default:
+		status, current := judgeWeakMFAMethods(s.AuthMethods)
+		addWithState(AreaAuthMethods, status, current, weakMFA)
+	}
+
+	// 3a. Defender for Endpoint sensor health.
+	sensors := M365Finding{
+		CheckID:     "M365-DEFENDER-SENSORS",
+		Domain:      "Defender",
+		Severity:    "high",
+		Title:       "Keep Defender for Endpoint sensors healthy on onboarded devices",
+		Remediation: "Investigate inactive or impaired devices in the Microsoft Defender portal and ensure every managed endpoint is onboarded and reporting sensor telemetry.",
+		Frameworks:  []string{"CIS Controls", "ISO 27001 A.8.7"},
+	}
+	switch {
+	case s.Coverage[AreaDefenderSensors].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaDefenderSensors, sensors))
+	case s.Defender.OnboardedDevices == 0:
+		addWithState(AreaDefenderSensors, "fail", "No devices are onboarded to Defender for Endpoint.", sensors)
+	case s.Defender.ImpairedSensors > 0 || s.Defender.InactiveSensors > 0:
+		unhealthy := s.Defender.ImpairedSensors + s.Defender.InactiveSensors
+		addWithState(AreaDefenderSensors, "fail", fmt.Sprintf("%d of %d onboarded devices have sensor issues (%d impaired, %d inactive).", unhealthy, s.Defender.OnboardedDevices, s.Defender.ImpairedSensors, s.Defender.InactiveSensors), sensors)
+	default:
+		addWithState(AreaDefenderSensors, "pass", fmt.Sprintf("All %d onboarded devices have active Defender sensors.", s.Defender.OnboardedDevices), sensors)
+	}
+
+	// 3b. Active High/Critical Defender alerts.
+	alerts := M365Finding{
+		CheckID:     "M365-DEFENDER-ALERTS",
+		Domain:      "Defender",
+		Severity:    "high",
+		Title:       "Resolve active High and Critical Defender alerts",
+		Remediation: "Triage, contain and resolve open High and Critical alerts in the Microsoft Defender portal.",
+		Frameworks:  []string{"ISO 27001 A.8.16"},
+	}
+	switch {
+	case s.Coverage[AreaDefenderAlerts].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaDefenderAlerts, alerts))
+	case s.Defender.ActiveAlerts > 0:
+		addWithState(AreaDefenderAlerts, "fail", countOf(s.Defender.ActiveAlerts, "unresolved High or Critical Defender alert is active.", "unresolved High or Critical Defender alerts are active."), alerts)
+	default:
+		addWithState(AreaDefenderAlerts, "pass", "No unresolved High or Critical Defender alerts are active.", alerts)
+	}
+
+	// 4. App credential hygiene: stale or long-lived client secrets on privileged apps.
+	secretAge := M365Finding{
+		CheckID:     "M365-ENTRA-APP-SECRET-AGE",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Rotate stale or long-lived secrets on privileged apps",
+		Remediation: "Move privileged apps to managed identity or workload identity federation. Where a secret is still required, keep lifetimes at 365 days or less and rotate before 180 days.",
+		Frameworks:  []string{"Essential Eight: restrict administrative privileges"},
+	}
+	if s.Coverage[AreaAppCredentials].Status != AreaOK {
+		findings = append(findings, notAssessed(AreaAppCredentials, secretAge))
+	} else {
+		var flagged []string
+		for _, sp := range s.ServicePrincipals {
+			if sp.CredentialType != "client_secret" {
+				continue
+			}
+			if !sp.Tier0Escalation && len(sp.HighPrivilegePermissions) == 0 {
+				continue
+			}
+			if sp.SecretAgeDays > appSecretMaxAgeDays || sp.MaxSecretLifetimeDays > appSecretMaxLifetimeDays {
+				detail := sp.DisplayName
+				if detail == "" {
+					detail = sp.AppID
+				}
+				var reasons []string
+				if sp.SecretAgeDays > appSecretMaxAgeDays {
+					reasons = append(reasons, fmt.Sprintf("%dd old", sp.SecretAgeDays))
+				}
+				if sp.MaxSecretLifetimeDays > appSecretMaxLifetimeDays {
+					reasons = append(reasons, fmt.Sprintf("%dd lifetime", sp.MaxSecretLifetimeDays))
+				}
+				flagged = append(flagged, fmt.Sprintf("%s (%s)", detail, strings.Join(reasons, ", ")))
+			}
+		}
+		if len(flagged) > 0 {
+			addWithState(AreaAppCredentials, "fail", fmt.Sprintf("%s with high-privilege permissions hold stale or long-lived client secrets: %s.", countOf(len(flagged), "app", "apps"), someOf(flagged, len(flagged))), secretAge)
+		} else {
+			addWithState(AreaAppCredentials, "pass", "No high-privilege app holds a client secret older than 180 days or with a lifetime over 365 days.", secretAge)
+		}
+	}
+
+	return findings
+}
+
+func judgeUserConsent(policies []string) (status, current string) {
+	if len(policies) == 0 {
+		return "pass", "User consent is disabled; administrators must approve app consent requests."
+	}
+	var unknown []string
+	for _, raw := range policies {
+		pol := strings.TrimSpace(raw)
+		switch {
+		case strings.EqualFold(pol, legacyUserConsentPolicy):
+			return "fail", "Standard users can grant unverified apps access under the legacy policy (" + legacyUserConsentPolicy + ")."
+		case strings.EqualFold(pol, lowUserConsentPolicy), strings.EqualFold(pol, recommendedUserConsentPolicy):
+			continue
+		default:
+			unknown = append(unknown, pol)
+		}
+	}
+	if len(unknown) > 0 {
+		return "not_assessed", "A custom or unrecognised user consent policy is assigned (" + someOf(unknown, len(unknown)) + "). Numbat cannot tell whether it blocks unverified apps."
+	}
+	return "pass", "User consent is restricted to verified, low-impact app permissions (" + strings.Join(policies, ", ") + ")."
+}
+
+func judgeGuestAccess(roleID, invitesFrom string) (status, current string) {
+	roleOK := strings.EqualFold(roleID, guestRoleRestrictedID)
+	invitesLower := strings.ToLower(invitesFrom)
+	var invitesOK bool
+	switch invitesLower {
+	case "adminsandguestinviters", "none":
+		invitesOK = true
+	case "adminsguestinvitersandallmembers", "everyone":
+		invitesOK = false
+	default:
+		return "not_assessed", fmt.Sprintf("Microsoft Graph returned an unrecognised allowInvitesFrom value (%s).", invitesFrom)
+	}
+	if roleOK && invitesOK {
+		return "pass", fmt.Sprintf("Guest accounts use the restricted guest role and invitations are limited to %s.", invitesFrom)
+	}
+	var issues []string
+	if !roleOK {
+		issues = append(issues, "guest user role is "+guestRoleLabel(roleID))
+	}
+	if !invitesOK {
+		issues = append(issues, "allowInvitesFrom is "+invitesFrom)
+	}
+	return "fail", "Guest access is broader than recommended: " + strings.Join(issues, "; ") + "."
+}
+
+func guestRoleLabel(id string) string {
+	switch {
+	case strings.EqualFold(id, guestRoleUserID):
+		return "User (" + id + ")"
+	case strings.EqualFold(id, guestRoleGuestID):
+		return "Guest User (" + id + ")"
+	case strings.EqualFold(id, guestRoleRestrictedID):
+		return "Restricted Guest User (" + id + ")"
+	default:
+		return id
+	}
+}
+
+func judgeWeakMFAMethods(sum AuthMethodsSummary) (status, current string) {
+	var enabled []string
+	if sum.SMSEnabledAllUsers != nil && *sum.SMSEnabledAllUsers {
+		label := "SMS"
+		if sum.SMSExcludedGroups > 0 {
+			label += fmt.Sprintf(" (%s excluded)", countOf(sum.SMSExcludedGroups, "group", "groups"))
+		}
+		enabled = append(enabled, label)
+	}
+	if sum.VoiceEnabledAllUsers != nil && *sum.VoiceEnabledAllUsers {
+		label := "Voice"
+		if sum.VoiceExcludedGroups > 0 {
+			label += fmt.Sprintf(" (%s excluded)", countOf(sum.VoiceExcludedGroups, "group", "groups"))
+		}
+		enabled = append(enabled, label)
+	}
+	if len(enabled) > 0 {
+		return "fail", AndList(enabled) + " MFA enabled for all users."
+	}
+	var missing []string
+	if sum.SMSEnabledAllUsers == nil {
+		missing = append(missing, "SMS")
+	}
+	if sum.VoiceEnabledAllUsers == nil {
+		missing = append(missing, "Voice")
+	}
+	if len(missing) > 0 {
+		return "not_assessed", "Microsoft Graph did not return configuration for " + AndList(missing) + " authentication methods."
+	}
+	return "pass", "SMS and Voice MFA are not enabled for all users."
+}
