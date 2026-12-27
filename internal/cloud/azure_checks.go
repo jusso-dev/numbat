@@ -9,12 +9,19 @@ var (
 	storageHTTPS = Check{ID: "AZ-STORAGE-HTTPS", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts only accept encrypted connections", Problem: "Storage accounts accept connections without encryption",
 		Why: "Without encryption, anybody between the two ends can read and change what is sent.",
 		Fix: "In the storage account, under Configuration, turn on Secure transfer required.", Learn: "https://learn.microsoft.com/azure/storage/common/storage-require-secure-transfer"}
+	storageTLS = Check{ID: "AZ-STORAGE-TLS", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts require TLS 1.2 or newer", Problem: "Storage accounts allow older TLS versions",
+		Why: "Older versions of TLS have known weaknesses that let attackers read or change data in transit.",
+		Fix: "In the storage account, under Configuration, set Minimum TLS version to Version 1.2 or Version 1.3.", Learn: "https://learn.microsoft.com/azure/storage/common/transport-layer-security-configure-minimum-version"}
 	storageNetwork = Check{ID: "AZ-STORAGE-NETWORK", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts only answer the networks that need them", Problem: "Storage accounts answer every network",
 		Why: "A key or a link that leaks then works from anywhere in the world.",
 		Fix: "In the storage account, under Networking, choose selected networks or private endpoints.", Learn: "https://learn.microsoft.com/azure/storage/common/storage-network-security"}
 	storageKeys = Check{ID: "AZ-STORAGE-KEYS", Service: Azure, Area: "Storage", Severity: "low", Title: "Storage accounts cannot be opened with a key", Problem: "Storage accounts can be opened with a key",
 		Why: "A key opens everything in the account, does not say who used it, and works until somebody changes it.",
 		Fix: "Move what uses a key to Entra ID. Then turn off Allow storage account key access, under Configuration.", Learn: "https://learn.microsoft.com/azure/storage/common/shared-key-authorization-prevent"}
+
+	diskPublic = Check{ID: "AZ-DISK-PUBLIC", Service: Azure, Area: "Compute", Severity: "high", Title: "Managed disks do not allow public network access", Problem: "Managed disks allow public network access",
+		Why: "Anyone who obtains a shared access link or sufficient disk permission can export a copy of the disk from anywhere on the internet.",
+		Fix: "In the disk, under Networking, turn off public access and choose private access or deny all network access.", Learn: "https://learn.microsoft.com/azure/virtual-machines/disks-enable-private-links-for-import-export-portal"}
 
 	remoteAccess = Check{ID: "AZ-NETWORK-REMOTE", Service: Azure, Area: "Network", Severity: "high", Title: "No network security group lets the internet reach remote access", Problem: "A network security group lets the internet reach remote access",
 		Why: "Ransomware groups look for open Remote Desktop and SSH all day, and try stolen passwords on them.",
@@ -26,6 +33,9 @@ var (
 	vaultPurge = Check{ID: "AZ-VAULT-PURGE", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Deleted secrets can always be brought back", Problem: "Deleted secrets can be lost for good",
 		Why: "Somebody who gets in can delete your keys for good, and with them everything that they encrypt.",
 		Fix: "In the key vault, under Properties, turn on purge protection. It cannot be turned off again.", Learn: "https://learn.microsoft.com/azure/key-vault/general/soft-delete-overview#purge-protection"}
+	vaultRBAC = Check{ID: "AZ-VAULT-RBAC", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Key vaults use Azure RBAC for access", Problem: "Key vaults use legacy access policies instead of Azure RBAC",
+		Why: "Access policies cannot be scoped to individual secrets or managed cleanly with central role reviews and Privileged Identity Management.",
+		Fix: "In the key vault, under Access configuration, choose Azure role-based access control after assigning roles to the people and apps that need them.", Learn: "https://learn.microsoft.com/azure/key-vault/general/rbac-guide"}
 	vaultNetwork = Check{ID: "AZ-VAULT-NETWORK", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Key vaults only answer the networks that need them", Problem: "Key vaults answer every network",
 		Why: "A stolen sign-in then works on your secrets from anywhere in the world.",
 		Fix: "In the key vault, under Networking, choose selected networks or private endpoints.", Learn: "https://learn.microsoft.com/azure/key-vault/general/network-security"}
@@ -36,6 +46,9 @@ var (
 	sqlEntra = Check{ID: "AZ-SQL-ENTRA", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL servers only accept sign-ins from Entra ID", Problem: "SQL servers accept passwords",
 		Why: "A SQL password has no MFA, and still works after somebody leaves.",
 		Fix: "On the server, under Microsoft Entra ID, set an administrator. Then turn on support for only Microsoft Entra authentication.", Learn: "https://learn.microsoft.com/azure/azure-sql/database/authentication-azure-ad-only-authentication"}
+	sqlTLS = Check{ID: "AZ-SQL-TLS", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL servers require TLS 1.2 or newer", Problem: "SQL servers allow older TLS versions or no minimum",
+		Why: "Older versions of TLS have known weaknesses, and without a minimum version a client can downgrade the connection.",
+		Fix: "On the SQL server, under Networking, set Minimum TLS version to TLS 1.2 or TLS 1.3.", Learn: "https://learn.microsoft.com/azure/azure-sql/database/connectivity-settings"}
 
 	registryAnonymous = Check{ID: "AZ-REGISTRY-ANONYMOUS", Service: Azure, Area: "Containers", Severity: "high", Title: "Container images cannot be downloaded without signing in", Problem: "Anyone can download container images",
 		Why: "Anyone can download your images, with the code and sometimes the passwords in them.",
@@ -47,6 +60,12 @@ var (
 	webHTTPS = Check{ID: "AZ-WEB-HTTPS", Service: Azure, Area: "Web apps", Severity: "medium", Title: "Web apps only accept encrypted connections", Problem: "Web apps accept connections without encryption",
 		Why: "Without encryption, anybody between the two ends can read passwords and take over sessions.",
 		Fix: "In the app, under Configuration or TLS/SSL settings, turn on HTTPS Only.", Learn: "https://learn.microsoft.com/azure/app-service/configure-ssl-bindings#enforce-https"}
+	webTLS = Check{ID: "AZ-WEB-TLS", Service: Azure, Area: "Web apps", Severity: "medium", Title: "Web apps require TLS 1.2 or newer", Problem: "Web apps allow older TLS versions",
+		Why: "Older versions of TLS have known weaknesses that expose sessions and data sent to the app.",
+		Fix: "In the app, under Configuration or TLS/SSL settings, set Minimum Inbound TLS Version to 1.2 or 1.3.", Learn: "https://learn.microsoft.com/azure/app-service/configure-ssl-bindings"}
+	webFTPS = Check{ID: "AZ-WEB-FTPS", Service: Azure, Area: "Web apps", Severity: "medium", Title: "Web apps do not allow unencrypted FTP", Problem: "Web apps allow unencrypted FTP",
+		Why: "Plain FTP sends sign-in details and application files without encryption, so anyone between the two ends can read or change them.",
+		Fix: "In the app, under Configuration, General settings, set FTP state to FTPS Only or Disabled.", Learn: "https://learn.microsoft.com/azure/app-service/deploy-ftp"}
 
 	fewOwners = Check{ID: "AZ-ACCESS-OWNERS", Service: Azure, Area: "Access", Severity: "high", Title: "No more than three owners for each subscription", Problem: "Subscriptions have more than three owners",
 		Why: "An owner can delete everything and let others in. Each one is another account to phish.",

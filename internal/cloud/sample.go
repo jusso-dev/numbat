@@ -16,10 +16,14 @@ func sampleAzure(now time.Time) *Snapshot {
 		subscriptions: map[string]string{prod: "Production", dev: "Development"}, failed: map[string]error{},
 		rows: map[string][]azureRow{
 			"storage accounts": {
-				{Name: "sccspublicforms", Group: "rg-web", Subscription: prod, Public: yes(true), HTTPS: yes(true), Network: "Enabled", Fallback: "Allow"},
-				{Name: "sccsrecords", Group: "rg-records", Subscription: prod, Public: yes(false), HTTPS: yes(true), Keys: yes(false), Network: "Enabled", Fallback: "Deny"},
-				{Name: "sccsbackup2019", Group: "rg-backup", Subscription: prod, HTTPS: yes(true), Network: "Enabled", Fallback: "Allow"},
-				{Name: "devscratch01", Group: "rg-dev", Subscription: dev, Public: yes(true), HTTPS: yes(true), Network: "Enabled", Fallback: "Allow"},
+				{Name: "sccspublicforms", Group: "rg-web", Subscription: prod, Public: yes(true), HTTPS: yes(true), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
+				{Name: "sccsrecords", Group: "rg-records", Subscription: prod, Public: yes(false), HTTPS: yes(true), Keys: yes(false), TLS: "TLS1_2", Network: "Enabled", Fallback: "Deny"},
+				{Name: "sccsbackup2019", Group: "rg-backup", Subscription: prod, HTTPS: yes(true), TLS: "TLS1_0", Network: "Enabled", Fallback: "Allow"},
+				{Name: "devscratch01", Group: "rg-dev", Subscription: dev, Public: yes(true), HTTPS: yes(true), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
+			},
+			"managed disks": {
+				{Name: "vm-portal-01-osdisk", Group: "rg-web", Subscription: prod, NetPolicy: "DenyAll"},
+				{Name: "vm-portal-01-datadisk", Group: "rg-web", Subscription: prod, NetPolicy: "AllowPrivate"},
 			},
 			"network security groups": {
 				{Name: "nsg-web", Group: "rg-web", Subscription: prod, Used: yes(true), Rules: []azureRule{rule("allow-https", "Allow", "Internet", "443", 100)}},
@@ -27,15 +31,15 @@ func sampleAzure(now time.Time) *Snapshot {
 				{Name: "nsg-old-test", Group: "rg-dev", Subscription: dev, Used: yes(false), Rules: []azureRule{rule("everything", "Allow", "*", "*", 100)}},
 			},
 			"key vaults": {
-				{Name: "kv-sccs-prod", Group: "rg-shared", Subscription: prod, Purge: yes(true), Network: "Enabled", Fallback: "Deny"},
-				{Name: "kv-sccs-dev", Group: "rg-dev", Subscription: dev, Purge: yes(true), Network: "Enabled"},
+				{Name: "kv-sccs-prod", Group: "rg-shared", Subscription: prod, Purge: yes(true), RBAC: yes(true), Network: "Enabled", Fallback: "Deny"},
+				{Name: "kv-sccs-dev", Group: "rg-dev", Subscription: dev, Purge: yes(true), RBAC: yes(true), Network: "Enabled"},
 			},
 			"virtual machines":     {{Name: "vm-portal-01", Group: "rg-web", Subscription: prod}},
-			"SQL servers":          {{Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true)}},
+			"SQL servers":          {{Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true), TLS: "1.2"}},
 			"container registries": {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false)}},
 			"web apps": {
-				{Name: "citizen-portal", Group: "rg-web", Subscription: prod, HTTPS: yes(true)},
-				{Name: "forms-preview", Group: "rg-dev", Subscription: dev, HTTPS: yes(true)},
+				{Name: "citizen-portal", Group: "rg-web", Subscription: prod, HTTPS: yes(true), TLS: "1.2", FTPS: "Disabled"},
+				{Name: "forms-preview", Group: "rg-dev", Subscription: dev, HTTPS: yes(true), TLS: "1.2", FTPS: "FtpsOnly"},
 			},
 			"role assignments": {
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "1", Kind: "User"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "2", Kind: "User"},
@@ -83,15 +87,15 @@ func sampleDevOps(now time.Time) *Snapshot {
 	d := &devopsData{
 		projects: []devopsProject{{Name: "Citizen portal", Visibility: "private"}, {Name: "Records", Visibility: "private"}, {Name: "Open data", Visibility: "public"}},
 		settings: []devopsSettings{
-			{project: "Citizen portal", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: off, Forks: off, NoForkSecrets: on},
-			{project: "Records", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: off, NoForkSecrets: on},
-			{project: "Open data", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: on, NoForkSecrets: on, ForkLimits: on},
+			{project: "Citizen portal", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: off, Forks: off, NoForkSecrets: on, BadgesPrivate: on},
+			{project: "Records", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: off, NoForkSecrets: on, BadgesPrivate: on},
+			{project: "Open data", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: on, NoForkSecrets: on, ForkLimits: on, BadgesPrivate: on},
 		},
 		connections: []devopsConnection{link("Production subscription", "azurerm", "ServicePrincipal", on), link("Development subscription", "azurerm", "WorkloadIdentityFederation", off), link("Container registry", "dockerregistry", "UsernamePassword", off)},
 		variables:   []devopsVariables{{project: "Records", ID: 4, Name: "records-release"}},
 		repositories: []devopsRepository{
-			{project: "Citizen portal", Name: "portal", Default: "refs/heads/main", reviewed: true, separate: true}, {project: "Citizen portal", Name: "infrastructure", Default: "refs/heads/main"},
-			{project: "Records", Name: "records-api", Default: "refs/heads/main", reviewed: true, separate: true}, {project: "Open data", Name: "datasets", Default: "refs/heads/main", reviewed: true},
+			{project: "Citizen portal", Name: "portal", Default: "refs/heads/main", reviewed: true, separate: true, resetVotes: on}, {project: "Citizen portal", Name: "infrastructure", Default: "refs/heads/main"},
+			{project: "Records", Name: "records-api", Default: "refs/heads/main", reviewed: true, separate: true, resetVotes: on}, {project: "Open data", Name: "datasets", Default: "refs/heads/main", reviewed: true, resetVotes: off},
 		},
 	}
 	return &Snapshot{Service: DevOps, Mode: "sample", SyncedAt: now.UTC(), Scope: []string{"southerncross"}, Findings: d.findings(), Advice: []Advice{}}

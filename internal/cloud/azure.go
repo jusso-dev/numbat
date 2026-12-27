@@ -22,17 +22,19 @@ const thisResource = "id, name, group = resourceGroup, subscription = subscripti
 
 var azureAreas = []azureArea{
 	{"storage accounts", "resources | where type =~ 'microsoft.storage/storageaccounts' | project " + thisResource +
-		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"virtual machines", "resources | where type =~ 'microsoft.compute/virtualmachines' | project " + thisResource},
+	{"managed disks", "resources | where type =~ 'microsoft.compute/disks' | project " + thisResource + ", netPolicy = tostring(properties.networkAccessPolicy)"},
 	{"network security groups", "resources | where type =~ 'microsoft.network/networksecuritygroups' | project " + thisResource +
 		", rules = properties.securityRules, used = coalesce(array_length(properties.networkInterfaces), 0) + coalesce(array_length(properties.subnets), 0) > 0"},
 	{"key vaults", "resources | where type =~ 'microsoft.keyvault/vaults' | project " + thisResource +
-		", purge = properties.enablePurgeProtection, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+		", purge = properties.enablePurgeProtection, rbac = properties.enableRbacAuthorization, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"SQL servers", "resources | where type =~ 'microsoft.sql/servers' | project " + thisResource +
-		", network = tostring(properties.publicNetworkAccess), entra = properties.administrators.azureADOnlyAuthentication"},
+		", network = tostring(properties.publicNetworkAccess), entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
 		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled"},
-	{"web apps", "resources | where type =~ 'microsoft.web/sites' | project " + thisResource + ", https = properties.httpsOnly"},
+	{"web apps", "resources | where type =~ 'microsoft.web/sites' | project " + thisResource +
+		", https = properties.httpsOnly, tls = tostring(properties.siteConfig.minTlsVersion), ftps = tostring(properties.siteConfig.ftpsState)"},
 	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
 		" | where role in ('" + ownerRole + "', '" + accessAdminRole + "') | project id, name, role, scope = tolower(tostring(properties.scope)), who = tostring(properties.principalId), kind = tostring(properties.principalType)"},
 	{"Defender plans", "securityresources | where type =~ 'microsoft.security/pricings' | project id, name, subscription = subscriptionId, tier = tostring(properties.pricingTier)"},
@@ -57,9 +59,13 @@ type azureRow struct {
 	HTTPS     *bool  `json:"https"`
 	Keys      *bool  `json:"keys"`
 	Purge     *bool  `json:"purge"`
+	RBAC      *bool  `json:"rbac"`
 	Entra     *bool  `json:"entra"`
 	Anonymous *bool  `json:"anonymous"`
 	Admin     *bool  `json:"admin"`
+	TLS       string `json:"tls"`
+	FTPS      string `json:"ftps"`
+	NetPolicy string `json:"netPolicy"`
 	Network   string `json:"network"`
 	Fallback  string `json:"fallback"`
 
@@ -238,6 +244,18 @@ func (d *azureData) must(setting *bool, want bool, missing verdict, r azureRow, 
 	return v, d.at(r, note)
 }
 
+// oneOf judges a string property strictly. Only values in ok pass, values in bad fail, and anything else is unsure.
+func (d *azureData) oneOf(value string, ok, bad []string, r azureRow) (verdict, Resource) {
+	v := strings.TrimSpace(value)
+	if slices.ContainsFunc(ok, func(s string) bool { return strings.EqualFold(v, s) }) {
+		return good, Resource{}
+	}
+	if slices.ContainsFunc(bad, func(s string) bool { return strings.EqualFold(v, s) }) {
+		return wrong, d.at(r, v)
+	}
+	return unsure, d.at(r, v)
+}
+
 // networkOpen is for services with a switch for public access, and a list of networks behind it.
 func (d *azureData) networkOpen(r azureRow) (verdict, Resource) {
 	if strings.EqualFold(r.Network, "Disabled") || strings.EqualFold(r.Network, "SecuredByPerimeter") || strings.EqualFold(r.Fallback, "Deny") {
@@ -271,9 +289,16 @@ func (d *azureData) findings() []Finding {
 		// An older account can allow it and not say so. Microsoft's own script lists those with the open ones.
 		storage(storagePublic, func(r azureRow) (verdict, Resource) { return d.must(r.Public, false, unsure, r, "") }),
 		storage(storageHTTPS, func(r azureRow) (verdict, Resource) { return d.must(r.HTTPS, true, unsure, r, "") }),
+		storage(storageTLS, func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.TLS, []string{"TLS1_2", "TLS1_3"}, []string{"TLS1_0", "TLS1_1"}, r)
+		}),
 		storage(storageNetwork, d.networkOpen),
 		storage(storageKeys, func(r azureRow) (verdict, Resource) { return d.must(r.Keys, false, wrong, r, "") }),
+		look(diskPublic, "managed disk", "managed disks", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.NetPolicy, []string{"DenyAll", "AllowPrivate"}, []string{"AllowAll"}, r)
+		}),
 		look(vaultPurge, "key vault", "key vaults", func(r azureRow) (verdict, Resource) { return d.must(r.Purge, true, wrong, r, "") }),
+		look(vaultRBAC, "key vault", "key vaults", func(r azureRow) (verdict, Resource) { return d.must(r.RBAC, true, unsure, r, "") }),
 		look(vaultNetwork, "key vault", "key vaults", func(r azureRow) (verdict, Resource) {
 			if r.Fallback == "" {
 				r.Fallback = "Allow" // a vault without a list of networks answers all of them
@@ -282,9 +307,18 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(sqlNetwork, "SQL server", "SQL servers", d.networkOpen),
 		look(sqlEntra, "SQL server", "SQL servers", func(r azureRow) (verdict, Resource) { return d.must(r.Entra, true, wrong, r, "") }),
+		look(sqlTLS, "SQL server", "SQL servers", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1", "None"}, r)
+		}),
 		look(registryAnonymous, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Anonymous, false, unsure, r, "") }),
 		look(registryAdmin, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Admin, false, unsure, r, "") }),
 		look(webHTTPS, "web app", "web apps", func(r azureRow) (verdict, Resource) { return d.must(r.HTTPS, true, unsure, r, "") }),
+		look(webTLS, "web app", "web apps", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1"}, r)
+		}),
+		look(webFTPS, "web app", "web apps", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.FTPS, []string{"Disabled", "FtpsOnly"}, []string{"AllAllowed"}, r)
+		}),
 	}
 	return append(out, d.access()...)
 }

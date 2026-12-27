@@ -18,11 +18,12 @@ Numbat checks:
 | Area | What should be true |
 | --- | --- |
 | Network | No network security group lets the internet reach remote access, databases or file shares |
-| Storage | No anonymous access, encrypted connections only, and access limited to the networks that need it. Nothing opens with a key |
-| Secrets | Deleted secrets can always be brought back, and key vaults only answer the networks that need them |
-| Databases | SQL servers have no public address, and only accept sign-ins from Entra ID |
+| Storage | No anonymous access, encrypted connections only with TLS 1.2 or newer, and access limited to the networks that need it. Nothing opens with a key |
+| Compute | Managed disks do not allow public network access |
+| Secrets | Deleted secrets can always be brought back, key vaults use Azure RBAC, and they only answer the networks that need them |
+| Databases | SQL servers have no public address, require TLS 1.2 or newer, and only accept sign-ins from Entra ID |
 | Containers | Images cannot be downloaded without signing in, and registries have no shared administrator |
-| Web apps | Only encrypted connections |
+| Web apps | Only encrypted connections with TLS 1.2 or newer, and no unencrypted FTP |
 | Access | No more than three owners for each subscription, and no app among them |
 | Defender for Cloud | The plan is on for the servers, storage, key vaults, SQL servers, web apps and containers that you run. Other plans are not checked |
 
@@ -36,6 +37,7 @@ It also lists what Defender for Cloud itself recommends.
 - **A group of people counts as one owner.** Numbat cannot see who is in it, so it asks you to look. People who can become an owner through Privileged Identity Management, and are not one now, are not counted.
 - **If Numbat cannot see a single subscription, it says so.** It does not show an empty list as good news.
 - **Firewall rules inside SQL servers are not read.** A server with a public address can still have those in front of it.
+- **Web app TLS and FTP settings can come back empty.** In Azure Resource Graph, `siteConfig` properties (`minTlsVersion` and `ftpsState`) may be omitted depending on the API version or resource state. Numbat shows those as not known, never as passed.
 
 ## Azure DevOps
 
@@ -50,12 +52,13 @@ Numbat checks that:
 | Area | What should be true |
 | --- | --- |
 | Projects | No project is public |
-| Code | Every change to the default branch of a repository needs a reviewer, and whoever changed it last cannot be the one who approves it |
+| Code | Every change to the default branch of a repository needs a reviewer, whoever changed it last cannot be the one who approves it, and approvals reset when new commits are pushed |
 | Connections | Each pipeline has to be allowed to use a service connection, and connections to Azure have no stored secret |
-| Pipelines | Pipelines only reach their own project and the repositories that they name, builds of forks get no secrets, and nobody can slip commands into a pipeline |
+| Pipelines | Pipelines only reach their own project and the repositories that they name, builds of forks get no secrets, nobody can slip commands into a pipeline, and status badges require signing in |
 | Variables | Nothing in a variable group that is named like a password can be read |
 
 - A branch policy only counts when it stops a change, and when people cannot approve a pull request that they opened. Who may bypass the policies is not checked.
+- Resetting reviewer votes on new commits is only checked on repositories that already have a blocking reviewer policy. Missing settings are shown as not known, never as passed.
 - Azure DevOps only lists what the app may see, and does not say that there is more. Numbat says "that the app can see" for that reason. If it lists no repository at all, the result is not known.
 - To find passwords, Numbat looks at the name of a variable, and at whether it is locked. It never keeps or shows the value.
 - Policies of the whole organisation, under **Organisation settings**, **Policies**, are not checked yet.

@@ -29,6 +29,9 @@ var (
 	devopsLastPush = Check{ID: "DO-REPO-LAST-PUSH", Service: DevOps, Area: "Code", Severity: "medium", Title: "Whoever changed something last cannot approve it", Problem: "Whoever changed something last can approve it",
 		Why: "With one stolen account, somebody can add their code to the pull request of a colleague, and then approve it.",
 		Fix: "In the branch policies of the default branch, prohibit the most recent pusher from approving their own changes, or require two reviewers.", Learn: "https://learn.microsoft.com/azure/devops/repos/git/branch-policies#require-a-minimum-number-of-reviewers"}
+	devopsResetVotes = Check{ID: "DO-REPO-RESET-VOTES", Service: DevOps, Area: "Code", Severity: "medium", Title: "Review approvals reset when new commits are pushed", Problem: "Review approvals stay valid after new commits are pushed",
+		Why: "Someone can push unreviewed changes after a colleague approves a pull request, and merge them without another review.",
+		Fix: "In the branch policies of the default branch, turn on Reset reviewer votes when there are new changes.", Learn: "https://learn.microsoft.com/azure/devops/repos/git/branch-policies#require-a-minimum-number-of-reviewers"}
 	devopsConnections = Check{ID: "DO-CONNECTION-OPEN", Service: DevOps, Area: "Connections", Severity: "high", Title: "A pipeline has to be allowed to use a service connection", Problem: "Any pipeline can use a service connection",
 		Why: "Whoever can add a pipeline can then reach whatever the connection opens, such as your Azure subscription.",
 		Fix: "In the service connection, under Security, restrict the permission. Then allow the pipelines that need it.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/library/service-endpoints"}
@@ -47,6 +50,9 @@ var (
 	devopsInputs = Check{ID: "DO-PIPELINE-INPUTS", Service: DevOps, Area: "Pipelines", Severity: "medium", Title: "People cannot slip commands into a pipeline", Problem: "People can slip commands into a pipeline",
 		Why: "Somebody who may only start a pipeline can then run what they like in it, with all of its rights.",
 		Fix: "Under Project settings, Pipelines, Settings, limit variables that can be set at queue time, and turn on shell tasks arguments validation.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/security/inputs"}
+	devopsBadges = Check{ID: "DO-PIPELINE-BADGES", Service: DevOps, Area: "Pipelines", Severity: "medium", Title: "Pipeline status badges require signing in", Problem: "Pipeline status badges are visible without signing in",
+		Why: "Public status badges reveal pipeline names and build health to anyone on the internet, which helps attackers map internal projects.",
+		Fix: "Under Project settings, Pipelines, Settings, turn on Disable anonymous access to badges.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/security/misc"}
 )
 
 // reviewersPolicy is the kind of branch policy that asks for a number of reviewers. It is the same in every organisation.
@@ -79,6 +85,7 @@ type devopsSettings struct {
 	Forks          *bool `json:"buildsEnabledForForks"`
 	NoForkSecrets  *bool `json:"enforceNoAccessToSecretsFromForks"`
 	ForkLimits     *bool `json:"forkProtectionEnabled"` // without it, each pipeline decides
+	BadgesPrivate  *bool `json:"statusBadgesArePrivate"`
 }
 
 type devopsConnection struct {
@@ -94,7 +101,9 @@ type devopsConnection struct {
 
 type devopsRepository struct {
 	project            string
-	reviewed, separate bool   // somebody has to approve a change, and that cannot be who made it last
+	reviewed, separate bool // somebody has to approve a change, and that cannot be who made it last
+	resetVotes         *bool
+	resetUnknown       bool
 	ID                 string `json:"id"`
 	Name               string `json:"name"`
 	Default            string `json:"defaultBranch"`
@@ -123,9 +132,10 @@ type devopsPolicy struct {
 		ID string `json:"id"`
 	} `json:"type"`
 	Settings struct {
-		Approvers  int  `json:"minimumApproverCount"`
-		OwnCounts  bool `json:"creatorVoteCounts"`
-		NoLastPush bool `json:"blockLastPusherVote"`
+		Approvers  int   `json:"minimumApproverCount"`
+		OwnCounts  bool  `json:"creatorVoteCounts"`
+		NoLastPush bool  `json:"blockLastPusherVote"`
+		ResetVotes *bool `json:"resetOnSourcePush"`
 		Scope      []struct {
 			Ref        string  `json:"refName"`
 			Match      string  `json:"matchKind"`
@@ -253,6 +263,17 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 				for i := range policies {
 					if x := &policies[i]; x.protects(&r) {
 						r.reviewed, r.separate = true, r.separate || x.Settings.NoLastPush || x.Settings.Approvers > 1
+						// Every protecting policy must reset votes; false beats unsure, unsure beats true.
+						switch {
+						case x.Settings.ResetVotes == nil:
+							r.resetUnknown = true
+						case !*x.Settings.ResetVotes:
+							f := false
+							r.resetVotes = &f
+						case r.resetVotes == nil:
+							t := true
+							r.resetVotes = &t
+						}
 					}
 				}
 				d.repositories = append(d.repositories, r)
@@ -340,6 +361,16 @@ func (d *devopsData) findings() []Finding {
 			func(r devopsRepository) (verdict, Resource) {
 				return map[bool]verdict{true: good, false: wrong}[r.separate], r.at()
 			}), d.failed["repositories"]),
+		partly(judge(devopsResetVotes, "repository with reviewers", "repositories with reviewers", slices.DeleteFunc(slices.Clone(d.repositories), func(r devopsRepository) bool { return !r.reviewed }), nil,
+			func(r devopsRepository) (verdict, Resource) {
+				switch {
+				case r.resetVotes != nil && !*r.resetVotes:
+					return wrong, r.at()
+				case r.resetUnknown || r.resetVotes == nil:
+					return unsure, r.at()
+				}
+				return good, r.at()
+			}), d.failed["repositories"]),
 		partly(judge(devopsConnections, "service connection that the app can see", "service connections that the app can see", d.connections, nil, func(c devopsConnection) (verdict, Resource) {
 			at := Resource{ID: c.ID, Name: c.Name, Where: c.project, Note: c.Type}
 			switch {
@@ -382,6 +413,9 @@ func (d *devopsData) findings() []Finding {
 		}),
 		settings(devopsInputs, func(s devopsSettings) (bad, unknown []string) {
 			return need(s.SettableVars, "variables at queue time", "Anyone who starts a pipeline can set its variables", s.CleanArguments, "arguments of shell tasks", "Arguments of shell tasks are not checked")
+		}),
+		settings(devopsBadges, func(s devopsSettings) (bad, unknown []string) {
+			return need(s.BadgesPrivate, "anonymous access to badges", "Pipeline status badges can be viewed without signing in")
 		}),
 	}
 }
