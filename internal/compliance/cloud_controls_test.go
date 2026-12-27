@@ -723,19 +723,19 @@ func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
 		ids      []string
 	}{
 		"cis-benchmarks": {
-			total:    16,
-			coverage: "Numbat checks 8 of 153 safeguards, 7 M365 and 1 Azure check",
-			ids:      []string{"CIS-M365-5.1.2", "CIS-M365-5.1.4.2", "CIS-M365-5.1.6", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1"},
+			total:    17,
+			coverage: "Numbat checks 8 of 153 safeguards, 7 M365 and 2 Azure checks",
+			ids:      []string{"CIS-M365-5.1.2", "CIS-M365-5.1.4.2", "CIS-M365-5.1.6", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2"},
 		},
 		"iso-27001": {
-			total:    10,
-			coverage: "Numbat checks 10 of 93 Annex A controls",
-			ids:      []string{"A.5.23", "A.8.16"},
+			total:    11,
+			coverage: "Numbat checks 11 of 93 Annex A controls",
+			ids:      []string{"A.5.23", "A.8.13", "A.8.16"},
 		},
 		"nist-csf": {
-			total:    9,
-			coverage: "Numbat checks 9 of 106 outcomes",
-			ids:      []string{"DE.CM-09", "PR.DS-02"},
+			total:    10,
+			coverage: "Numbat checks 10 of 106 outcomes",
+			ids:      []string{"DE.CM-09", "PR.DS-02", "PR.DS-11"},
 		},
 	}
 	byID := map[string]FrameworkScore{}
@@ -776,4 +776,85 @@ func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestAzureBackupAndKeyVaultFailClosed(t *testing.T) {
+	t.Run("backup protection", func(t *testing.T) {
+		cases := []struct {
+			name     string
+			services []cloud.Service
+			want     Status
+		}{
+			{name: "disconnected", services: nil, want: StatusNotAssessed},
+			{name: "unread", services: []cloud.Service{testAzureService(true, "expired")}, want: StatusNotAssessed},
+			{name: "missing one", services: []cloud.Service{testAzureService(true, "", testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass))}, want: StatusNotAssessed},
+			{name: "partial not_known", services: []cloud.Service{testAzureService(true, "",
+				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass),
+				testCloudFinding("AZ-BACKUP-IMMUTABLE", "medium", cloud.NotKnown),
+			)}, want: StatusNotAssessed},
+			{name: "all not_applicable", services: []cloud.Service{testAzureService(true, "",
+				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Nothing),
+				testCloudFinding("AZ-BACKUP-IMMUTABLE", "medium", cloud.Nothing),
+			)}, want: StatusNotAssessed},
+			{name: "fail overrides not_known", services: []cloud.Service{testAzureService(true, "",
+				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Fail),
+				testCloudFinding("AZ-BACKUP-IMMUTABLE", "medium", cloud.NotKnown),
+			)}, want: StatusFail},
+			{name: "all pass", services: []cloud.Service{testAzureService(true, "",
+				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass),
+				testCloudFinding("AZ-BACKUP-IMMUTABLE", "medium", cloud.Pass),
+			)}, want: StatusPass},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				if got := azureBackupProtection(&facts{cloud: tc.services}); got.Status != tc.want {
+					t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
+				}
+			})
+		}
+	})
+
+	t.Run("key vault security", func(t *testing.T) {
+		allPass := []cloud.Finding{
+			testCloudFinding("AZ-VAULT-SOFTDELETE", "medium", cloud.Pass),
+			testCloudFinding("AZ-VAULT-PURGE", "medium", cloud.Pass),
+			testCloudFinding("AZ-VAULT-RBAC", "medium", cloud.Pass),
+			testCloudFinding("AZ-VAULT-NETWORK", "medium", cloud.Pass),
+		}
+		cases := []struct {
+			name     string
+			services []cloud.Service
+			want     Status
+		}{
+			{name: "disconnected", services: nil, want: StatusNotAssessed},
+			{name: "unread", services: []cloud.Service{testAzureService(true, "expired")}, want: StatusNotAssessed},
+			{name: "missing one", services: []cloud.Service{testAzureService(true, "", allPass[:3]...)}, want: StatusNotAssessed},
+			{name: "partial not_known", services: []cloud.Service{testAzureService(true, "",
+				testCloudFinding("AZ-VAULT-SOFTDELETE", "medium", cloud.Pass),
+				testCloudFinding("AZ-VAULT-PURGE", "medium", cloud.Pass),
+				testCloudFinding("AZ-VAULT-RBAC", "medium", cloud.NotKnown),
+				testCloudFinding("AZ-VAULT-NETWORK", "medium", cloud.Pass),
+			)}, want: StatusNotAssessed},
+			{name: "all not_applicable", services: []cloud.Service{testAzureService(true, "",
+				testCloudFinding("AZ-VAULT-SOFTDELETE", "medium", cloud.Nothing),
+				testCloudFinding("AZ-VAULT-PURGE", "medium", cloud.Nothing),
+				testCloudFinding("AZ-VAULT-RBAC", "medium", cloud.Nothing),
+				testCloudFinding("AZ-VAULT-NETWORK", "medium", cloud.Nothing),
+			)}, want: StatusNotAssessed},
+			{name: "fail overrides pass", services: []cloud.Service{testAzureService(true, "",
+				testCloudFinding("AZ-VAULT-SOFTDELETE", "medium", cloud.Pass),
+				testCloudFinding("AZ-VAULT-PURGE", "medium", cloud.Pass),
+				testCloudFinding("AZ-VAULT-RBAC", "medium", cloud.Pass),
+				testCloudFinding("AZ-VAULT-NETWORK", "medium", cloud.Fail),
+			)}, want: StatusFail},
+			{name: "all pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				if got := azureKeyVaultSecurity(&facts{cloud: tc.services}); got.Status != tc.want {
+					t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
+				}
+			})
+		}
+	})
 }

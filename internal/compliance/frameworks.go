@@ -257,7 +257,7 @@ func otherFrameworks(f *facts) []FrameworkScore {
 	return []FrameworkScore{
 		scoreFramework("cis-benchmarks", "CIS Controls and Benchmarks", "Center for Internet Security", "Controls v8.1, Microsoft 365 and Azure Benchmarks",
 			"The CIS safeguards, Microsoft 365 recommendations and Azure checks Numbat can read.",
-			"Numbat checks 8 of 153 safeguards, 7 M365 and 1 Azure check", build(f, []control{
+			"Numbat checks 8 of 153 safeguards, 7 M365 and 2 Azure checks", build(f, []control{
 				{"CIS-1.1", "Keep a detailed inventory of enterprise assets", srcAgent, inventory},
 				{"CIS-2.2", "Make sure authorised software is supported", srcAgent, supported},
 				{"CIS-3.6", "Encrypt data on end-user devices", srcAgent, encrypted},
@@ -274,10 +274,11 @@ func otherFrameworks(f *facts) []FrameworkScore {
 				{"CIS-M365-5.2.3", "Disable SMS and Voice MFA for all users", srcM365, entraNoWeakMFAMethods},
 				{"CIS-M365-7.2", "Restrict SharePoint and OneDrive sharing and block legacy authentication", srcM365, sharePointSharingAndLegacyAuth},
 				{"CIS-AZURE-1", "Restrict Azure remote access, database ports, disks and anonymous data access", srcAzure, azurePerimeterAndPublicData},
+				{"CIS-AZURE-2", "Protect Azure Key Vaults with soft delete, purge protection, RBAC and network restrictions", srcAzure, azureKeyVaultSecurity},
 			})),
 		scoreFramework("iso-27001", "ISO/IEC 27001:2022", "ISO / IEC", "2022 Annex A",
 			"Technical evidence for the Annex A controls Numbat can check. Certification also needs policies, people and process.",
-			"Numbat checks 10 of 93 Annex A controls", build(f, []control{
+			"Numbat checks 11 of 93 Annex A controls", build(f, []control{
 				{"A.5.9", "Inventory of information and other associated assets", srcAgent, inventory},
 				{"A.5.23", "Information security for use of cloud services", srcCloud, cloudServicesPosture},
 				{"A.8.1", "User endpoint devices", srcAgent + " and Intune", all(encrypted, intuneCompliant)},
@@ -285,19 +286,21 @@ func otherFrameworks(f *facts) []FrameworkScore {
 				{"A.8.5", "Secure authentication", srcM365, checkMFAEnforced},
 				{"A.8.7", "Protection against malware", srcAgent, malware},
 				{"A.8.8", "Management of technical vulnerabilities", srcPatching, patchedInTime},
+				{"A.8.13", "Information backup", srcAzure, azureBackupProtection},
 				{"A.8.15", "Logging", srcAudit, auditIntact},
 				{"A.8.16", "Monitoring activities", srcM365, defenderSensorsAndAlerts},
 				{"A.8.20", "Networks security", srcScanner, all(perimeter, webApps)},
 			})),
 		scoreFramework("nist-csf", "NIST CSF 2.0", "NIST", "2.0",
 			"The Cybersecurity Framework outcomes Numbat can check.",
-			"Numbat checks 9 of 106 outcomes", build(f, []control{
+			"Numbat checks 10 of 106 outcomes", build(f, []control{
 				{"ID.AM-01", "Hardware inventories are maintained", srcAgent, inventory},
 				{"ID.RA-01", "Vulnerabilities in assets are identified, validated and recorded", srcPatching, all(checkVulnerabilityFeed, checkSeen(anyDevice, 14*day))},
 				{"PR.AA-03", "Users, services and hardware are authenticated", srcM365, all(checkMFAEnforced, adminMFA)},
 				{"PR.AA-05", "Access follows least privilege", srcAgent + " and Microsoft 365", leastPrivilege},
 				{"PR.DS-01", "Data at rest is protected", srcAgent, encrypted},
 				{"PR.DS-02", "Data in transit is protected", srcAzure, cloudEncryptionInTransit},
+				{"PR.DS-11", "Backups of data are created, protected, maintained, and tested", srcAzure, azureBackupProtection},
 				{"PR.PS-02", "Software is maintained, replaced and removed in line with risk", srcPatching, all(patchedInTime, supported)},
 				{"PR.IR-01", "Networks are protected from unauthorised access", srcScanner, all(perimeter, hostFirewall)},
 				{"DE.CM-09", "Computing hardware and software, runtime environments and data are monitored", srcM365, defenderSensorsAndAlerts},

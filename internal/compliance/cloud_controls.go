@@ -313,6 +313,22 @@ func cloudEncryptionInTransit(f *facts) assessment {
 	)
 }
 
+func azureBackupProtection(f *facts) assessment {
+	return checkAzureFindings(f,
+		[]string{"AZ-BACKUP-SOFTDELETE", "AZ-BACKUP-IMMUTABLE"},
+		"Azure backup protection",
+		"Azure: Recovery Services vaults keep soft delete turned on and enable backup immutability.",
+	)
+}
+
+func azureKeyVaultSecurity(f *facts) assessment {
+	return checkAzureFindings(f,
+		[]string{"AZ-VAULT-SOFTDELETE", "AZ-VAULT-PURGE", "AZ-VAULT-RBAC", "AZ-VAULT-NETWORK"},
+		"Azure Key Vault security",
+		"Azure: Key Vaults turn on soft delete and purge protection, use Azure RBAC for access and restrict network access.",
+	)
+}
+
 func isKnownCloudService(id string) bool {
 	return id == cloud.Azure || id == cloud.DevOps || id == cloud.Atlassian
 }
