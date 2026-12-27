@@ -54,6 +54,8 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-ENTRA-DEVICE-JOIN-MFA", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-ENTRA-JOIN-LOCAL-ADMIN", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-CA-SIGNIN-RISK", Status: "fail"},
+		m365.M365Finding{CheckID: "M365-CA-USER-RISK", Status: "fail"},
+		m365.M365Finding{CheckID: "M365-CA-REG-SECURITY-INFO", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-ENTRA-RISKY-CONSENT", Status: "fail"},
 	)
 	if got := Analyze(Input{M365: uncovered}); len(got.Paths) != 0 {
@@ -70,6 +72,8 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-ENTRA-DEVICE-JOIN-MFA", Status: "pass"},
 		m365.M365Finding{CheckID: "M365-ENTRA-JOIN-LOCAL-ADMIN", Status: "not_assessed"},
 		m365.M365Finding{CheckID: "M365-CA-SIGNIN-RISK", Status: "not_assessed"},
+		m365.M365Finding{CheckID: "M365-CA-USER-RISK", Status: "not_assessed"},
+		m365.M365Finding{CheckID: "M365-CA-REG-SECURITY-INFO", Status: "pass"},
 		m365.M365Finding{CheckID: "M365-ENTRA-RISKY-CONSENT", Status: "not_assessed"},
 	)
 	if got := Analyze(Input{M365: nonFail}); len(got.Paths) != 0 {
@@ -165,6 +169,22 @@ func TestM365PosturePathsIndividualAndCombined(t *testing.T) {
 			wantID:    "AP-CLOUD-ENTRA-RISKY-CONSENT",
 			wantSev:   "high",
 			wantEntry: "email",
+		},
+		{
+			name:      "user risk gap",
+			areas:     []string{m365.AreaConditionalAccess},
+			finding:   m365.M365Finding{CheckID: "M365-CA-USER-RISK", Status: "fail", CurrentValue: "No policy blocks or requires password change for high-risk users.", Remediation: "Add a Conditional Access policy for high-risk users."},
+			wantID:    "AP-CLOUD-M365-USER-RISK",
+			wantSev:   "high",
+			wantEntry: "cloud_identity",
+		},
+		{
+			name:      "security info registration gap",
+			areas:     []string{m365.AreaConditionalAccess},
+			finding:   m365.M365Finding{CheckID: "M365-CA-REG-SECURITY-INFO", Status: "fail", CurrentValue: "No policy protects security info registration.", Remediation: "Add a Conditional Access policy for security info registration."},
+			wantID:    "AP-CLOUD-M365-REG-SECINFO",
+			wantSev:   "high",
+			wantEntry: "cloud_identity",
 		},
 	}
 	for _, tc := range cases {

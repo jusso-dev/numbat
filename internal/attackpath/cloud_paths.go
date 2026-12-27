@@ -491,6 +491,56 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-SQL-FIREWALL"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "SQL firewall rule", "SQL firewall rules")
+		score := 88
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure SQL firewall rule opens a database server broadly", "Azure SQL firewall rules open database servers broadly")
+		entryID := "entry:cloud:azure-sql-firewall"
+		vulnID := "vuln:cloud:az-sql-firewall"
+		crownID := "crown:cloud:azure-sql-firewall-data"
+		fwStep := "One or more Azure SQL firewall rules allow all internet addresses or all Azure services."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			fwStep = fmt.Sprintf("The SQL firewall %s %s allow all internet addresses or all Azure services.", agree(n, "rule", "rules"), names)
+		case f.WrongTotal > 0:
+			fwStep = fmt.Sprintf("%s in Azure allow all internet addresses or all Azure services.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SQL-FIREWALL",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Azure SQL databases",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Broad SQL firewall rules (%s) let strangers reach Azure SQL servers directly.", names), svc),
+			BusinessRisk:    "Anyone on the internet or in another Azure customer account can reach your database sign-in directly.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Initial Access", "Collection"},
+			MITRETechniques: []string{"T1595", "T1190", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Broad SQL firewall rule", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Open SQL firewall rule", Sublabel: cloudNames(f, 2, "rule", "rules"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Azure SQL databases", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Reach Azure SQL server through broad rule", Evidence: f.Found, Exploitability: 0.90},
+				{From: vulnID, To: crownID, TechniqueID: "T1190", Label: "Probe sign-in and database access", Evidence: fmt.Sprintf("Broad SQL firewall rule: %s", names), Exploitability: 0.86},
+			},
+			Steps: []string{
+				fwStep,
+				"An attacker connects directly to the Azure SQL server from the internet or another Azure account.",
+				"They try leaked or guessed credentials to read, change or delete stored database records.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Remove broad internet and Azure-wide SQL firewall rules", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"SERVERS\"\n| extend Server = tostring(column_ifexists(\"Resource\", \"\")), Action = tostring(column_ifexists(\"action_name_s\", \"\")), ClientIP = tostring(column_ifexists(\"client_ip_s\", \"\"))\n| summarize Events=count(), Callers=dcount(ClientIP) by Server, Action",
+		})
+	}
+
 	if f, ok := failed["AZ-MHSM-NETWORK"]; ok {
 		n := cloudCount(f)
 		names := cloudNames(f, 3, "Managed HSM", "Managed HSMs")
@@ -1208,6 +1258,8 @@ func discoverDevOpsPaths(svc cloud.Service, failed map[string]cloud.Finding) []D
 		{"DO-ENV-CHECKS", "Add an approval, branch control or required template check to Azure DevOps environments", "ISM-1546", "Deployment environments accept releases with no approval, branch control or required template check."},
 		{"DO-CONNECTION-CHECKS", "Add an approval, branch control or required template check to Azure DevOps service connections", "ISM-1546", "Service connections to cloud environments accept pipeline runs with no approval, branch control or required template check."},
 		{"DO-QUEUE-OPEN", "Restrict self-hosted Azure DevOps agent pools to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline in the project can execute code on a self-hosted agent pool inside your network."},
+		{"DO-SECUREFILE-OPEN", "Restrict Azure DevOps secure files to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline in the project can download signing certificates or credential files from Library."},
+		{"DO-SECUREFILE-CHECKS", "Add an approval, branch control or required template check to Azure DevOps secure files", "ISM-1546", "Secure files in Library accept pipeline downloads with no approval, branch control or required template check."},
 	}
 	var actions []RemediationAction
 	var activeFindings []cloud.Finding

@@ -593,6 +593,7 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 		testCloudFinding("AZ-AKS-API-ACCESS", "high", cloud.Pass),
 		testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Pass),
 		testCloudFinding("AZ-WEB-REMOTE-DEBUG", "high", cloud.Pass),
+		testCloudFinding("AZ-SQL-FIREWALL", "critical", cloud.Pass),
 	}
 	with := func(id, status string) []cloud.Finding {
 		out := append([]cloud.Finding(nil), allPass...)
@@ -611,7 +612,10 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 		{name: "empty cloud list", services: nil, want: StatusNotAssessed},
 		{name: "azure disconnected with snapshot", services: []cloud.Service{testAzureService(false, "", allPass...)}, want: StatusNotAssessed},
 		{name: "azure connected with nil snapshot", services: []cloud.Service{testAzureService(true, "token expired")}, want: StatusNotAssessed},
-		{name: "missing web remote debug finding", services: []cloud.Service{testAzureService(true, "", allPass[:9]...)}, want: StatusNotAssessed},
+		{name: "missing sql firewall finding", services: []cloud.Service{testAzureService(true, "", allPass[:10]...)}, want: StatusNotAssessed},
+		{name: "missing web remote debug finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:9]...), allPass[10:]...)...)}, want: StatusNotAssessed},
+		{name: "sql firewall not_assessed when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-SQL-FIREWALL", cloud.NotKnown)...)}, want: StatusNotAssessed},
+		{name: "sql firewall fails when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-SQL-FIREWALL", cloud.Fail)...)}, want: StatusFail},
 		{name: "missing appgw waf finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:3]...), allPass[4:]...)...)}, want: StatusNotAssessed},
 		{name: "missing front door waf finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:4]...), allPass[5:]...)...)}, want: StatusNotAssessed},
 		{name: "appgw waf not_assessed when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-APPGW-WAF", cloud.NotKnown)...)}, want: StatusNotAssessed},
@@ -633,8 +637,9 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 			testCloudFinding("AZ-AKS-API-ACCESS", "high", cloud.Nothing),
 			testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Nothing),
 			testCloudFinding("AZ-WEB-REMOTE-DEBUG", "high", cloud.Nothing),
+			testCloudFinding("AZ-SQL-FIREWALL", "critical", cloud.Nothing),
 		)}, want: StatusNotAssessed},
-		{name: "one pass nine not_applicable", services: []cloud.Service{testAzureService(true, "",
+		{name: "one pass ten not_applicable", services: []cloud.Service{testAzureService(true, "",
 			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Pass),
 			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Nothing),
 			testCloudFinding("AZ-NETWORK-NO-NSG", "high", cloud.Nothing),
@@ -645,8 +650,9 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 			testCloudFinding("AZ-AKS-API-ACCESS", "high", cloud.Nothing),
 			testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Nothing),
 			testCloudFinding("AZ-WEB-REMOTE-DEBUG", "high", cloud.Nothing),
+			testCloudFinding("AZ-SQL-FIREWALL", "critical", cloud.Nothing),
 		)}, want: StatusPass},
-		{name: "all ten pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
+		{name: "all eleven pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

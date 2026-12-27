@@ -1042,3 +1042,72 @@ func TestDevOpsConnectionChecksAndQueueOpenAttackPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestAzureSQLFirewallAndDevOpsSecureFileAttackPaths(t *testing.T) {
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		az := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", cloud.Finding{Check: cloud.Check{ID: "AZ-SQL-FIREWALL"}, Status: st})}})
+		if len(az.Paths) != 0 {
+			t.Fatalf("AZ-SQL-FIREWALL status %s emitted %d paths", st, len(az.Paths))
+		}
+		do := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.DevOps, "Azure DevOps",
+			cloud.Finding{Check: cloud.Check{ID: "DO-SECUREFILE-OPEN"}, Status: st},
+			cloud.Finding{Check: cloud.Check{ID: "DO-SECUREFILE-CHECKS"}, Status: st},
+		)}})
+		if len(do.Paths) != 0 {
+			t.Fatalf("DevOps secure file status %s emitted %d paths", st, len(do.Paths))
+		}
+	}
+	disconnected := Analyze(Input{Cloud: []cloud.Service{
+		{ID: cloud.Azure, Name: "Azure", Connected: false, Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: []cloud.Finding{failFinding("AZ-SQL-FIREWALL", "SQL firewall open", "Remove rule.", "allow-all")}}},
+		{ID: cloud.DevOps, Name: "Azure DevOps", Connected: false, Snapshot: &cloud.Snapshot{Service: cloud.DevOps, Findings: []cloud.Finding{
+			failFinding("DO-SECUREFILE-OPEN", "Secure file open", "Restrict permissions.", "signing.pfx"),
+			failFinding("DO-SECUREFILE-CHECKS", "Secure file unchecked", "Add approval.", "signing.pfx"),
+		}}},
+	}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected services, got %d", len(disconnected.Paths))
+	}
+
+	azRes := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		failFinding("AZ-SQL-FIREWALL", "Azure SQL firewall rules allow all internet addresses or all Azure services", "Remove broad rules.", "allow-all"),
+	)}})
+	p := findPath(t, azRes, "AP-CLOUD-AZURE-SQL-FIREWALL")
+	if p.Severity != "critical" || p.EntryVector != "internet" {
+		t.Fatalf("unexpected severity/entry: %s/%s", p.Severity, p.EntryVector)
+	}
+	if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+		t.Fatalf("expected 1 proved remediation, got %+v", p.BreakTheChain)
+	}
+	if sim := Simulate(azRes, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+		t.Fatalf("expected Simulate to drop paths to 0, got %d", sim.After.TotalPaths)
+	}
+	assertCloudPathInvariants(t, azRes)
+
+	emptySQL := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		cloud.Finding{Check: cloud.Check{ID: "AZ-SQL-FIREWALL", Problem: "Azure SQL firewall rules allow all internet addresses", Fix: "Remove broad rules."}, Status: cloud.Fail, Found: "0.0.0.0/0."},
+	)}})
+	if len(emptySQL.Paths) != 1 || emptySQL.Paths[0].ID != "AP-CLOUD-AZURE-SQL-FIREWALL" {
+		t.Fatalf("expected 1 path for empty Wrong list, got %+v", emptySQL.Paths)
+	}
+	assertCloudPathInvariants(t, emptySQL)
+
+	for _, tc := range []struct{ id, problem, fix, target string }{
+		{"DO-SECUREFILE-OPEN", "Any pipeline can download a secure file", "Restrict secure file permissions.", "signing.pfx"},
+		{"DO-SECUREFILE-CHECKS", "A secure file has no approval, branch or template check", "Add an enabled approval check.", "signing.pfx"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.DevOps, "Azure DevOps", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			dp := findPath(t, res, "AP-CLOUD-DEVOPS-PIPELINE")
+			if dp.EntryVector != "cloud_identity" {
+				t.Fatalf("%s: got entry=%q, want cloud_identity", tc.id, dp.EntryVector)
+			}
+			if len(dp.BreakTheChain) != 1 || !dp.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", tc.id, dp.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{dp.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", tc.id, sim.After.TotalPaths)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+}

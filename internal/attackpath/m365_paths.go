@@ -445,5 +445,85 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fUserRisk, ok := failingM365Finding(in.M365, m365.AreaConditionalAccess, "M365-CA-USER-RISK"); ok {
+		score := 80
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:user-risk"
+		vulnID := "vuln:m365:user-risk-gap"
+		crownID := "crown:m365:user-risk-data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-M365-USER-RISK",
+			Title:           "Compromised high-risk user accounts are not blocked or forced to reset passwords",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 mailboxes, files and directory data",
+			Likelihood:      fmt.Sprintf("No enabled Conditional Access policy blocks high-risk users or forces MFA and a password change in %s.", target),
+			BusinessRisk:    "Accounts flagged with leaked credentials keep signing in without being stopped or forced to change their password.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised user account", Sublabel: "High user risk", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "No user risk policy", Sublabel: "Conditional Access", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 mailboxes, files and directory data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Keep signing in with leaked credentials", Evidence: cloudSentence(fUserRisk.CurrentValue), Exploitability: 0.85},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read email, files and directory data", Evidence: fmt.Sprintf("High-risk users are not blocked or forced to reset passwords in %s", target), Exploitability: 0.82},
+			},
+			Steps: []string{
+				fmt.Sprintf("Conditional Access in %s does not block high-risk users or require MFA and a password change.", target),
+				"An attacker signs in with credentials that Microsoft has flagged as leaked.",
+				"Because access stays open without a reset, they continue reading email and files.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fUserRisk, "Require MFA and password change or block high-risk users in Conditional Access", "m365_ca", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\" and RiskLevelDuringSignIn in~ (\"high\", \"medium\")\n| summarize SignIns=count(), DistinctIPs=dcount(IPAddress) by UserPrincipalName, RiskLevelDuringSignIn, Location",
+		})
+	}
+
+	if fReg, ok := failingM365Finding(in.M365, m365.AreaConditionalAccess, "M365-CA-REG-SECURITY-INFO"); ok {
+		score := 78
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:reg-secinfo"
+		vulnID := "vuln:m365:reg-secinfo-gap"
+		crownID := "crown:m365:reg-secinfo-accounts"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-M365-REG-SECINFO",
+			Title:           "Security info registration in Microsoft Entra ID is not protected by Conditional Access",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Staff accounts and MFA methods in Microsoft Entra ID",
+			Likelihood:      fmt.Sprintf("No enabled Conditional Access policy protects security info registration in %s.", target),
+			BusinessRisk:    "An attacker with a stolen password can enrol their own MFA device and lock out the real user.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Persistence"},
+			MITRETechniques: []string{"T1078.004", "T1098"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A stolen staff password", Sublabel: "Without managed device check", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Unprotected MFA registration", Sublabel: "Conditional Access", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Staff accounts and MFA methods in Microsoft Entra ID", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Open security info registration", Evidence: cloudSentence(fReg.CurrentValue), Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Register an attacker-controlled MFA method", Evidence: fmt.Sprintf("Security info registration is unprotected in %s", target), Exploitability: 0.78},
+			},
+			Steps: []string{
+				fmt.Sprintf("Conditional Access in %s does not require MFA or a managed device to register security info.", target),
+				"An attacker signs in with a stolen password and enrols their own authenticator app or phone.",
+				"They use that method to pass MFA prompts persistently on the account.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fReg, "Protect security info registration with MFA or a managed device in Conditional Access", "m365_ca", "E8-MFA / ISM-1872"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(14d)\n| where OperationName in (\"User registered security info\", \"User registered all required security info\", \"Admin registered security info\")\n| extend Actor = tostring(InitiatedBy.user.userPrincipalName), IP = tostring(InitiatedBy.user.ipAddress)\n| project TimeGenerated, OperationName, Actor, IP, TargetResources, Result",
+		})
+	}
+
 	return paths
 }
