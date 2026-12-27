@@ -31,7 +31,7 @@ var (
 		Fix: "Under Global permissions, take Public out of Browse users and groups.", Learn: "https://support.atlassian.com/jira-cloud-administration/docs/manage-global-permissions/"}
 	jiraWrite = Check{ID: "AT-JIRA-WRITE", Service: Atlassian, Area: "Jira", Severity: "high", Title: "Only people who sign in can write in Jira", Problem: "Anyone can write in Jira",
 		Why: "Strangers can fill a project with spam, or leave a link that your own people trust.",
-		Fix: "In the permission scheme of the project, take Public out of Create work items and Add comments. Use a customer portal or a form for requests from outside.", Learn: "https://support.atlassian.com/jira-cloud-administration/docs/manage-project-permissions/"}
+		Fix: "In the permission scheme of the project, take Public out of Create work items. Use a customer portal or a form for requests from outside.", Learn: "https://support.atlassian.com/jira-cloud-administration/docs/manage-project-permissions/"}
 	confluenceSpaces = Check{ID: "AT-CONFLUENCE-SPACES", Service: Atlassian, Area: "Confluence", Severity: "critical", Title: "Confluence spaces are only for people who sign in", Problem: "Anyone can read Confluence spaces",
 		Why: "Pages hold procedures, network plans and often passwords. Search engines can find the public ones.",
 		Fix: "In the settings of the space, turn off anonymous access. For the whole site, do that under Global permissions.", Learn: "https://support.atlassian.com/confluence-cloud/docs/make-a-space-public/"}
@@ -99,9 +99,10 @@ func readAtlassian(ctx context.Context, client *http.Client, site string, now ti
 	list := func(path string) ([]Resource, int, error) {
 		var page jiraPage
 		if err := ask(path, &page); err != nil {
+			// Jira documents this answer for when it found none. Any other refusal can come from something in between.
 			var no *refusal
-			if errors.As(err, &no) && (no.status == http.StatusUnauthorized || no.status == http.StatusForbidden || no.status == http.StatusNotFound) {
-				return nil, 0, nil // strangers get nothing
+			if errors.As(err, &no) && no.status == http.StatusNotFound {
+				return nil, 0, nil
 			}
 			return nil, 0, err
 		}
@@ -149,58 +150,75 @@ func strangers(ask func(string, any) error) []Finding {
 			Have bool   `json:"havePermission"`
 		} `json:"permissions"`
 	}
-	err := ask("/rest/api/3/mypermissions?permissions=USER_PICKER,CREATE_ISSUES,ADD_COMMENTS", &may)
-	var no *refusal
-	if errors.As(err, &no) && (no.status == http.StatusUnauthorized || no.status == http.StatusForbidden) {
-		err, may.Permissions = nil, nil
-	} else if err == nil && len(may.Permissions) == 0 {
-		err = errors.New("it did not say what strangers may do")
-	}
-	look := func(c Check, keys ...string) Finding {
+	err := ask("/rest/api/3/mypermissions?permissions=USER_PICKER,CREATE_ISSUES", &may)
+	look := func(c Check, key string) Finding {
 		f := Finding{Check: c, Wrong: []Resource{}, Unsure: []Resource{}, Status: Pass, Found: "Jira says that strangers may not."}
-		if err != nil {
+		p, says := may.Permissions[key]
+		switch {
+		case err != nil:
 			f.Status, f.Found = NotKnown, fmt.Sprintf("Numbat could not ask: %v.", err)
-			return f
+		case !says:
+			f.Status, f.Found = NotKnown, "Jira did not say."
+		case p.Have:
+			f.Status, f.Found = Fail, "Jira says that strangers may."
+			f.Wrong, f.WrongTotal = []Resource{{ID: key, Name: cmp.Or(p.Name, key), Where: "Public"}}, 1
 		}
-		for _, k := range keys {
-			if p := may.Permissions[k]; p.Have {
-				f.Status, f.Found = Fail, "Jira says that strangers may."
-				f.Wrong = append(f.Wrong, Resource{ID: k, Name: cmp.Or(p.Name, k), Where: "Public"})
-			}
-		}
-		f.WrongTotal = len(f.Wrong)
 		return f
 	}
-	return []Finding{look(jiraPeople, "USER_PICKER"), look(jiraWrite, "CREATE_ISSUES", "ADD_COMMENTS")}
+	write := look(jiraWrite, "CREATE_ISSUES")
+	if write.Status == Fail {
+		// Jira does not say where, and a public form for customers is meant to work like this.
+		write.Status, write.Found = NotKnown, "Jira says that strangers may, in at least one project. That is right for a customer portal that everybody can use, and for nothing else."
+		write.Unsure, write.UnsureTotal, write.Wrong, write.WrongTotal = write.Wrong, 1, []Resource{}, 0
+	}
+	return []Finding{look(jiraPeople, "USER_PICKER"), write}
 }
 
 // confluence asks for the spaces that a stranger can see. A list is proof. A refusal is not, because Atlassian does not say
 // that this question is answered without a sign-in when there are public spaces.
 func confluence(ask func(string, any) error, site string) Finding {
-	var page struct {
-		Results []struct {
-			ID   string `json:"id"`
-			Key  string `json:"key"`
-			Name string `json:"name"`
-		} `json:"results"`
-	}
-	err := ask("/wiki/api/v2/spaces?limit=250&status=current", &page)
-	var no *refusal
-	if errors.As(err, &no) {
-		f := exposed(confluenceSpaces, nil, nil, 0, "")
-		switch no.status {
-		case http.StatusNotFound:
-			f.Status, f.Found = Nothing, "There is no Confluence at this address."
-			return f
-		case http.StatusUnauthorized, http.StatusForbidden:
-			f.Status = NotKnown
-			f.Found = fmt.Sprintf("Confluence asked for a sign-in, which does not prove that no space is public. Open %s/wiki/spaces in a private window to be sure.", site)
-			return f
+	var out []Resource
+	for _, status := range []string{"current", "archived"} { // people can still read an archived one
+		for path := "/wiki/api/v2/spaces?limit=250&status=" + status; path != ""; {
+			var page struct {
+				Results []struct {
+					ID   string `json:"id"`
+					Key  string `json:"key"`
+					Name string `json:"name"`
+				} `json:"results"`
+				Links struct {
+					Next string `json:"next"`
+				} `json:"_links"`
+			}
+			err := ask(path, &page)
+			var no *refusal
+			if errors.As(err, &no) && len(out) == 0 {
+				f := exposed(confluenceSpaces, nil, nil, 0, "")
+				switch no.status {
+				case http.StatusNotFound:
+					f.Status, f.Found = Nothing, "There is no Confluence at this address."
+					return f
+				case http.StatusUnauthorized, http.StatusForbidden:
+					f.Status = NotKnown
+					f.Found = fmt.Sprintf("Confluence asked for a sign-in, which does not prove that no space is public. Open %s/wiki/spaces in a private window to be sure.", site)
+					return f
+				}
+			}
+			if err != nil {
+				return partly(exposed(confluenceSpaces, nil, out, len(out), ""), err)
+			}
+			for _, s := range page.Results {
+				r := Resource{ID: s.ID, Name: s.Name, Where: s.Key}
+				if status == "archived" {
+					r.Note = "It is archived, and can still be read"
+				}
+				out = append(out, r)
+			}
+			path = ""
+			if next := page.Links.Next; strings.HasPrefix(next, "/wiki/api/v2/spaces?") && len(page.Results) > 0 && len(out) < 10_000 {
+				path = next
+			}
 		}
 	}
-	var out []Resource
-	for _, s := range page.Results {
-		out = append(out, Resource{ID: s.ID, Name: s.Name, Where: s.Key})
-	}
-	return exposed(confluenceSpaces, err, out, len(out), "Numbat asked without signing in, and no space was listed.")
+	return exposed(confluenceSpaces, nil, out, len(out), "Numbat asked without signing in, and no space was listed.")
 }

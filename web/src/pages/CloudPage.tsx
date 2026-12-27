@@ -97,7 +97,8 @@ function Results({ service }: { service: CloudService }) {
     <div className="space-y-8 text-sm">
       <div>
         <h2 className={heading}>
-          {service.name}: {checked === 0 ? 'nothing could be checked' : failed.length === 0 ? `all ${checked} checks pass` : `${failed.length} of ${checked} checks need attention`}
+          {service.name}: {checked === 0 ? 'nothing could be checked' : failed.length === 0 ? `${checked} of ${checked + unknown.length} checks pass` : `${failed.length} of ${checked + unknown.length} checks need attention`}
+          {checked > 0 && unknown.length > 0 && `, and ${unknown.length} ${unknown.length === 1 ? 'is' : 'are'} not known`}
         </h2>
         <p className="mt-0.5 text-ink-2">
           {snap.scope.length > 3 ? `${snap.scope.slice(0, 3).join(', ')} and ${formatNumber(snap.scope.length - 3)} more` : snap.scope.join(', ')}. Read {formatShortDate(snap.synced_at)}.
@@ -111,6 +112,7 @@ function Results({ service }: { service: CloudService }) {
           <Rows list={unknown} />
         </section>
       )}
+      {snap.unread?.recommendations && <p className="text-ink-2">What Defender for Cloud recommends could not be read: {snap.unread.recommendations}.</p>}
       {snap.advice.length > 0 && (
         <section>
           <h3 className={heading}>What Defender for Cloud recommends</h3>
@@ -161,6 +163,8 @@ export function CloudPage({ principal }: { principal: Principal }) {
       setServices((await api.readCloud()).services)
     } catch (e) {
       setProblem(e instanceof Error ? e.message : 'The cloud services could not be read.')
+      // One of them failed. The others may have been read.
+      await api.cloud().then((d) => setServices(d.services)).catch(() => undefined)
     } finally {
       setReading(false)
     }

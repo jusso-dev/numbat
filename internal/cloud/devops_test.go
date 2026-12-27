@@ -1,6 +1,7 @@
 package cloud
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -66,6 +67,11 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 		"public":                      {"/agency/_apis/projects", list(`{"id":"p1","name":"Portal","visibility":"public"}`), devopsPublic.ID, Fail},
 		"it does not say":             {"/agency/_apis/projects", list(`{"id":"p1","name":"Portal"}`), devopsPublic.ID, NotKnown},
 		"reviewed":                    {"", "", devopsReview.ID, Pass},
+		"nothing is listed":           {"~git/repositories", list(), devopsReview.ID, NotKnown},
+		"the last pusher approves":    {"", "", devopsLastPush.ID, Fail},
+		"the last pusher does not":    {policies, list(strings.Replace(reviewers(main, ""), `"creatorVoteCounts":false`, `"creatorVoteCounts":false,"blockLastPusherVote":true`, 1)), devopsLastPush.ID, Pass},
+		"two people approve":          {policies, list(strings.Replace(reviewers(main, ""), `"minimumApproverCount":1`, `"minimumApproverCount":2`, 1)), devopsLastPush.ID, Pass},
+		"there are no reviewers":      {policies, list(), devopsLastPush.ID, Nothing},
 		"no policy":                   {policies, list(), devopsReview.ID, Fail},
 		"for all repositories":        {policies, list(reviewers(`{"refName":"refs/heads/main","matchKind":"Exact","repositoryId":null}`, "")), devopsReview.ID, Pass},
 		"for default branches":        {policies, list(reviewers(`{"refName":null,"matchKind":"DefaultBranch","repositoryId":null}`, "")), devopsReview.ID, Pass},
@@ -91,6 +97,7 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 		"forks are not built":         {"", "", devopsForks.ID, Pass},
 		"forks get secrets":           {settings, `{"buildsEnabledForForks":true,"enforceNoAccessToSecretsFromForks":false}`, devopsForks.ID, Fail},
 		"forks get none":              {settings, `{"buildsEnabledForForks":true,"enforceNoAccessToSecretsFromForks":true}`, devopsForks.ID, Pass},
+		"each pipeline decides":       {settings, `{"buildsEnabledForForks":true,"enforceNoAccessToSecretsFromForks":true,"forkProtectionEnabled":false}`, devopsForks.ID, NotKnown},
 		"nobody knows about forks":    {settings, `{}`, devopsForks.ID, NotKnown},
 		"pipelines stay at home":      {"", "", devopsScope.ID, Pass},
 		"releases do not":             {settings, `{"enforceJobAuthScope":true,"enforceJobAuthScopeForReleases":false,"enforceReferencedRepoScopedToken":true}`, devopsScope.ID, Fail},
@@ -110,6 +117,38 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 				t.Error("the finding has the password in it")
 			}
 		}
+	}
+}
+
+func TestAPasswordIsKnownByItsName(t *testing.T) {
+	for name, want := range map[string]bool{
+		"DB_PASSWORD": true, "DB_PASS": true, "adminPwd": true, "GITHUB_PAT": true, "STORAGE_ACCOUNT_KEY": true, "apiKey": true, "SonarToken": true, "ConnectionString": true, "client-secret": true,
+		"KEYVAULT_SECRET_NAME": false, "PASSWORD_MIN_LENGTH": false, "token_url": false, "PATH": false, "compass": false, "region": false, "secretUri": false, "KEYBOARD": false,
+	} {
+		v := devopsVariables{}
+		_ = json.Unmarshal([]byte(`{"variables":{"`+name+`":{"value":"x"}}}`), &v)
+		if got := len(v.exposed()) == 1; got != want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// The second page starts where a header says.
+func TestEveryPageIsRead(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("continuationToken") == "" {
+			w.Header().Set("x-ms-continuationtoken", "a b&c")
+			_, _ = fmt.Fprint(w, `{"value":[{"id":1,"name":"first"}]}`)
+			return
+		}
+		if r.URL.Query().Get("continuationToken") != "a b&c" {
+			t.Errorf("%s", r.URL)
+		}
+		_, _ = fmt.Fprint(w, `{"value":[{"id":2,"name":"second"}]}`)
+	}))
+	defer srv.Close()
+	if got, err := every[devopsVariables](t.Context(), srv.Client(), srv.URL+"/x?api-version=7.1", nil); err != nil || len(got) != 2 {
+		t.Errorf("%v, %+v", err, got)
 	}
 }
 

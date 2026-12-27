@@ -19,7 +19,8 @@ func site(t *testing.T, answers map[string]string) string {
 		"/rest/api/3/filter/search":    `{"total":0,"values":[]}`,
 		"/rest/api/3/dashboard/search": `{"total":1,"values":[{"id":"10000","name":"Default dashboard","systemDashboard":true}]}`,
 		"/rest/api/3/mypermissions":    `{"permissions":{"USER_PICKER":{"havePermission":false},"CREATE_ISSUES":{"havePermission":false},"ADD_COMMENTS":{"havePermission":false}}}`,
-		"/wiki/api/v2/spaces":          `401`,
+		"/wiki/api/v2/spaces":          `{"results":[]}`,
+		"/wiki/api/v2/spaces?cursor=2": `{"results":[{"id":"9","key":"X","name":"The last one"}]}`,
 	}
 	for k, v := range answers {
 		base[k] = v
@@ -29,6 +30,11 @@ func site(t *testing.T, answers map[string]string) string {
 			t.Errorf("a stranger only reads, and has no sign-in: %s %s", r.Method, r.URL)
 		}
 		answer, ok := base[r.URL.Path]
+		for _, k := range []string{"status=" + r.URL.Query().Get("status"), "cursor=" + r.URL.Query().Get("cursor")} {
+			if a, special := base[r.URL.Path+"?"+k]; special && !strings.HasSuffix(k, "=") {
+				answer = a
+			}
+		}
 		var status int
 		if _, err := fmt.Sscanf(answer, "%d", &status); err == nil {
 			w.WriteHeader(status)
@@ -51,16 +57,20 @@ func TestJiraIsAskedAsAStranger(t *testing.T) {
 		"nothing is open":          {"", "", jiraProjects.ID, Pass, "got nothing"},
 		"a public project":         {"/rest/api/3/project/search", `{"total":70,"values":[{"id":"1","key":"HR","name":"People"}]}`, jiraProjects.ID, Fail, "70 of them"},
 		"no project was found":     {"/rest/api/3/project/search", "404", jiraProjects.ID, Pass, "got nothing"},
-		"it asks for a sign-in":    {"/rest/api/3/project/search", "401", jiraProjects.ID, Pass, "got nothing"},
+		"it asks for a sign-in":    {"/rest/api/3/project/search", "401", jiraProjects.ID, NotKnown, "could not ask"},
+		"something is in between":  {"/rest/api/3/filter/search", "403", jiraFilters.ID, NotKnown, "could not ask"},
+		"and nobody knows":         {"/rest/api/3/mypermissions", "403", jiraPeople.ID, NotKnown, "could not ask"},
 		"it is broken":             {"/rest/api/3/project/search", "500", jiraProjects.ID, NotKnown, "could not ask"},
 		"a public search":          {"/rest/api/3/filter/search", `{"total":1,"values":[{"id":"9","name":"Incidents","owner":{"displayName":"Sam"}}]}`, jiraFilters.ID, Fail, "read it without"},
 		"the dashboard of Jira":    {"", "", jiraDashboards.ID, Pass, "got nothing"},
 		"a dashboard of your own":  {"/rest/api/3/dashboard/search", `{"total":2,"values":[{"id":"1","systemDashboard":true},{"id":"2","name":"Security"}]}`, jiraDashboards.ID, Fail, "read it without"},
 		"strangers find people":    {"/rest/api/3/mypermissions", may("USER_PICKER"), jiraPeople.ID, Fail, "strangers may"},
-		"strangers write":          {"/rest/api/3/mypermissions", may("ADD_COMMENTS"), jiraWrite.ID, Fail, "strangers may"},
-		"strangers only write":     {"/rest/api/3/mypermissions", may("ADD_COMMENTS"), jiraPeople.ID, Pass, "may not"},
+		"strangers write":          {"/rest/api/3/mypermissions", may("CREATE_ISSUES"), jiraWrite.ID, NotKnown, "customer portal"},
+		"strangers only write":     {"/rest/api/3/mypermissions", `{"permissions":{"USER_PICKER":{"havePermission":false},"CREATE_ISSUES":{"havePermission":true}}}`, jiraPeople.ID, Pass, "may not"},
 		"it says nothing about it": {"/rest/api/3/mypermissions", `{}`, jiraPeople.ID, NotKnown, "did not say"},
-		"public spaces":            {"/wiki/api/v2/spaces", `{"results":[{"id":"5","key":"IT","name":"Runbooks"},{"id":"6","key":"HR","name":"People"}]}`, confluenceSpaces.ID, Fail, "2 of them"},
+		"public spaces":            {"/wiki/api/v2/spaces?status=current", `{"results":[{"id":"5","key":"IT","name":"Runbooks"},{"id":"6","key":"HR","name":"People"}]}`, confluenceSpaces.ID, Fail, "2 of them"},
+		"an archived one":          {"/wiki/api/v2/spaces?status=archived", `{"results":[{"id":"5","key":"OLD","name":"Old runbooks"}]}`, confluenceSpaces.ID, Fail, "read it without"},
+		"more than one page":       {"/wiki/api/v2/spaces?status=current", `{"results":[{"id":"5","key":"IT","name":"Runbooks"}],"_links":{"next":"/wiki/api/v2/spaces?limit=250&status=current&cursor=2"}}`, confluenceSpaces.ID, Fail, "2 of them"},
 		"no public spaces":         {"/wiki/api/v2/spaces", `{"results":[]}`, confluenceSpaces.ID, Pass, "no space was listed"},
 		"Confluence refuses":       {"/wiki/api/v2/spaces", "401", confluenceSpaces.ID, NotKnown, "does not prove"},
 		"there is no Confluence":   {"/wiki/api/v2/spaces", "404", confluenceSpaces.ID, Nothing, "no Confluence"},

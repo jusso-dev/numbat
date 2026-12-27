@@ -38,13 +38,22 @@ func (e *refusal) Error() string {
 	return fmt.Sprintf("it answered HTTP %d", e.status)
 }
 
+// errPart is for a list that did not come in full.
+var errPart = errors.New("only a part of the list came")
+
 // call asks for something and decodes the answer. It waits and tries again when a service is busy.
 func call(ctx context.Context, client *http.Client, method, address string, header map[string]string, body []byte, into any) error {
+	_, err := callFor(ctx, client, method, address, header, body, into)
+	return err
+}
+
+// callFor is call, for who needs the headers of the answer as well.
+func callFor(ctx context.Context, client *http.Client, method, address string, header map[string]string, body []byte, into any) (http.Header, error) {
 	var last error
 	for attempt := range 4 {
 		req, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(body))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		req.Header.Set("Accept", "application/json")
 		for k, v := range header {
@@ -63,9 +72,9 @@ func call(ctx context.Context, client *http.Client, method, address string, head
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK && readErr == nil {
 				if err := json.Unmarshal(raw, into); err != nil {
-					return errors.New("its answer could not be understood")
+					return nil, errors.New("its answer could not be understood")
 				}
-				return nil
+				return resp.Header, nil
 			}
 			var problem struct {
 				Error struct {
@@ -76,7 +85,7 @@ func call(ctx context.Context, client *http.Client, method, address string, head
 			says, _, _ := strings.Cut(problem.Error.Message, "\n")
 			last = &refusal{resp.StatusCode, strings.TrimSuffix(says[:min(200, len(says))], ".")}
 			if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 && readErr == nil {
-				return last
+				return nil, last
 			}
 			if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 && s <= 60 {
 				wait = time.Duration(s) * time.Second
@@ -84,11 +93,11 @@ func call(ctx context.Context, client *http.Client, method, address string, head
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(wait):
 		}
 	}
-	return last
+	return nil, last
 }
 
 // retryAfter is the first wait. Tests make it shorter.
@@ -154,11 +163,11 @@ func (c AzureConfig) querier(ctx context.Context, client *http.Client) (graphQue
 			all = append(all, page.Data...)
 			if skip = page.Skip; skip == "" {
 				if page.Truncated == "true" {
-					return nil, errors.New("Azure only sent a part of them")
+					return nil, errPart
 				}
 				return all, nil
 			}
 		}
-		return nil, errors.New("there are too many of them")
+		return nil, errPart
 	}, nil
 }

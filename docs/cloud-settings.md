@@ -1,6 +1,6 @@
 # Cloud settings
 
-Most break-ins to cloud services do not need a vulnerability. They need a setting that somebody left open. Numbat reads how your services are set up once a day, and shows what lets more people in than it should: **Cloud settings**, in the console.
+Most break-ins to cloud services do not need a vulnerability. They need a setting that somebody left open. Numbat reads how your services are set up every six hours, and shows what lets more people in than it should: **Cloud settings**, in the console.
 
 It only reads. It never changes a setting, and has no permission to.
 
@@ -17,23 +17,25 @@ Numbat checks:
 
 | Area | What should be true |
 | --- | --- |
-| Network | Remote access, databases and file shares are not open to the internet |
+| Network | No network security group lets the internet reach remote access, databases or file shares |
 | Storage | No anonymous access, encrypted connections only, and access limited to the networks that need it. Nothing opens with a key |
 | Secrets | Deleted secrets can always be brought back, and key vaults only answer the networks that need them |
-| Databases | SQL servers cannot be reached from the internet, and only accept sign-ins from Entra ID |
+| Databases | SQL servers have no public address, and only accept sign-ins from Entra ID |
 | Containers | Images cannot be downloaded without signing in, and registries have no shared administrator |
 | Web apps | Only encrypted connections |
 | Access | No more than three owners for each subscription, and no app among them |
-| Defender for Cloud | The plan is on for each kind of resource that you run |
+| Defender for Cloud | The plan is on for the servers, storage, key vaults, SQL servers, web apps and containers that you run. Other plans are not checked |
 
 It also lists what Defender for Cloud itself recommends.
 
 ### How it is judged
 
 - **What does not say is not counted as good.** A storage account can have no value for anonymous access, and an older one may then allow it. [Microsoft's own script](https://learn.microsoft.com/azure/storage/blobs/anonymous-read-access-prevent) lists those with the open ones. Numbat shows them as not known, so that you look at them.
-- **Rules for the network are read in order.** Azure uses the first one that fits, so a rule that blocks can come before one that allows. A security group that nothing uses opens nothing.
+- **Rules for the network are read in order.** Azure uses the first one that fits, so a rule that blocks can come before one that allows. It only counts if it blocks everybody, for everything behind the group. A security group that nothing uses opens nothing.
+- **Each network security group is judged by itself.** Something else can still stand in the way: a second group, a firewall, or a machine that has no public address. The other way around, Numbat does not look for machines without any security group, or for rules of Azure Firewall and Virtual Network Manager that let the internet in.
+- **A group of people counts as one owner.** Numbat cannot see who is in it, so it asks you to look. People who can become an owner through Privileged Identity Management, and are not one now, are not counted.
 - **If Numbat cannot see a single subscription, it says so.** It does not show an empty list as good news.
-- Firewall rules inside SQL servers, and rules of Azure Firewall, are not read. A server that is shown as open to the internet can still have those in front of it.
+- **Firewall rules inside SQL servers are not read.** A server with a public address can still have those in front of it.
 
 ## Azure DevOps
 
@@ -48,13 +50,13 @@ Numbat checks that:
 | Area | What should be true |
 | --- | --- |
 | Projects | No project is public |
-| Code | Somebody else approves every change to the default branch of each repository |
+| Code | Every change to the default branch of a repository needs a reviewer, and whoever changed it last cannot be the one who approves it |
 | Connections | Each pipeline has to be allowed to use a service connection, and connections to Azure have no stored secret |
 | Pipelines | Pipelines only reach their own project and the repositories that they name, builds of forks get no secrets, and nobody can slip commands into a pipeline |
 | Variables | Nothing in a variable group that is named like a password can be read |
 
-- A branch policy only counts when it stops a change, and when people cannot approve their own.
-- Azure DevOps only lists the service connections and variable groups that the app may see. Numbat says "that the app can see" for that reason.
+- A branch policy only counts when it stops a change, and when people cannot approve a pull request that they opened. Who may bypass the policies is not checked.
+- Azure DevOps only lists what the app may see, and does not say that there is more. Numbat says "that the app can see" for that reason. If it lists no repository at all, the result is not known.
 - To find passwords, Numbat looks at the name of a variable, and at whether it is locked. It never keeps or shows the value.
 - Policies of the whole organisation, under **Organisation settings**, **Policies**, are not checked yet.
 
@@ -62,14 +64,14 @@ Numbat checks that:
 
 Set `NUMBAT_ATLASSIAN_SITE` to the address of your site, such as `https://agency.atlassian.net`, and restart the server. Allow HTTPS to that address.
 
-There is no account and no token. Numbat asks **without signing in**, once a day, and reports what it gets, because anybody on the internet gets the same:
+There is no account and no token. Numbat asks **without signing in**, every six hours, and reports what it gets, because anybody on the internet gets the same:
 
 - Projects, saved searches and dashboards in Jira
-- Whether strangers can look up your staff, create work items or add comments
-- Spaces in Confluence
+- Whether strangers can look up your staff or create work items
+- Spaces in Confluence, also archived ones, because people can still read those
 
 It only reads names. It does not open work items or pages.
 
-- **Jira says that it answers these questions without a sign-in**, so getting nothing means that nothing is open.
+- **Jira documents that it answers these questions without a sign-in**, so an empty list means that nothing of the kind is public. If it refuses instead, something may be in between, and the result is not known.
 - **Confluence does not say that.** A list of spaces is proof that they are public. If it asks for a sign-in, Numbat shows the result as not known, and tells you how to look yourself.
 - If your site only accepts some networks, strangers elsewhere may see less than Numbat does.

@@ -529,6 +529,8 @@ export interface CloudService {
     synced_at: string
     scope: string[]
     findings: CloudFinding[]
+    /** The parts that could not be read, and why. */
+    unread?: Record<string, string>
     advice: Array<{ title: string; severity: 'high' | 'medium' | 'low'; resources: number }>
   } | null
 }

@@ -23,9 +23,12 @@ var (
 	devopsPublic = Check{ID: "DO-PROJECT-PUBLIC", Service: DevOps, Area: "Projects", Severity: "critical", Title: "Projects are only for people who sign in", Problem: "Anyone can read a project",
 		Why: "Its code, work items and build results are on the internet, with whatever somebody left in them.",
 		Fix: "In the project, under Project settings, Overview, change the visibility to private.", Learn: "https://learn.microsoft.com/azure/devops/organizations/projects/make-project-public"}
-	devopsReview = Check{ID: "DO-REPO-REVIEW", Service: DevOps, Area: "Code", Severity: "high", Title: "Somebody else approves every change to the main branch", Problem: "One person can change the main branch alone",
+	devopsReview = Check{ID: "DO-REPO-REVIEW", Service: DevOps, Area: "Code", Severity: "high", Title: "Every change to the main branch needs a reviewer", Problem: "The main branch can be changed without a reviewer",
 		Why: "One stolen account is then enough to put an attacker's code into what you run.",
 		Fix: "In the branch policies of the default branch, require at least one reviewer, and do not let people approve their own changes.", Learn: "https://learn.microsoft.com/azure/devops/repos/git/branch-policies#require-a-minimum-number-of-reviewers"}
+	devopsLastPush = Check{ID: "DO-REPO-LAST-PUSH", Service: DevOps, Area: "Code", Severity: "medium", Title: "Whoever changed something last cannot approve it", Problem: "Whoever changed something last can approve it",
+		Why: "With one stolen account, somebody can add their code to the pull request of a colleague, and then approve it.",
+		Fix: "In the branch policies of the default branch, prohibit the most recent pusher from approving their own changes, or require two reviewers.", Learn: "https://learn.microsoft.com/azure/devops/repos/git/branch-policies#require-a-minimum-number-of-reviewers"}
 	devopsConnections = Check{ID: "DO-CONNECTION-OPEN", Service: DevOps, Area: "Connections", Severity: "high", Title: "A pipeline has to be allowed to use a service connection", Problem: "Any pipeline can use a service connection",
 		Why: "Whoever can add a pipeline can then reach whatever the connection opens, such as your Azure subscription.",
 		Fix: "In the service connection, under Security, restrict the permission. Then allow the pipelines that need it.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/library/service-endpoints"}
@@ -75,6 +78,7 @@ type devopsSettings struct {
 	CleanArguments *bool `json:"enableShellTasksArgsSanitizing"`
 	Forks          *bool `json:"buildsEnabledForForks"`
 	NoForkSecrets  *bool `json:"enforceNoAccessToSecretsFromForks"`
+	ForkLimits     *bool `json:"forkProtectionEnabled"` // without it, each pipeline decides
 }
 
 type devopsConnection struct {
@@ -89,12 +93,16 @@ type devopsConnection struct {
 }
 
 type devopsRepository struct {
-	project   string
-	protected bool
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Default   string `json:"defaultBranch"`
-	Disabled  bool   `json:"isDisabled"`
+	project            string
+	reviewed, separate bool   // somebody has to approve a change, and that cannot be who made it last
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	Default            string `json:"defaultBranch"`
+	Disabled           bool   `json:"isDisabled"`
+}
+
+func (r *devopsRepository) at() Resource {
+	return Resource{ID: r.ID, Name: r.Name, Where: r.project, Note: strings.TrimPrefix(r.Default, "refs/heads/")}
 }
 
 type devopsVariables struct {
@@ -115,9 +123,10 @@ type devopsPolicy struct {
 		ID string `json:"id"`
 	} `json:"type"`
 	Settings struct {
-		Approvers int  `json:"minimumApproverCount"`
-		OwnCounts bool `json:"creatorVoteCounts"`
-		Scope     []struct {
+		Approvers  int  `json:"minimumApproverCount"`
+		OwnCounts  bool `json:"creatorVoteCounts"`
+		NoLastPush bool `json:"blockLastPusherVote"`
+		Scope      []struct {
 			Ref        string  `json:"refName"`
 			Match      string  `json:"matchKind"`
 			Repository *string `json:"repositoryId"`
@@ -125,7 +134,8 @@ type devopsPolicy struct {
 	} `json:"settings"`
 }
 
-// protects reports whether a policy makes somebody else approve every change to the default branch of a repository.
+// protects reports whether a policy asks for an approval of every pull request to the default branch of a repository, by somebody
+// who did not open it.
 func (p *devopsPolicy) protects(r *devopsRepository) bool {
 	if !p.Enabled || !p.Blocking || p.Deleted || p.Type.ID != reviewersPolicy || p.Settings.Approvers < 1 || p.Settings.OwnCounts {
 		return false
@@ -151,14 +161,17 @@ func (p *devopsPolicy) protects(r *devopsRepository) bool {
 }
 
 // secretName is what people call a variable that should be secret.
-var secretName = regexp.MustCompile(`(?i)passw|pwd|secret|api[-_.]?key|access[-_.]?key|private[-_.]?key|connection[-_.]?string|\btoken\b|[-_.a-z]token$`)
+var secretName = regexp.MustCompile(`(?i)passw|passphrase|pwd|secret|(?:api|access|private|account|storage|shared|sas|signing|encryption)[-_.]?key|connection[-_.]?string|(?:^|[-_.])(?:pass|pat|sas)$|token$`)
+
+// aboutSecret is the end of a name that is about a password, and not one.
+var aboutSecret = regexp.MustCompile(`(?i)(?:name|id|length|uri|url|path|version|expiry|expires|count|enabled|policy|file|scope)$`)
 
 func (v *devopsVariables) exposed() []string {
 	var out []string
 	for name, x := range v.Variables {
 		value := strings.Trim(string(x.Value), `"`)
 		// One that refers to another variable gives nothing away.
-		if !x.Secret && value != "" && value != "null" && !strings.HasPrefix(value, "$(") && secretName.MatchString(name) {
+		if !x.Secret && value != "" && value != "null" && !strings.HasPrefix(value, "$(") && secretName.MatchString(name) && !aboutSecret.MatchString(name) {
 			out = append(out, name)
 		}
 	}
@@ -173,21 +186,13 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 		return nil, fmt.Errorf("signing in to Azure DevOps failed: %w", err)
 	}
 	base := cmp.Or(config.BaseURL, "https://dev.azure.com") + "/" + url.PathEscape(config.Organisation)
+	header := map[string]string{"Authorization": "Bearer " + token}
 	ask := func(path string, into any) error {
-		return call(ctx, client, http.MethodGet, base+path, map[string]string{"Authorization": "Bearer " + token}, nil, into)
+		return call(ctx, client, http.MethodGet, base+path, header, nil, into)
 	}
-	var projects []devopsProject
-	for skip := 0; ; {
-		var page struct {
-			Value []devopsProject `json:"value"`
-		}
-		if err := ask(fmt.Sprintf("/_apis/projects?$top=200&$skip=%d&api-version=7.1", skip), &page); err != nil {
-			return nil, fmt.Errorf("the projects of %s could not be listed: %w", config.Organisation, err)
-		}
-		projects = append(projects, page.Value...)
-		if skip += len(page.Value); len(page.Value) < 200 {
-			break
-		}
+	projects, err := every[devopsProject](ctx, client, base+"/_apis/projects?$top=200&api-version=7.1", header)
+	if err != nil {
+		return nil, fmt.Errorf("the projects of %s could not be listed: %w", config.Organisation, err)
 	}
 	if len(projects) == 0 {
 		return nil, errors.New("the app cannot see any project in " + config.Organisation + ". Add it to the organisation, with Basic access, as a Reader of each project")
@@ -210,11 +215,9 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 			d.settings = append(d.settings, settings)
 		}
 
-		var connections struct {
-			Value []devopsConnection `json:"value"`
-		}
-		fail("service connections", ask(in+"serviceendpoint/endpoints?api-version=7.1", &connections))
-		for _, c := range connections.Value {
+		connections, err := every[devopsConnection](ctx, client, base+in+"serviceendpoint/endpoints?api-version=7.1", header)
+		fail("service connections", err)
+		for _, c := range connections {
 			c.project, c.projectID = p.Name, p.ID
 			var may struct {
 				All *struct {
@@ -228,29 +231,30 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 			d.connections = append(d.connections, c)
 		}
 
-		var groups struct {
-			Value []devopsVariables `json:"value"`
-		}
-		fail("variable groups", ask(in+"distributedtask/variablegroups?api-version=7.1", &groups))
-		for _, g := range groups.Value {
+		groups, err := every[devopsVariables](ctx, client, base+in+"distributedtask/variablegroups?api-version=7.1", header)
+		fail("variable groups", err)
+		for _, g := range groups {
 			g.project = p.Name
 			d.variables = append(d.variables, g)
 		}
 
-		var repositories struct {
-			Value []devopsRepository `json:"value"`
+		repositories, err := every[devopsRepository](ctx, client, base+in+"git/repositories?api-version=7.1", header)
+		if err == nil && len(repositories) == 0 {
+			err = errors.New("no repository was listed, and the app may not be allowed to see them") // it does not say so itself
 		}
-		var policies struct {
-			Value []devopsPolicy `json:"value"`
-		}
-		err = errors.Join(ask(in+"git/repositories?api-version=7.1", &repositories), ask(in+"policy/configurations?$top=1000&api-version=7.1", &policies))
+		policies, policyErr := every[devopsPolicy](ctx, client, base+in+"policy/configurations?api-version=7.1", header)
+		err = cmp.Or(err, policyErr)
 		if fail("repositories", err); err == nil {
-			for _, r := range repositories.Value {
+			for _, r := range repositories {
 				if r.Disabled || r.Default == "" {
 					continue // nobody can change one that is off, and an empty one has no main branch
 				}
 				r.project = p.Name
-				r.protected = slices.ContainsFunc(policies.Value, func(x devopsPolicy) bool { return x.protects(&r) })
+				for i := range policies {
+					if x := &policies[i]; x.protects(&r) {
+						r.reviewed, r.separate = true, r.separate || x.Settings.NoLastPush || x.Settings.Approvers > 1
+					}
+				}
 				d.repositories = append(d.repositories, r)
 			}
 		}
@@ -260,6 +264,28 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 	}
 	snap.Findings = d.findings()
 	return snap, nil
+}
+
+// every reads all pages of a list. Azure DevOps says in a header where the next one starts.
+func every[T any](ctx context.Context, client *http.Client, address string, header map[string]string) ([]T, error) {
+	var out []T
+	next := ""
+	for range 200 {
+		var page struct {
+			Value []T `json:"value"`
+		}
+		answer, err := callFor(ctx, client, http.MethodGet, address+next, header, nil, &page)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, page.Value...)
+		token := answer.Get("x-ms-continuationtoken")
+		if token == "" || len(page.Value) == 0 {
+			return out, nil
+		}
+		next = "&continuationToken=" + url.QueryEscape(token)
+	}
+	return out, errPart
 }
 
 type devopsData struct {
@@ -273,7 +299,7 @@ type devopsData struct {
 
 func (d *devopsData) findings() []Finding {
 	settings := func(c Check, says func(devopsSettings) (bad, unknown []string)) Finding {
-		return partly(judge(c, "project", "projects", d.settings, nil, func(s devopsSettings) (verdict, Resource) {
+		return partly(judge(c, "project that the app can see", "projects that the app can see", d.settings, nil, func(s devopsSettings) (verdict, Resource) {
 			bad, unknown := says(s)
 			switch {
 			case len(bad) > 0:
@@ -297,7 +323,7 @@ func (d *devopsData) findings() []Finding {
 		return bad, unknown
 	}
 	return []Finding{
-		judge(devopsPublic, "project", "projects", d.projects, nil, func(p devopsProject) (verdict, Resource) {
+		judge(devopsPublic, "project that the app can see", "projects that the app can see", d.projects, nil, func(p devopsProject) (verdict, Resource) {
 			at := Resource{ID: p.ID, Name: p.Name}
 			switch strings.ToLower(p.Visibility) {
 			case "public":
@@ -307,12 +333,13 @@ func (d *devopsData) findings() []Finding {
 			}
 			return good, at
 		}),
-		partly(judge(devopsReview, "repository", "repositories", d.repositories, nil, func(r devopsRepository) (verdict, Resource) {
-			if r.protected {
-				return good, Resource{}
-			}
-			return wrong, Resource{ID: r.ID, Name: r.Name, Where: r.project, Note: strings.TrimPrefix(r.Default, "refs/heads/")}
+		partly(judge(devopsReview, "repository that the app can see", "repositories that the app can see", d.repositories, nil, func(r devopsRepository) (verdict, Resource) {
+			return map[bool]verdict{true: good, false: wrong}[r.reviewed], r.at()
 		}), d.failed["repositories"]),
+		partly(judge(devopsLastPush, "repository with reviewers", "repositories with reviewers", slices.DeleteFunc(slices.Clone(d.repositories), func(r devopsRepository) bool { return !r.reviewed }), nil,
+			func(r devopsRepository) (verdict, Resource) {
+				return map[bool]verdict{true: good, false: wrong}[r.separate], r.at()
+			}), d.failed["repositories"]),
 		partly(judge(devopsConnections, "service connection that the app can see", "service connections that the app can see", d.connections, nil, func(c devopsConnection) (verdict, Resource) {
 			at := Resource{ID: c.ID, Name: c.Name, Where: c.project, Note: c.Type}
 			switch {
@@ -344,7 +371,11 @@ func (d *devopsData) findings() []Finding {
 			if s.Forks != nil && !*s.Forks {
 				return nil, nil // forks are not built at all
 			}
-			return need(s.NoForkSecrets, "secrets for forks", "Forks get secrets")
+			bad, unknown = need(s.NoForkSecrets, "secrets for forks", "Forks get secrets")
+			if s.ForkLimits != nil && !*s.ForkLimits {
+				unknown = append(unknown, "forks, because each pipeline decides by itself")
+			}
+			return bad, unknown
 		}),
 		settings(devopsScope, func(s devopsSettings) (bad, unknown []string) {
 			return need(s.JobScope, "the scope of pipelines", "Pipelines reach other projects", s.ReleaseScope, "the scope of releases", "Releases reach other projects", s.RepoScope, "the scope for repositories", "Pipelines reach repositories that they do not name")

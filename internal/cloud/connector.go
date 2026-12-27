@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,22 +29,23 @@ type Config struct {
 type source struct {
 	id, name  string
 	connected func(Config) bool
+	target    func(Config) string // what it is connected to. Results of another tenant or site say nothing about this one
 	read      func(context.Context, *Connector) (*Snapshot, error)
 	sample    func(time.Time) *Snapshot
 }
 
 var sources = []source{
-	{Azure, "Azure", func(c Config) bool { return c.Azure.configured() }, func(ctx context.Context, c *Connector) (*Snapshot, error) {
+	{Azure, "Azure", func(c Config) bool { return c.Azure.configured() }, func(c Config) string { return c.Azure.TenantID }, func(ctx context.Context, c *Connector) (*Snapshot, error) {
 		ask, err := c.config.Azure.querier(ctx, c.client)
 		if err != nil {
 			return nil, err
 		}
 		return readAzure(ctx, ask, c.now())
 	}, sampleAzure},
-	{DevOps, "Azure DevOps", func(c Config) bool { return c.DevOps.connected() }, func(ctx context.Context, c *Connector) (*Snapshot, error) {
+	{DevOps, "Azure DevOps", func(c Config) bool { return c.DevOps.connected() }, func(c Config) string { return c.DevOps.Organisation }, func(ctx context.Context, c *Connector) (*Snapshot, error) {
 		return readDevOps(ctx, c.client, c.config.DevOps, c.now())
 	}, sampleDevOps},
-	{Atlassian, "Jira and Confluence", func(c Config) bool { return c.Atlassian.Site != "" }, func(ctx context.Context, c *Connector) (*Snapshot, error) {
+	{Atlassian, "Jira and Confluence", func(c Config) bool { return c.Atlassian.Site != "" }, func(c Config) string { return c.Atlassian.Site }, func(ctx context.Context, c *Connector) (*Snapshot, error) {
 		return readAtlassian(ctx, c.client, c.config.Atlassian.Site, c.now())
 	}, sampleAtlassian},
 }
@@ -58,12 +61,13 @@ type Connector struct {
 	mu      sync.Mutex // one reading at a time
 	stateMu sync.Mutex
 	failed  map[string]string
+	tried   map[string]time.Time
 }
 
 // NewConnector connects the services that have been configured.
 func NewConnector(st *store.Store, config Config) *Connector {
-	client := &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Connector{store: st, config: config, client: client, now: time.Now, failed: map[string]string{}}
+	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &Connector{store: st, config: config, client: client, now: time.Now, failed: map[string]string{}, tried: map[string]time.Time{}}
 }
 
 // UseSample shows the sample organisation, and never connects to anything.
@@ -84,18 +88,20 @@ func (c *Connector) Live() bool {
 	return !c.sample && slices.ContainsFunc(sources, func(s source) bool { return s.connected(c.config) })
 }
 
-// Due reports whether a service was last read longer ago than this.
-func (c *Connector) Due(ctx context.Context, now time.Time, every time.Duration) bool {
+// Refresh reads the services that were last tried longer ago than this. One that keeps failing is not tried more often, and does
+// not make the others be read again.
+func (c *Connector) Refresh(ctx context.Context, now time.Time, every time.Duration) error {
 	services, err := c.Services(ctx)
 	if err != nil {
-		return true
+		return err
 	}
-	for _, s := range services {
-		if s.Connected && (s.Snapshot == nil || now.Sub(s.Snapshot.SyncedAt) >= every) {
-			return true
-		}
-	}
-	return false
+	return c.sync(ctx, func(id string) bool {
+		i := slices.IndexFunc(services, func(s Service) bool { return s.ID == id })
+		read := i >= 0 && services[i].Snapshot != nil && now.Sub(services[i].Snapshot.SyncedAt) < every
+		c.stateMu.Lock()
+		defer c.stateMu.Unlock()
+		return !read && now.Sub(c.tried[id]) >= every/4
+	})
 }
 
 // Services lists every service, with what was found the last time.
@@ -117,7 +123,9 @@ func (c *Connector) Services(ctx context.Context) ([]Service, error) {
 			if err := json.Unmarshal([]byte(raw), &snap); err != nil {
 				return nil, err
 			}
-			s.Snapshot = &snap
+			if snap.Target == src.target(c.config) {
+				s.Snapshot = &snap
+			}
 		}
 		c.stateMu.Lock()
 		s.Problem = c.failed[src.id]
@@ -129,6 +137,16 @@ func (c *Connector) Services(ctx context.Context) ([]Service, error) {
 
 // Sync reads every connected service again. If one fails, what was found in it before is kept, and the others are still read.
 func (c *Connector) Sync(ctx context.Context) error {
+	return c.sync(ctx, func(string) bool { return true })
+}
+
+// ErrPartly means that a service was read, and some of it was not.
+var ErrPartly = errors.New("some of it could not be read")
+
+// longest is how long reading one service may take.
+const longest = 10 * time.Minute
+
+func (c *Connector) sync(ctx context.Context, wanted func(id string) bool) error {
 	if c.sample {
 		return nil
 	}
@@ -139,14 +157,19 @@ func (c *Connector) Sync(ctx context.Context) error {
 	defer c.mu.Unlock()
 	var failed []error
 	for _, src := range sources {
-		if !src.connected(c.config) {
+		if !src.connected(c.config) || !wanted(src.id) {
 			continue
 		}
-		err := c.syncOne(ctx, src)
+		limited, cancel := context.WithTimeout(ctx, longest)
+		err := c.syncOne(limited, src)
+		cancel()
 		c.stateMu.Lock()
+		c.tried[src.id] = c.now()
 		delete(c.failed, src.id)
 		if err != nil {
-			c.failed[src.id] = err.Error()
+			if !errors.Is(err, ErrPartly) {
+				c.failed[src.id] = err.Error()
+			}
 			failed = append(failed, fmt.Errorf("%s: %w", src.name, err))
 		}
 		c.stateMu.Unlock()
@@ -156,12 +179,22 @@ func (c *Connector) Sync(ctx context.Context) error {
 
 func (c *Connector) syncOne(ctx context.Context, src source) error {
 	snap, err := src.read(ctx, c)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return errors.New("it took too long")
+	}
 	if err != nil {
 		return err
 	}
+	snap.Target = src.target(c.config)
 	raw, err := json.Marshal(snap)
 	if err != nil {
 		return err
 	}
-	return c.store.SaveCloudSnapshot(ctx, src.id, snap.SyncedAt, string(raw))
+	if err := c.store.SaveCloudSnapshot(ctx, src.id, snap.SyncedAt, string(raw)); err != nil {
+		return err
+	}
+	if len(snap.Unread) > 0 {
+		return fmt.Errorf("%w: %s", ErrPartly, strings.Join(slices.Sorted(maps.Keys(snap.Unread)), ", "))
+	}
+	return nil
 }

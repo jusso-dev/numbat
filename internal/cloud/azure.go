@@ -3,8 +3,11 @@ package cloud
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +23,7 @@ const thisResource = "id, name, group = resourceGroup, subscription = subscripti
 var azureAreas = []azureArea{
 	{"storage accounts", "resources | where type =~ 'microsoft.storage/storageaccounts' | project " + thisResource +
 		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+	{"virtual machines", "resources | where type =~ 'microsoft.compute/virtualmachines' | project " + thisResource},
 	{"network security groups", "resources | where type =~ 'microsoft.network/networksecuritygroups' | project " + thisResource +
 		", rules = properties.securityRules, used = coalesce(array_length(properties.networkInterfaces), 0) + coalesce(array_length(properties.subnets), 0) > 0"},
 	{"key vaults", "resources | where type =~ 'microsoft.keyvault/vaults' | project " + thisResource +
@@ -68,6 +72,10 @@ type azureRow struct {
 	Kind  string `json:"kind"`
 	Tier  string `json:"tier"`
 
+	Parents []struct {
+		Name string `json:"name"`
+	} `json:"parents"`
+
 	Title     string `json:"title"`
 	Severity  string `json:"severity"`
 	Resources int    `json:"resources"`
@@ -84,18 +92,63 @@ type azureRule struct {
 		Sources   []string `json:"sourceAddressPrefixes"`
 		Port      string   `json:"destinationPortRange"`
 		Ports     []string `json:"destinationPortRanges"`
+
+		SourcePort   string            `json:"sourcePortRange"`
+		SourcePorts  []string          `json:"sourcePortRanges"`
+		To           string            `json:"destinationAddressPrefix"`
+		ToMany       []string          `json:"destinationAddressPrefixes"`
+		SourceGroups []json.RawMessage `json:"sourceApplicationSecurityGroups"`
+		ToGroups     []json.RawMessage `json:"destinationApplicationSecurityGroups"`
 	} `json:"properties"`
 }
 
-// fromAnywhere reports whether a rule is for every address on the internet.
-func (r *azureRule) fromAnywhere() bool {
-	return slices.ContainsFunc(append([]string{r.Properties.Source}, r.Properties.Sources...), func(s string) bool {
-		switch strings.ToLower(s) {
-		case "*", "internet", "any", "0.0.0.0/0", "::/0":
-			return true
+// The two kinds of address on the internet. A rule can be for one and not for the other.
+const (
+	ipv4 = 1 << iota
+	ipv6
+)
+
+// strangers says for which kinds of address a rule lets everybody in, or nearly. That is also so for a range that is larger
+// than any one network, and for everything in Azure, where anybody can rent a computer.
+func (r *azureRule) strangers() int {
+	kinds := 0
+	for _, s := range append([]string{r.Properties.Source}, r.Properties.Sources...) {
+		s = strings.ToLower(s)
+		if s == "azurecloud" || strings.HasPrefix(s, "azurecloud.") {
+			kinds |= ipv4 | ipv6
 		}
-		return false
-	})
+		if net, err := netip.ParsePrefix(s); err == nil && net.Addr().Is4() && net.Bits() < 8 {
+			kinds |= ipv4
+		} else if err == nil && net.Addr().Is6() && net.Bits() < 16 {
+			kinds |= ipv6
+		}
+	}
+	return kinds | r.everybody()
+}
+
+// everybody says for which kinds of address a rule is for all of the internet.
+func (r *azureRule) everybody() int {
+	kinds := 0
+	for _, s := range append([]string{r.Properties.Source}, r.Properties.Sources...) {
+		switch strings.ToLower(s) {
+		case "*", "internet", "any":
+			kinds |= ipv4 | ipv6
+		case "0.0.0.0/0":
+			kinds |= ipv4
+		case "::/0":
+			kinds |= ipv6
+		}
+	}
+	return kinds
+}
+
+// always reports whether a rule holds for whatever the group protects, and not only for some of it.
+func (r *azureRule) always() bool {
+	p := &r.Properties
+	any := func(one string, many []string) bool {
+		return one == "*" || slices.Contains(many, "*") || one == "" && len(many) == 0
+	}
+	return any(p.To, p.ToMany) && any(p.SourcePort, p.SourcePorts) && len(p.SourceGroups) == 0 && len(p.ToGroups) == 0
 }
 
 func (r *azureRule) covers(port int) bool {
@@ -119,33 +172,31 @@ func (r *azureRule) covers(port int) bool {
 	})
 }
 
-// open lists which of these ports the internet can reach. Azure uses the first rule that fits, in order of priority, and
-// blocks what comes from outside if none does.
+// open lists which of these ports a group lets the internet reach. Azure uses the first rule that fits, in order of priority,
+// and blocks what comes from outside if none does. A rule that blocks only counts here if it does so for everybody, and for
+// everything behind the group.
 func open(rules []azureRule, ports map[int]string) []string {
 	inbound := slices.DeleteFunc(slices.Clone(rules), func(r azureRule) bool { return !strings.EqualFold(r.Properties.Direction, "Inbound") })
 	slices.SortStableFunc(inbound, func(a, b azureRule) int { return cmp.Compare(a.Properties.Priority, b.Properties.Priority) })
 	var out []string
-	for _, port := range slices.Sorted(keysOf(ports)) {
+	for _, port := range slices.Sorted(maps.Keys(ports)) {
+		blocked := 0
 		for i := range inbound {
-			if r := &inbound[i]; r.fromAnywhere() && r.covers(port) {
-				if strings.EqualFold(r.Properties.Access, "Allow") {
-					out = append(out, fmt.Sprintf("%s (%d), by the rule %s", ports[port], port, r.Name))
+			r := &inbound[i]
+			if !r.covers(port) {
+				continue
+			}
+			if !strings.EqualFold(r.Properties.Access, "Allow") {
+				if r.always() {
+					blocked |= r.everybody()
 				}
+			} else if r.strangers()&^blocked != 0 {
+				out = append(out, fmt.Sprintf("%s (%d), by the rule %s", ports[port], port, r.Name))
 				break
 			}
 		}
 	}
 	return out
-}
-
-func keysOf(m map[int]string) func(func(int) bool) {
-	return func(yield func(int) bool) {
-		for k := range m {
-			if !yield(k) {
-				return
-			}
-		}
-	}
 }
 
 var (
@@ -155,13 +206,14 @@ var (
 	// planFor says which Defender plan watches a kind of resource. The names are the ones that Azure uses.
 	planFor = []struct{ plan, says, area string }{
 		{"StorageAccounts", "storage", "storage accounts"}, {"KeyVaults", "key vaults", "key vaults"}, {"SqlServers", "SQL databases", "SQL servers"},
-		{"AppServices", "web apps", "web apps"}, {"Containers", "containers", "container registries"},
+		{"AppServices", "web apps", "web apps"}, {"Containers", "containers", "container registries"}, {"VirtualMachines", "servers", "virtual machines"},
 	}
 )
 
 // azureData is what the queries found, and which of them did not work.
 type azureData struct {
-	subscriptions map[string]string // names by ID
+	subscriptions map[string]string   // names by ID
+	parents       map[string][]string // the management groups above each one, if Azure says
 	rows          map[string][]azureRow
 	failed        map[string]error
 }
@@ -230,56 +282,98 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(sqlNetwork, "SQL server", "SQL servers", d.networkOpen),
 		look(sqlEntra, "SQL server", "SQL servers", func(r azureRow) (verdict, Resource) { return d.must(r.Entra, true, wrong, r, "") }),
-		look(registryAnonymous, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Anonymous, false, good, r, "") }),
-		look(registryAdmin, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Admin, false, good, r, "") }),
+		look(registryAnonymous, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Anonymous, false, unsure, r, "") }),
+		look(registryAdmin, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Admin, false, unsure, r, "") }),
 		look(webHTTPS, "web app", "web apps", func(r azureRow) (verdict, Resource) { return d.must(r.HTTPS, true, unsure, r, "") }),
 	}
 	return append(out, d.access()...)
 }
 
-// access looks at who can do everything in a subscription. An assignment on a management group counts for whatever is below
-// it, and Resource Graph lists those with the subscriptions.
-func (d *azureData) access() []Finding {
-	ids := slices.Sorted(func(yield func(string) bool) {
-		for id := range d.subscriptions {
-			if !yield(id) {
-				return
-			}
-		}
-	})
-	broken := d.failed["role assignments"]
-	people, apps := map[string]map[string]bool{}, map[string][]string{}
+// owners are who can do everything in one subscription.
+type owners struct {
+	people, groups, apps map[string]bool
+	// unclear is set when somebody owns a management group, and Azure does not say whether that is above this subscription.
+	unclear bool
+}
+
+// owners finds who owns a subscription, by itself or through a management group above it. Resource Graph lists assignments on
+// every group that the app may see.
+func (d *azureData) ownersOf(id string) owners {
+	o := owners{map[string]bool{}, map[string]bool{}, map[string]bool{}, false}
 	for _, r := range d.rows["role assignments"] {
-		id, rest, ok := strings.Cut(strings.TrimPrefix(r.Scope, "/subscriptions/"), "/")
-		if !ok && rest == "" && strings.HasPrefix(r.Scope, "/subscriptions/") {
-			ids := []string{id}
-			d.note(ids, r, people, apps)
-		} else if strings.HasPrefix(r.Scope, "/providers/microsoft.management/managementgroups/") || r.Scope == "/" {
-			d.note(ids, r, people, apps) // everything below it, which is at least what this app can see
+		if group, ok := strings.CutPrefix(r.Scope, "/providers/microsoft.management/managementgroups/"); ok {
+			if d.parents[id] == nil {
+				o.unclear = true
+				continue
+			}
+			if !slices.ContainsFunc(d.parents[id], func(p string) bool { return strings.EqualFold(p, group) }) {
+				continue
+			}
+		} else if r.Scope != "/" && !strings.EqualFold(r.Scope, "/subscriptions/"+id) {
+			continue
+		}
+		switch {
+		case strings.EqualFold(r.Kind, "ServicePrincipal"):
+			o.apps[r.Who] = true
+		case r.Role != ownerRole:
+		case strings.EqualFold(r.Kind, "Group"):
+			o.groups[r.Who] = true
+		default:
+			o.people[r.Who] = true
 		}
 	}
+	return o
+}
+
+// access looks at who can do everything in a subscription, and at what watches over it.
+func (d *azureData) access() []Finding {
+	ids := slices.Sorted(maps.Keys(d.subscriptions))
+	broken := d.failed["role assignments"]
 	plans := map[string]string{}
 	for _, r := range d.rows["Defender plans"] {
 		plans[r.Subscription+"|"+strings.ToLower(r.Name)] = r.Tier
 	}
 	return []Finding{
 		judge(fewOwners, "subscription", "subscriptions", ids, broken, func(id string) (verdict, Resource) {
-			at := Resource{ID: "/subscriptions/" + id, Name: d.subscriptions[id], Note: count(len(people[id]), "owner", "owners") + ", where a group counts as one"}
-			if len(people[id]) > 3 {
+			o := d.ownersOf(id)
+			at := Resource{ID: "/subscriptions/" + id, Name: d.subscriptions[id]}
+			switch n := len(o.people) + len(o.groups); {
+			case n > 3:
+				at.Note = count(n, "owner", "owners") + ", where a group counts as one"
 				return wrong, at
+			case o.unclear:
+				at.Note = "Somebody owns a management group, and Azure does not say whether it is above this one"
+			case len(o.groups) > 0:
+				at.Note = "Look at how many people are in " + count(len(o.groups), "group that is an owner", "groups that are owners")
+			case n == 0:
+				at.Note = "No owner was listed"
+			default:
+				return good, at
 			}
-			return good, at
+			return unsure, at
 		}),
 		judge(ownerApps, "subscription", "subscriptions", ids, broken, func(id string) (verdict, Resource) {
-			at := Resource{ID: "/subscriptions/" + id, Name: d.subscriptions[id], Note: count(len(apps[id]), "app", "apps")}
-			if len(apps[id]) > 0 {
+			o := d.ownersOf(id)
+			at := Resource{ID: "/subscriptions/" + id, Name: d.subscriptions[id], Note: count(len(o.apps), "app", "apps")}
+			switch {
+			case len(o.apps) > 0:
 				return wrong, at
+			case o.unclear:
+				at.Note = "Somebody owns a management group, and Azure does not say whether it is above this one"
+				return unsure, at
+			case len(o.people)+len(o.groups) == 0:
+				at.Note = "Nobody was listed as an owner"
+				return unsure, at
 			}
 			return good, at
 		}),
 		judge(defenderPlans, "subscription", "subscriptions", ids, d.failed["Defender plans"], func(id string) (verdict, Resource) {
 			var off, unknown []string
 			for _, p := range planFor {
+				if d.failed[p.area] != nil {
+					unknown = append(unknown, p.says)
+					continue
+				}
 				if !slices.ContainsFunc(d.rows[p.area], func(r azureRow) bool { return r.Subscription == id }) {
 					continue // there is nothing to watch
 				}
@@ -299,21 +393,6 @@ func (d *azureData) access() []Finding {
 			}
 			return good, at
 		}),
-	}
-}
-
-func (d *azureData) note(ids []string, r azureRow, people map[string]map[string]bool, apps map[string][]string) {
-	for _, id := range ids {
-		if strings.EqualFold(r.Kind, "ServicePrincipal") {
-			if !slices.Contains(apps[id], r.Who) {
-				apps[id] = append(apps[id], r.Who)
-			}
-		} else if r.Role == ownerRole {
-			if people[id] == nil {
-				people[id] = map[string]bool{}
-			}
-			people[id][r.Who] = true
-		}
 	}
 }
 
@@ -338,8 +417,8 @@ type graphQuerier func(ctx context.Context, query string) ([]azureRow, error)
 var errNoSubscriptions = errors.New("the app cannot read any Azure subscription. Give it the Reader role, on your root management group or on each subscription")
 
 func readAzure(ctx context.Context, ask graphQuerier, now time.Time) (*Snapshot, error) {
-	d := &azureData{subscriptions: map[string]string{}, rows: map[string][]azureRow{}, failed: map[string]error{}}
-	subscriptions, err := ask(ctx, "resourcecontainers | where type =~ 'microsoft.resources/subscriptions' | project id, name, subscription = subscriptionId")
+	d := &azureData{subscriptions: map[string]string{}, parents: map[string][]string{}, rows: map[string][]azureRow{}, failed: map[string]error{}}
+	subscriptions, err := ask(ctx, "resourcecontainers | where type =~ 'microsoft.resources/subscriptions' | project id, name, subscription = subscriptionId, parents = properties.managementGroupAncestorsChain")
 	if err != nil {
 		return nil, err
 	}
@@ -349,14 +428,19 @@ func readAzure(ctx context.Context, ask graphQuerier, now time.Time) (*Snapshot,
 	snap := &Snapshot{Service: Azure, Mode: "live", SyncedAt: now.UTC(), Scope: []string{}, Unread: map[string]string{}}
 	for _, s := range subscriptions {
 		d.subscriptions[s.Subscription] = cmp.Or(s.Name, s.Subscription)
+		for _, p := range s.Parents {
+			d.parents[s.Subscription] = append(d.parents[s.Subscription], p.Name)
+		}
 		snap.Scope = append(snap.Scope, cmp.Or(s.Name, s.Subscription))
 	}
 	slices.Sort(snap.Scope)
 	for _, a := range azureAreas {
 		rows, err := ask(ctx, a.query)
 		if err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
+			// Something that is allowed to answer says no. Something that does not answer will not answer the next question.
+			var no *refusal
+			if ctx.Err() != nil || !errors.As(err, &no) && !errors.Is(err, errPart) {
+				return nil, cmp.Or(ctx.Err(), err)
 			}
 			d.failed[a.name], snap.Unread[a.name] = err, err.Error()
 			continue

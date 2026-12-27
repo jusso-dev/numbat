@@ -26,7 +26,7 @@ type fakeAzure struct {
 func newFakeAzure(t *testing.T) *fakeAzure {
 	t.Helper()
 	retryAfter = time.Millisecond
-	f := &fakeAzure{rows: map[string]string{"microsoft.resources/subscriptions": `{"id":"/subscriptions/s1","name":"Production","subscription":"s1"}`}, fails: map[string]int{}}
+	f := &fakeAzure{rows: map[string]string{"microsoft.resources/subscriptions": `{"id":"/subscriptions/s1","name":"Production","subscription":"s1","parents":[{"name":"team"},{"name":"root"}]}`}, fails: map[string]int{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token") {
 			_ = r.ParseForm()
@@ -123,6 +123,14 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 		"blocked before it is allowed":   {groups, rules(rule("Allow", 200, "*", "*", ""), rule("Deny", 100, "Internet", "3389", ""), rule("Deny", 110, "*", "22", ""), rule("Deny", 120, "*", "5985-5986", "")), remoteAccess.ID, Pass},
 		"allowed before it is blocked":   {groups, rules(rule("Allow", 100, "*", "3389", ""), rule("Deny", 200, "*", "*", "")), remoteAccess.ID, Fail},
 		"only one address is blocked":    {groups, rules(rule("Deny", 100, "203.0.113.7", "3389", ""), rule("Allow", 200, "*", "3389", "")), remoteAccess.ID, Fail},
+		"blocked for one computer":       {groups, rules(rule("Deny", 100, "*", "3389", `,"destinationAddressPrefix":"10.0.0.5"`), rule("Allow", 200, "*", "3389", `,"destinationAddressPrefix":"*"`)), remoteAccess.ID, Fail},
+		"blocked for all computers":      {groups, rules(rule("Deny", 100, "*", "3389", `,"destinationAddressPrefix":"*","sourcePortRange":"*"`), rule("Allow", 200, "*", "3389", `,"destinationAddressPrefix":"*"`)), remoteAccess.ID, Pass},
+		"blocked for one group":          {groups, rules(rule("Deny", 100, "*", "3389", `,"destinationApplicationSecurityGroups":[{"id":"asg"}]`), rule("Allow", 200, "*", "3389", "")), remoteAccess.ID, Fail},
+		"blocked for one source port":    {groups, rules(rule("Deny", 100, "*", "3389", `,"sourcePortRange":"1234"`), rule("Allow", 200, "*", "3389", "")), remoteAccess.ID, Fail},
+		"only IPv6 is blocked":           {groups, rules(rule("Deny", 100, "::/0", "3389", ""), rule("Allow", 200, "0.0.0.0/0", "3389", "")), remoteAccess.ID, Fail},
+		"both halves of the internet":    {groups, rules(rule("Allow", 100, "", "3389", `,"sourceAddressPrefixes":["0.0.0.0/1","128.0.0.0/1"]`)), remoteAccess.ID, Fail},
+		"anybody who rents a computer":   {groups, rules(rule("Allow", 100, "AzureCloud", "22", "")), remoteAccess.ID, Fail},
+		"inside the network":             {groups, rules(rule("Allow", 100, "VirtualNetwork", "22", ""), rule("Allow", 110, "10.0.0.0/8", "22", "")), remoteAccess.ID, Pass},
 		"only the web":                   {groups, rules(rule("Allow", 100, "*", "443", "")), remoteAccess.ID, Pass},
 		"UDP is something else":          {groups, `,"used":true,"rules":[{"name":"u","properties":{"access":"Allow","direction":"Inbound","protocol":"Udp","priority":1,"sourceAddressPrefix":"*","destinationPortRange":"*"}}]`, remoteAccess.ID, Pass},
 		"going out":                      {groups, `,"used":true,"rules":[{"name":"o","properties":{"access":"Allow","direction":"Outbound","protocol":"*","priority":1,"sourceAddressPrefix":"*","destinationPortRange":"*"}}]`, remoteAccess.ID, Pass},
@@ -136,6 +144,7 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 		"a SQL server for all":           {sql, `,"network":"Enabled"`, sqlNetwork.ID, Fail},
 		"a SQL server that does not say": {sql, `,"network":""`, sqlNetwork.ID, NotKnown},
 		"images for all":                 {registries, `,"anonymous":true`, registryAnonymous.ID, Fail},
+		"it does not say who may pull":   {registries, ``, registryAnonymous.ID, NotKnown},
 		"a shared administrator":         {registries, `,"admin":true`, registryAdmin.ID, Fail},
 		"a site without encryption":      {web, `,"https":false`, webHTTPS.ID, Fail},
 	} {
@@ -164,13 +173,16 @@ func TestWhoOwnsASubscription(t *testing.T) {
 		rows        []string
 		owners, app string
 	}{
-		"three":                      {[]string{assign(ownerRole, "/subscriptions/s1", "1", "User"), assign(ownerRole, "/subscriptions/s1", "2", "User"), assign(ownerRole, "/subscriptions/s1", "3", "Group")}, Pass, Pass},
+		"three":                      {[]string{assign(ownerRole, "/subscriptions/s1", "1", "User"), assign(ownerRole, "/subscriptions/s1", "2", "User"), assign(ownerRole, "/subscriptions/s1", "3", "User")}, Pass, Pass},
+		"a group of who knows whom":  {[]string{assign(ownerRole, "/subscriptions/s1", "1", "User"), assign(ownerRole, "/subscriptions/s1", "3", "Group")}, NotKnown, Pass},
+		"nobody is listed":           {nil, NotKnown, NotKnown},
+		"a group beside it":          {[]string{assign(ownerRole, "/subscriptions/s1", "1", "User"), assign(ownerRole, "/providers/microsoft.management/managementgroups/sandbox", "9", "ServicePrincipal")}, Pass, Pass},
 		"one of them from above":     {[]string{assign(ownerRole, "/subscriptions/s1", "1", "User"), assign(ownerRole, "/subscriptions/s1", "2", "User"), assign(ownerRole, "/subscriptions/s1", "3", "User"), assign(ownerRole, group, "4", "User")}, Fail, Pass},
 		"the same person twice":      {[]string{assign(ownerRole, "/subscriptions/s1", "1", "User"), assign(ownerRole, group, "1", "User"), assign(ownerRole, "/subscriptions/s1", "2", "User"), assign(ownerRole, "/", "3", "User")}, Pass, Pass},
-		"only of a resource group":   {[]string{assign(ownerRole, "/subscriptions/s1/resourcegroups/rg", "9", "ServicePrincipal")}, Pass, Pass},
-		"an app":                     {[]string{assign(ownerRole, "/subscriptions/s1", "9", "ServicePrincipal")}, Pass, Fail},
-		"an app that lets others in": {[]string{assign(accessAdminRole, "/subscriptions/s1", "9", "ServicePrincipal")}, Pass, Fail},
-		"somebody else's":            {[]string{assign(ownerRole, "/subscriptions/s2", "9", "ServicePrincipal")}, Pass, Pass},
+		"only of a resource group":   {[]string{assign(ownerRole, "/subscriptions/s1", "1", "User"), assign(ownerRole, "/subscriptions/s1/resourcegroups/rg", "9", "ServicePrincipal")}, Pass, Pass},
+		"an app":                     {[]string{assign(ownerRole, "/subscriptions/s1", "9", "ServicePrincipal"), assign(ownerRole, "/subscriptions/s1", "1", "User")}, Pass, Fail},
+		"an app that lets others in": {[]string{assign(accessAdminRole, "/subscriptions/s1", "9", "ServicePrincipal"), assign(ownerRole, "/subscriptions/s1", "1", "User")}, Pass, Fail},
+		"somebody else's":            {[]string{assign(ownerRole, "/subscriptions/s1", "1", "User"), assign(ownerRole, "/subscriptions/s2", "9", "ServicePrincipal")}, Pass, Pass},
 	} {
 		f := newFakeAzure(t)
 		f.rows["microsoft.authorization/roleassignments"] = strings.Join(c.rows, ",")
@@ -206,6 +218,29 @@ func TestWhatCannotBeReadIsNotGood(t *testing.T) {
 	if got := result(t, snap, defenderPlans.ID); got.Status != Fail || got.Wrong[0].Note != "It does not watch web apps" {
 		t.Errorf("%+v", got)
 	}
+	f.rows["microsoft.security/pricings"] = `{"name":"AppServices","subscription":"s1","tier":"Standard"},{"name":"VirtualMachines","subscription":"s1","tier":"Free"}`
+	defender := func() Finding {
+		t.Helper()
+		snap, err := f.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result(t, snap, defenderPlans.ID)
+	}
+	if got := defender(); got.Status != NotKnown {
+		t.Errorf("nobody knows whether there is storage to watch: %+v", got)
+	}
+	f.rows["microsoft.compute/virtualmachines"] = `{"name":"vm","subscription":"s1"}`
+	if got := defender(); got.Status != Fail || got.Wrong[0].Note != "It does not watch servers" {
+		t.Errorf("%+v", got)
+	}
+	// A service that has stopped answering is not asked nine more times.
+	delete(f.fails, "microsoft.storage/storageaccounts")
+	f.asked, f.fails["microsoft.compute/virtualmachines"] = nil, http.StatusBadGateway
+	if _, err := f.read(t, "right"); err != nil || !slices.ContainsFunc(f.asked, func(q string) bool { return strings.Contains(q, "microsoft.web/sites") }) {
+		t.Errorf("one refusal stopped the rest: %v", err)
+	}
+	delete(f.fails, "microsoft.compute/virtualmachines")
 	f.rows["microsoft.resources/subscriptions"] = ""
 	if _, err := f.read(t, "right"); !errors.Is(err, errNoSubscriptions) {
 		t.Errorf("an app that sees no subscription found nothing wrong: %v", err)
@@ -224,30 +259,60 @@ func TestAFailedReadingKeepsTheLastOne(t *testing.T) {
 	}
 	defer st.Close()
 	f := newFakeAzure(t)
-	c := NewConnector(st, Config{Azure: AzureConfig{TenantID: "t", ClientID: "c", ClientSecret: "right", AuthorityURL: f.URL, ManagementURL: f.URL}})
+	now := time.Now()
+	c := NewConnector(st, Config{Azure: AzureConfig{TenantID: "t", ClientID: "c", ClientSecret: "right", AuthorityURL: f.URL, ManagementURL: f.URL}, Atlassian: AtlassianConfig{Site: site(t, map[string]string{"/rest/api/3/serverInfo": "404"})}})
+	c.now = func() time.Time { return now }
 	azure := func() Service {
 		t.Helper()
 		s, err := c.Services(context.Background())
-		if err != nil || len(s) != 3 || s[0].ID != Azure || s[1].Connected || s[2].Connected {
-			t.Fatalf("%v, %d services", err, len(s))
+		if err != nil || len(s) != 3 || s[0].ID != Azure || s[1].Connected || !s[2].Connected {
+			t.Fatalf("%v, %+v", err, s)
 		}
 		return s[0]
 	}
-	if s := azure(); s.Snapshot != nil || !s.Connected || !c.Due(t.Context(), time.Now(), time.Hour) {
+	refresh := func() (questions int, err error) {
+		f.asked = nil
+		err = c.Refresh(t.Context(), now, time.Hour)
+		return len(f.asked), err
+	}
+	if s := azure(); s.Snapshot != nil || !s.Connected {
 		t.Errorf("%+v", s)
 	}
-	if err := c.Sync(t.Context()); err != nil {
-		t.Fatal(err)
+	if n, err := refresh(); n == 0 || err == nil || !strings.Contains(err.Error(), "there is no Jira") {
+		t.Errorf("%d questions, %v", n, err)
 	}
-	if s := azure(); s.Snapshot == nil || s.Problem != "" || c.Due(t.Context(), time.Now(), time.Hour) || !c.Due(t.Context(), time.Now().Add(2*time.Hour), time.Hour) {
-		t.Errorf("%+v", s)
+	if s := azure(); s.Snapshot == nil || s.Problem != "" {
+		t.Errorf("Azure works, and Jira does not: %+v", s)
 	}
+	// Jira still fails. That is no reason to read Azure again.
+	now = now.Add(20 * time.Minute)
+	if n, err := refresh(); n != 0 || err == nil {
+		t.Errorf("%d questions, %v", n, err)
+	}
+	now = now.Add(5 * time.Minute)
+	if _, err := refresh(); err != nil {
+		t.Errorf("it was tried five minutes ago: %v", err)
+	}
+	now = now.Add(time.Hour)
+	if n, _ := refresh(); n == 0 {
+		t.Error("it is time to read Azure again")
+	}
+
+	f.fails["microsoft.security/assessments"] = http.StatusForbidden
+	if err := c.Sync(t.Context()); !errors.Is(err, ErrPartly) || azure().Problem != "" {
+		t.Errorf("%v, %+v", err, azure())
+	}
+	delete(f.fails, "microsoft.security/assessments")
 	c.config.Azure.ClientSecret = "expired"
 	if err := c.Sync(t.Context()); err == nil {
 		t.Error("it said that it worked")
 	}
 	if s := azure(); s.Snapshot == nil || !strings.Contains(s.Problem, "sign-in") {
 		t.Errorf("%+v", s)
+	}
+	c.config.Azure.TenantID = "another"
+	if s := azure(); s.Snapshot != nil {
+		t.Error("this is what another tenant looked like")
 	}
 	if err := NewConnector(st, Config{}).Sync(t.Context()); !errors.Is(err, ErrNotConnected) {
 		t.Error(err)

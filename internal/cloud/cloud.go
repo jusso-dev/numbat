@@ -66,7 +66,8 @@ type Advice struct {
 // Snapshot is what one service looked like at one moment.
 type Snapshot struct {
 	Service  string    `json:"service"`
-	Mode     string    `json:"mode"` // live or sample
+	Target   string    `json:"target"` // the tenant, organisation or site
+	Mode     string    `json:"mode"`   // live or sample
 	SyncedAt time.Time `json:"synced_at"`
 	// Scope says how much of the service this is about, such as "3 subscriptions".
 	Scope    []string  `json:"scope"`

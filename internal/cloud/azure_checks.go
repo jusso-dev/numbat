@@ -16,10 +16,10 @@ var (
 		Why: "A key opens everything in the account, does not say who used it, and works until somebody changes it.",
 		Fix: "Move what uses a key to Entra ID. Then turn off Allow storage account key access, under Configuration.", Learn: "https://learn.microsoft.com/azure/storage/common/shared-key-authorization-prevent"}
 
-	remoteAccess = Check{ID: "AZ-NETWORK-REMOTE", Service: Azure, Area: "Network", Severity: "critical", Title: "Remote access is not open to the internet", Problem: "Remote access is open to the internet",
+	remoteAccess = Check{ID: "AZ-NETWORK-REMOTE", Service: Azure, Area: "Network", Severity: "high", Title: "No network security group lets the internet reach remote access", Problem: "A network security group lets the internet reach remote access",
 		Why: "Ransomware groups look for open Remote Desktop and SSH all day, and try stolen passwords on them.",
 		Fix: "Remove the rule, or allow only your own addresses. Use Azure Bastion, just-in-time access or a VPN instead.", Learn: "https://learn.microsoft.com/azure/security/fundamentals/network-best-practices#disable-rdpssh-access-to-virtual-machines"}
-	databasePorts = Check{ID: "AZ-NETWORK-DATABASE", Service: Azure, Area: "Network", Severity: "high", Title: "Databases and file shares are not open to the internet", Problem: "Databases or file shares are open to the internet",
+	databasePorts = Check{ID: "AZ-NETWORK-DATABASE", Service: Azure, Area: "Network", Severity: "high", Title: "No network security group lets the internet reach databases and file shares", Problem: "A network security group lets the internet reach databases or file shares",
 		Why: "They hold your data, and are not made to be reached by strangers.",
 		Fix: "Remove the rule, or allow only the servers that need it.", Learn: "https://learn.microsoft.com/azure/virtual-network/network-security-groups-overview"}
 
@@ -30,7 +30,7 @@ var (
 		Why: "A stolen sign-in then works on your secrets from anywhere in the world.",
 		Fix: "In the key vault, under Networking, choose selected networks or private endpoints.", Learn: "https://learn.microsoft.com/azure/key-vault/general/network-security"}
 
-	sqlNetwork = Check{ID: "AZ-SQL-NETWORK", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL servers cannot be reached from the internet", Problem: "SQL servers can be reached from the internet",
+	sqlNetwork = Check{ID: "AZ-SQL-NETWORK", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL servers have no public address", Problem: "SQL servers have a public address",
 		Why: "Only the firewall rules of the server are then between the internet and your data.",
 		Fix: "Use a private endpoint. Then turn off public network access on the server, under Networking.", Learn: "https://learn.microsoft.com/azure/azure-sql/database/connectivity-settings"}
 	sqlEntra = Check{ID: "AZ-SQL-ENTRA", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL servers only accept sign-ins from Entra ID", Problem: "SQL servers accept passwords",
@@ -55,7 +55,7 @@ var (
 		Why: "Whoever finds the secret of the app owns the subscription. An app has no MFA.",
 		Fix: "Give the app a smaller role, for only the resource groups that it needs.", Learn: "https://learn.microsoft.com/azure/role-based-access-control/best-practices"}
 
-	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches what you run", Problem: "Defender for Cloud does not watch everything you run",
+	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, web apps and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",
 		Fix: "In Defender for Cloud, under Environment settings, turn on the plans for what you run. Microsoft charges for each of them.", Learn: "https://learn.microsoft.com/azure/defender-for-cloud/defender-for-cloud-introduction"}
 )

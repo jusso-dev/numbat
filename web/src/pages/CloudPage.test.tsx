@@ -40,6 +40,12 @@ describe('Cloud settings', () => {
     expect(screen.queryByText(/pass$|passes/)).toBeNull()
   })
 
+  it('says how many are not known beside the ones that pass', async () => {
+    show([azure({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['Production'], advice: [], unread: { recommendations: 'the app is not allowed to read this' }, findings: [finding({ id: 'a', status: 'pass' }), finding({ id: 'b', status: 'not_assessed' }), finding({ id: 'c', status: 'not_assessed' })] } })])
+    expect(await screen.findByRole('heading', { name: 'Azure: 1 of 3 checks pass, and 2 are not known' })).toBeVisible()
+    expect(screen.getByText(/recommends could not be read: the app is not allowed/)).toBeVisible()
+  })
+
   it('says why a reading failed, and that the results are older', async () => {
     show([azure({ problem: 'signing in to Azure failed: it did not accept the sign-in', snapshot: { synced_at: '2026-12-01T00:00:00Z', scope: ['Production'], advice: [], findings: [finding({ status: 'pass' })] } })], 'm365:sync')
     expect(await screen.findByText(/did not accept the sign-in\. You see what was found before that\./)).toBeVisible()

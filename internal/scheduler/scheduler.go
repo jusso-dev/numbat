@@ -219,20 +219,20 @@ func (r *Runner) refreshM365(ctx context.Context, now time.Time) {
 	}
 }
 
-// refreshCloud reads the cloud services once a day. A failure keeps what was found before, and raises one alert a day.
+// refreshCloud reads the cloud services every few hours. A failure keeps what was found before, and raises one alert a day.
 func (r *Runner) refreshCloud(ctx context.Context, now time.Time) {
-	if r.Cloud == nil || !r.Cloud.Live() || !r.Cloud.Due(ctx, now, m365RefreshInterval) {
+	if r.Cloud == nil || !r.Cloud.Live() {
 		return
 	}
-	err := r.Cloud.Sync(ctx)
+	err := r.Cloud.Refresh(ctx, now, m365RefreshInterval)
 	if err == nil {
 		return
 	}
 	log.Printf("cloud services: %v", err)
 	if r.Notify != nil && !r.alreadyAlertedToday(ctx, "cloud.read_failed", now) {
 		_, _ = r.Notify.Dispatch(ctx, notify.Event{
-			EventType: "cloud.read_failed", Severity: "high", Title: "Numbat could not read a cloud service",
-			Summary: "It still shows what it found before. The reason was: " + err.Error() + ".", Timestamp: now,
+			EventType: "cloud.read_failed", Severity: "high", Title: "Numbat could not read all of your cloud services",
+			Summary: "For what it could not read, it shows what it found before, or that it is not known. The reason was: " + err.Error() + ".", Timestamp: now,
 		})
 	}
 }

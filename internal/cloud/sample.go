@@ -30,6 +30,7 @@ func sampleAzure(now time.Time) *Snapshot {
 				{Name: "kv-sccs-prod", Group: "rg-shared", Subscription: prod, Purge: yes(true), Network: "Enabled", Fallback: "Deny"},
 				{Name: "kv-sccs-dev", Group: "rg-dev", Subscription: dev, Purge: yes(true), Network: "Enabled"},
 			},
+			"virtual machines":     {{Name: "vm-portal-01", Group: "rg-web", Subscription: prod}},
 			"SQL servers":          {{Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true)}},
 			"container registries": {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false)}},
 			"web apps": {
@@ -43,7 +44,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			},
 			"Defender plans": {
 				{Subscription: prod, Name: "StorageAccounts", Tier: "Standard"}, {Subscription: prod, Name: "KeyVaults", Tier: "Standard"}, {Subscription: prod, Name: "SqlServers", Tier: "Free"},
-				{Subscription: prod, Name: "AppServices", Tier: "Free"}, {Subscription: prod, Name: "Containers", Tier: "Standard"},
+				{Subscription: prod, Name: "AppServices", Tier: "Free"}, {Subscription: prod, Name: "Containers", Tier: "Standard"}, {Subscription: prod, Name: "VirtualMachines", Tier: "Standard"},
 				{Subscription: dev, Name: "StorageAccounts", Tier: "Free"}, {Subscription: dev, Name: "KeyVaults", Tier: "Free"}, {Subscription: dev, Name: "AppServices", Tier: "Free"},
 			},
 			"recommendations": {
@@ -84,13 +85,13 @@ func sampleDevOps(now time.Time) *Snapshot {
 		settings: []devopsSettings{
 			{project: "Citizen portal", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: off, Forks: off, NoForkSecrets: on},
 			{project: "Records", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: off, NoForkSecrets: on},
-			{project: "Open data", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: on, NoForkSecrets: on},
+			{project: "Open data", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: on, NoForkSecrets: on, ForkLimits: on},
 		},
 		connections: []devopsConnection{link("Production subscription", "azurerm", "ServicePrincipal", on), link("Development subscription", "azurerm", "WorkloadIdentityFederation", off), link("Container registry", "dockerregistry", "UsernamePassword", off)},
 		variables:   []devopsVariables{{project: "Records", ID: 4, Name: "records-release"}},
 		repositories: []devopsRepository{
-			{project: "Citizen portal", Name: "portal", Default: "refs/heads/main", protected: true}, {project: "Citizen portal", Name: "infrastructure", Default: "refs/heads/main"},
-			{project: "Records", Name: "records-api", Default: "refs/heads/main", protected: true}, {project: "Open data", Name: "datasets", Default: "refs/heads/main", protected: true},
+			{project: "Citizen portal", Name: "portal", Default: "refs/heads/main", reviewed: true, separate: true}, {project: "Citizen portal", Name: "infrastructure", Default: "refs/heads/main"},
+			{project: "Records", Name: "records-api", Default: "refs/heads/main", reviewed: true, separate: true}, {project: "Open data", Name: "datasets", Default: "refs/heads/main", reviewed: true},
 		},
 	}
 	return &Snapshot{Service: DevOps, Mode: "sample", SyncedAt: now.UTC(), Scope: []string{"southerncross"}, Findings: d.findings(), Advice: []Advice{}}
