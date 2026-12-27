@@ -903,3 +903,51 @@ func TestAzureDatabricksAndKustoChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureFrontDoorFirewallAndPurviewChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.network/frontdoorwebapplicationfirewallpolicies"] = strings.Join([]string{
+		`{"name":"fdwaf-ok","subscription":"s1","wafState":"Enabled","wafMode":"Prevention"}`,
+		`{"name":"fdwaf-detect","subscription":"s1","wafState":"Enabled","wafMode":"Detection"}`,
+		`{"name":"fdwaf-off","subscription":"s1","wafState":"Disabled","wafMode":"Prevention"}`,
+		`{"name":"fdwaf-blank","subscription":"s1"}`,
+		`{"name":"fdwaf-partial","subscription":"s1","wafState":"Enabled"}`,
+		`{"name":"fdwaf-unknown","subscription":"s1","wafState":"Enabled","wafMode":"Audit"}`,
+	}, ",")
+	f.rows["microsoft.network/azurefirewalls"] = strings.Join([]string{
+		`{"name":"afw-ok","subscription":"s1","threatIntelMode":"Deny"}`,
+		`{"name":"afw-alert","subscription":"s1","threatIntelMode":"Alert"}`,
+		`{"name":"afw-off","subscription":"s1","threatIntelMode":"Off"}`,
+		`{"name":"afw-blank","subscription":"s1"}`,
+		`{"name":"afw-unknown","subscription":"s1","threatIntelMode":"Monitor"}`,
+	}, ",")
+	f.rows["microsoft.purview/accounts"] = strings.Join([]string{
+		`{"name":"pview-ok","subscription":"s1","network":"Disabled","managedNetwork":"Disabled"}`,
+		`{"name":"pview-both","subscription":"s1","network":"Enabled","managedNetwork":"Enabled"}`,
+		`{"name":"pview-managed","subscription":"s1","network":"Disabled","managedNetwork":"Enabled"}`,
+		`{"name":"pview-pub","subscription":"s1","network":"Enabled","managedNetwork":"Disabled"}`,
+		`{"name":"pview-blank","subscription":"s1"}`,
+		`{"name":"pview-partial","subscription":"s1","network":"Disabled"}`,
+		`{"name":"pview-unknown","subscription":"s1","network":"Disabled","managedNetwork":"Custom"}`,
+	}, ",")
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, firstWrong, firstUnsure string
+		wantWrong, wantUnsure       int
+	}{
+		{frontDoorWAF.ID, "fdwaf-detect", "fdwaf-blank", 2, 3},
+		{firewallThreatIntel.ID, "afw-alert", "afw-blank", 2, 2},
+		{purviewNetwork.ID, "pview-both", "pview-blank", 3, 3},
+	} {
+		got := result(t, snap, tc.id)
+		if got.Status != Fail || got.WrongTotal != tc.wantWrong || got.Wrong[0].Name != tc.firstWrong || got.UnsureTotal != tc.wantUnsure || got.Unsure[0].Name != tc.firstUnsure {
+			t.Errorf("%s: unexpected finding %+v", tc.id, got)
+		}
+	}
+	if pv := result(t, snap, purviewNetwork.ID); !strings.Contains(pv.Wrong[0].Note, "Account and managed resources") || !strings.Contains(pv.Wrong[1].Note, "Managed resources") || !strings.Contains(pv.Wrong[2].Note, "Account allows") {
+		t.Errorf("unexpected purview notes: %+v", pv.Wrong)
+	}
+}

@@ -49,6 +49,12 @@ func sampleAzure(now time.Time) *Snapshot {
 			"application gateways": {
 				{Name: "agw-civic-prod", Group: "rg-web", Subscription: prod, SKUTier: "WAF_v2", WAFPolicy: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/waf-civic-prod", SSLPolicyType: "Predefined", SSLPolicyName: "AppGwSslPolicy20220101S"},
 			},
+			"Front Door WAF policies": {
+				{Name: "fdwaf-civic-edge", Group: "rg-web", Subscription: prod, WAFState: "Enabled", WAFMode: "Prevention"},
+			},
+			"Azure Firewalls": {
+				{Name: "afw-civic-hub", Group: "rg-shared", Subscription: prod, ThreatIntelMode: "Deny"},
+			},
 			"key vaults": {
 				{Name: "kv-sccs-prod", Group: "rg-shared", Subscription: prod, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled", Fallback: "Deny"},
 				{Name: "kv-sccs-dev", Group: "rg-dev", Subscription: dev, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled"},
@@ -83,6 +89,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			"IoT hubs":                    {{Name: "iothub-civic-sensors", Group: "rg-iot", Subscription: prod, DisableLocalAuth: yes(true), TLS: "1.2", Network: "Disabled"}},
 			"Databricks workspaces":       {{Name: "dbw-civic-ml", Group: "rg-data", Subscription: prod, NoPublicIP: yes(true), Network: "Disabled"}},
 			"Data Explorer clusters":      {{Name: "kusto-civic-telemetry", Group: "rg-data", Subscription: prod, DiskEncryption: yes(true), Network: "Disabled"}},
+			"Purview accounts":            {{Name: "pview-civic-gov", Group: "rg-data", Subscription: prod, Network: "Disabled", ManagedNetwork: "Disabled"}},
 			"role assignments": {
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "1", Kind: "User"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "2", Kind: "User"},
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "3", Kind: "Group"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "4", Kind: "User"},

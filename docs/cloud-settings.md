@@ -17,7 +17,7 @@ Numbat checks:
 
 | Area | What should be true |
 | --- | --- |
-| Network | No network security group lets the internet reach remote access, databases or file shares, public network interfaces sit behind a network security group, and Application Gateways run a Web Application Firewall in Prevention mode with TLS 1.2 or newer |
+| Network | No network security group lets the internet reach remote access, databases or file shares, public network interfaces sit behind a network security group, Application Gateways and Front Door WAF policies run in Prevention mode (with Application Gateway TLS 1.2 or newer), and Azure Firewalls and Firewall Policies set Threat Intelligence to Deny mode |
 | Storage | No anonymous access, encrypted connections only with TLS 1.2 or newer, cross-tenant replication disabled, and access limited to the networks that need it. Nothing opens with a key |
 | Compute | Managed disks do not allow public network access, virtual machines turn on encryption at host and Trusted Launch with Secure Boot and vTPM, and Batch accounts disable shared key authentication and have no public address |
 | Secrets | Deleted secrets can be recovered (soft delete and purge protection), key vaults use Azure RBAC and only answer the networks that need them, and App Configuration stores disable local access keys and have no public address |
@@ -28,7 +28,7 @@ Numbat checks:
 | Web apps | Only encrypted connections with TLS 1.2 or newer, no unencrypted FTP, and remote debugging turned off |
 | Automation | Automation accounts disable local authentication and have no public address |
 | AI services | AI services accounts and AI Search services disable local API keys and restrict network access, and Machine Learning workspaces have no public address |
-| Data | Data Factories, Synapse workspaces, Databricks workspaces and Data Explorer clusters have no public address, Synapse workspaces only accept sign-ins from Entra ID, Databricks workspaces use secure cluster connectivity, and Data Explorer clusters enable disk encryption |
+| Data | Data Factories, Synapse workspaces, Databricks workspaces, Data Explorer clusters and Purview accounts (including managed resources) have no public address, Synapse workspaces only accept sign-ins from Entra ID, Databricks workspaces use secure cluster connectivity, and Data Explorer clusters enable disk encryption |
 | Monitoring | Log Analytics workspaces retain logs for at least 90 days and disable local key authentication |
 | IoT | IoT hubs disable local SAS key authentication, require TLS 1.2 or newer and have no public address |
 | Access | No more than three owners for each subscription, and no app among them |
@@ -91,7 +91,7 @@ It only reads names. It does not open work items or pages.
 
 Connected cloud checks and deepened Entra ID and Defender for Endpoint checks map into:
 
-- **CIS Controls and Benchmarks**: `CIS-M365-5.1.2` (app registration, user consent, tenant creation, BitLocker recovery key access and admin consent workflow), `CIS-M365-5.1.4.2` (MFA required to register or join devices), `CIS-M365-5.1.6` (guest access, invitations, default cross-tenant B2B collaboration, direct connect and inbound MFA/device trust, and no guest directory role holders), `CIS-M365-5.2.3` (SMS and Voice MFA, unified authentication methods policy migration and Microsoft Authenticator push context), `CIS-M365-7.2` (SharePoint and OneDrive sharing, legacy authentication, idle session sign-out and unmanaged device sync), `CIS-AZURE-1` (network perimeter, unprotected public interfaces, Application Gateway WAF, public storage, anonymous container registries, open AKS API servers, public managed disks and web apps with remote debugging), and `CIS-AZURE-2` (Key Vault soft delete, purge protection, Azure RBAC and network restrictions)
+- **CIS Controls and Benchmarks**: `CIS-M365-5.1.2` (app registration, user consent, tenant creation, BitLocker recovery key access and admin consent workflow), `CIS-M365-5.1.4.2` (MFA required to register or join devices), `CIS-M365-5.1.6` (guest access, invitations, default cross-tenant B2B collaboration, direct connect and inbound MFA/device trust, and no guest directory role holders), `CIS-M365-5.2.3` (SMS and Voice MFA, unified authentication methods policy migration and Microsoft Authenticator push context), `CIS-M365-7.2` (SharePoint and OneDrive sharing, legacy authentication, idle session sign-out and unmanaged device sync), `CIS-AZURE-1` (network perimeter, unprotected public interfaces, Application Gateway WAF, Front Door WAF, public storage, anonymous container registries, open AKS API servers, public managed disks and web apps with remote debugging), and `CIS-AZURE-2` (Key Vault soft delete, purge protection, Azure RBAC and network restrictions)
 - **ISO/IEC 27001:2022**: `A.5.23` (cloud services posture), `A.8.13` (Recovery Services vault soft delete and backup immutability), and `A.8.16` (Defender sensor health and active High or Critical alerts)
 - **NIST CSF 2.0**: `PR.DS-02` (Azure Application Gateways, storage, SQL, Redis, Service Bus, Event Hubs, Container Apps, web app and IoT hub HTTPS/FTPS/SSL and TLS 1.2 or newer), `PR.DS-11` (Recovery Services vault soft delete and backup immutability), and `DE.CM-09` (Defender sensor health and active High or Critical alerts)
 

@@ -36,6 +36,10 @@ var azureAreas = []azureArea{
 		", skuTier = tostring(properties.sku.tier), wafEnabled = properties.webApplicationFirewallConfiguration.enabled, wafMode = tostring(properties.webApplicationFirewallConfiguration.firewallMode), wafPolicy = tostring(properties.firewallPolicy.id), sslPolicyType = tostring(properties.sslPolicy.policyType), sslPolicyName = tostring(properties.sslPolicy.policyName), sslMinProtocol = tostring(properties.sslPolicy.minProtocolVersion)"},
 	{"WAF policies", "resources | where type =~ 'microsoft.network/applicationgatewaywebapplicationfirewallpolicies' | project " + thisResource +
 		", wafState = tostring(properties.policySettings.state), wafMode = tostring(properties.policySettings.mode)"},
+	{"Front Door WAF policies", "resources | where type =~ 'microsoft.network/frontdoorwebapplicationfirewallpolicies' | project " + thisResource +
+		", wafState = tostring(properties.policySettings.enabledState), wafMode = tostring(properties.policySettings.mode)"},
+	{"Azure Firewalls", "resources | where type in~ ('microsoft.network/azurefirewalls', 'microsoft.network/firewallpolicies') | project " + thisResource +
+		", threatIntelMode = tostring(properties.threatIntelMode)"},
 	{"key vaults", "resources | where type =~ 'microsoft.keyvault/vaults' | project " + thisResource +
 		", purge = properties.enablePurgeProtection, softDelete = properties.enableSoftDelete, rbac = properties.enableRbacAuthorization, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"Recovery Services vaults", "resources | where type =~ 'microsoft.recoveryservices/vaults' | project " + thisResource +
@@ -86,6 +90,8 @@ var azureAreas = []azureArea{
 		", noPublicIP = properties.parameters.enableNoPublicIp.value, network = tostring(properties.publicNetworkAccess)"},
 	{"Data Explorer clusters", "resources | where type =~ 'microsoft.kusto/clusters' | project " + thisResource +
 		", diskEncryption = properties.enableDiskEncryption, network = tostring(properties.publicNetworkAccess)"},
+	{"Purview accounts", "resources | where type =~ 'microsoft.purview/accounts' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess), managedNetwork = tostring(properties.managedResourcesPublicNetworkAccess)"},
 	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
 		" | where role in ('" + ownerRole + "', '" + accessAdminRole + "') | project id, name, role, scope = tolower(tostring(properties.scope)), who = tostring(properties.principalId), kind = tostring(properties.principalType)"},
 	{"Defender plans", "securityresources | where type =~ 'microsoft.security/pricings' | project id, name, subscription = subscriptionId, tier = tostring(properties.pricingTier)"},
@@ -130,6 +136,7 @@ type azureRow struct {
 	FTPS             string   `json:"ftps"`
 	NetPolicy        string   `json:"netPolicy"`
 	Network          string   `json:"network"`
+	ManagedNetwork   string   `json:"managedNetwork"`
 	Fallback         string   `json:"fallback"`
 	ResourceType     string   `json:"resourceType"`
 	PGEntraAuth      string   `json:"pgEntraAuth"`
@@ -146,6 +153,7 @@ type azureRow struct {
 	WAFState          string           `json:"wafState"`
 	WAFMode           string           `json:"wafMode"`
 	WAFPolicy         string           `json:"wafPolicy"`
+	ThreatIntelMode   string           `json:"threatIntelMode"`
 	SSLPolicyType     string           `json:"sslPolicyType"`
 	SSLPolicyName     string           `json:"sslPolicyName"`
 	SSLMinProtocol    string           `json:"sslMinProtocol"`
@@ -804,6 +812,41 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(kustoNetwork, "Data Explorer cluster", "Data Explorer clusters", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(frontDoorWAF, "Front Door WAF policy", "Front Door WAF policies", func(r azureRow) (verdict, Resource) {
+			state := strings.TrimSpace(r.WAFState)
+			mode := strings.TrimSpace(r.WAFMode)
+			switch {
+			case strings.EqualFold(state, "Disabled"):
+				return wrong, d.at(r, "Front Door WAF policy is disabled")
+			case strings.EqualFold(mode, "Detection"):
+				return wrong, d.at(r, "Front Door WAF policy is in Detection mode")
+			case strings.EqualFold(state, "Enabled") && strings.EqualFold(mode, "Prevention"):
+				return good, Resource{}
+			default:
+				return unsure, d.at(r, strings.TrimSpace(state+" "+mode))
+			}
+		}),
+		look(firewallThreatIntel, "Azure Firewall or policy", "Azure Firewalls", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.ThreatIntelMode, []string{"Deny"}, []string{"Alert", "Off"}, r)
+		}),
+		look(purviewNetwork, "Purview account", "Purview accounts", func(r azureRow) (verdict, Resource) {
+			pub := strings.TrimSpace(r.Network)
+			managed := strings.TrimSpace(r.ManagedNetwork)
+			pubEnabled := strings.EqualFold(pub, "Enabled")
+			managedEnabled := strings.EqualFold(managed, "Enabled")
+			switch {
+			case pubEnabled && managedEnabled:
+				return wrong, d.at(r, "Account and managed resources allow public network access")
+			case pubEnabled:
+				return wrong, d.at(r, "Account allows public network access")
+			case managedEnabled:
+				return wrong, d.at(r, "Managed resources allow public network access")
+			case strings.EqualFold(pub, "Disabled") && strings.EqualFold(managed, "Disabled"):
+				return good, Resource{}
+			default:
+				return unsure, d.at(r, strings.TrimSpace(pub+" "+managed))
+			}
 		}),
 	}
 	return append(out, d.access()...)

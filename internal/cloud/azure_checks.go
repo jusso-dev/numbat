@@ -53,6 +53,12 @@ var (
 	appGatewayTLS = Check{ID: "AZ-APPGW-TLS", Service: Azure, Area: "Network", Severity: "medium", Title: "Application Gateways require TLS 1.2 or newer", Problem: "Application Gateways allow older TLS versions",
 		Why: "Older versions of TLS have known weaknesses that expose traffic between clients and the gateway.",
 		Fix: "Set the Application Gateway SSL policy to AppGwSslPolicy20220101S or a custom policy with minProtocolVersion set to TLSv1_2 or TLSv1_3.", Learn: "https://learn.microsoft.com/azure/application-gateway/application-gateway-ssl-policy-overview"}
+	frontDoorWAF = Check{ID: "AZ-FRONTDOOR-WAF", Service: Azure, Area: "Network", Severity: "high", Title: "Front Door WAF policies run in Prevention mode", Problem: "Front Door WAF policies are disabled or only detect attacks",
+		Why: "When a Front Door WAF policy is disabled or in Detection mode, web attacks pass through to backend origins without being blocked.",
+		Fix: "In the Front Door WAF policy settings, set enabledState to Enabled and mode to Prevention.", Learn: "https://learn.microsoft.com/azure/web-application-firewall/afds/afds-overview"}
+	firewallThreatIntel = Check{ID: "AZ-FIREWALL-THREATINTEL", Service: Azure, Area: "Network", Severity: "medium", Title: "Azure Firewalls block known malicious traffic", Problem: "Azure Firewalls do not set Threat Intelligence to Deny mode",
+		Why: "In Alert or Off mode, Azure Firewall does not stop connections to known malicious IP addresses, FQDNs and URLs.",
+		Fix: "Set threatIntelMode to Deny on the Azure Firewall or its Firewall Policy.", Learn: "https://learn.microsoft.com/azure/firewall/threat-intel"}
 
 	vaultPurge = Check{ID: "AZ-VAULT-PURGE", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Deleted secrets can always be brought back", Problem: "Deleted secrets can be lost for good",
 		Why: "Somebody who gets in can delete your keys for good, and with them everything that they encrypt.",
@@ -212,6 +218,9 @@ var (
 	kustoNetwork = Check{ID: "AZ-KUSTO-NETWORK", Service: Azure, Area: "Data", Severity: "medium", Title: "Data Explorer clusters have no public address", Problem: "Data Explorer clusters allow public network access",
 		Why: "Public cluster endpoints expose query and ingestion APIs to callers from anywhere on the internet.",
 		Fix: "Connect clients through private endpoints on the Azure Data Explorer cluster, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/data-explorer/security-network-private-endpoint"}
+	purviewNetwork = Check{ID: "AZ-PURVIEW-NETWORK", Service: Azure, Area: "Data", Severity: "medium", Title: "Purview accounts and managed resources have no public address", Problem: "Purview accounts or managed resources allow public network access",
+		Why: "Public Purview endpoints and managed storage or Event Hubs expose data governance metadata and ingestion paths to the internet.",
+		Fix: "Use private endpoints for the Purview account and its managed resources, then set publicNetworkAccess and managedResourcesPublicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/purview/catalog-private-link"}
 
 	logsRetention = Check{ID: "AZ-LOGS-RETENTION", Service: Azure, Area: "Monitoring", Severity: "medium", Title: "Log Analytics workspaces retain logs for at least 90 days", Problem: "Log Analytics workspaces retain logs for less than 90 days",
 		Why: "Security investigations often uncover intrusions weeks or months after initial access, so shorter retention leaves blind spots.",
