@@ -144,7 +144,7 @@ func (in *Input) lookedAt() []string {
 	if n := len(store.Reported(in.Devices)); n > 0 {
 		out = append(out, countOf(n, "endpoint", "endpoints"))
 	}
-	if in.M365.Covers(m365.AreaConditionalAccess) || in.M365.Covers(m365.AreaPrivilegedRoles) || in.M365.Covers(m365.AreaMFA) {
+	if in.M365.Covers(m365.AreaConditionalAccess) || in.M365.Covers(m365.AreaPrivilegedRoles) || in.M365.Covers(m365.AreaMFA) || in.M365.Covers(m365.AreaEntraPolicies) || in.M365.Covers(m365.AreaSharePoint) {
 		out = append(out, "Microsoft 365")
 	}
 	for _, svc := range in.Cloud {
@@ -2248,6 +2248,7 @@ func discover(in Input, pol Policy) []DiscoveredPath {
 	}
 
 	paths = append(paths, discoverCloudPaths(in)...)
+	paths = append(paths, discoverM365PosturePaths(in)...)
 
 	return paths
 }

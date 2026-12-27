@@ -180,6 +180,24 @@ func cloudFixed(service, findingID string) change {
 	}
 }
 
+// m365FindingFixed marks one Microsoft 365 posture finding as passing on a deep copy of the snapshot so input state is never mutated.
+func m365FindingFixed(checkID string) change {
+	return func(m *Input) []string {
+		if m.M365 == nil {
+			return nil
+		}
+		snap := *m.M365
+		snap.Findings = slices.Clone(snap.Findings)
+		for i := range snap.Findings {
+			if snap.Findings[i].CheckID == checkID {
+				snap.Findings[i].Status = "pass"
+			}
+		}
+		m.M365 = &snap
+		return nil
+	}
+}
+
 func inOrder(changes ...change) change {
 	return func(m *Input) []string {
 		var hosts []string

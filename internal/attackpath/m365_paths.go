@@ -1,0 +1,209 @@
+package attackpath
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/jusso-dev/numbat/internal/m365"
+)
+
+func m365Target(snap *m365.Snapshot) string {
+	if snap == nil {
+		return "Microsoft 365"
+	}
+	return firstNonEmpty(strings.TrimSpace(snap.TenantName), strings.TrimSpace(snap.PrimaryDomain), "Microsoft 365")
+}
+
+func failingM365Finding(snap *m365.Snapshot, area, checkID string) (m365.M365Finding, bool) {
+	if snap == nil || !snap.Covers(area) {
+		return m365.M365Finding{}, false
+	}
+	for _, f := range snap.Findings {
+		if f.CheckID == checkID && f.Status == "fail" {
+			return f, true
+		}
+	}
+	return m365.M365Finding{}, false
+}
+
+func m365Action(f m365.M365Finding, title, kind, e8 string) RemediationAction {
+	summary := cloudSentence(f.Remediation)
+	if summary == "" {
+		summary = cloudSentence(title)
+	}
+	return RemediationAction{
+		ID:            "m365-" + slug(f.CheckID),
+		Title:         strings.TrimRight(strings.TrimSpace(title), "."),
+		Kind:          kind,
+		AutoHealReady: false,
+		E8Control:     e8,
+		Summary:       summary,
+		change:        m365FindingFixed(f.CheckID),
+	}
+}
+
+// discoverM365PosturePaths turns failing Microsoft 365 posture findings into attack paths with proved remediations.
+// Findings marked pass, not assessed, or from uncovered areas never produce a path.
+func discoverM365PosturePaths(in Input) []DiscoveredPath {
+	if in.M365 == nil {
+		return nil
+	}
+	var paths []DiscoveredPath
+	target := m365Target(in.M365)
+
+	fConsent, hasConsent := failingM365Finding(in.M365, m365.AreaEntraPolicies, "M365-ENTRA-USER-CONSENT")
+	fAppReg, hasAppReg := failingM365Finding(in.M365, m365.AreaEntraPolicies, "M365-ENTRA-USER-APP-REG")
+	if hasConsent || hasAppReg {
+		var title, likelihood, vulnLabel string
+		var steps []string
+		var actions []RemediationAction
+		switch {
+		case hasConsent && hasAppReg:
+			title = "Staff can register apps and approve unverified Microsoft 365 apps"
+			likelihood = fmt.Sprintf("Standard users in %s can register Entra ID applications and approve unverified apps without administrator review.", target)
+			vulnLabel = "Open app registration and user consent"
+			steps = []string{
+				"An attacker sends a phishing link that asks a staff member to approve an unverified app or registers a rogue app using a compromised account.",
+				"The staff member approves broad access to read email, files and chats without prompting an administrator.",
+				"The attacker reads Microsoft 365 data using the app token even after the user changes their password.",
+			}
+			actions = append(actions,
+				m365Action(fConsent, "Restrict Entra ID app consent to administrators", "m365_ca", "E8-P5 / ISM-1508"),
+				m365Action(fAppReg, "Stop standard users from registering Entra ID apps", "m365_ca", "E8-P5 / ISM-1508"),
+			)
+		case hasConsent:
+			title = "Staff can approve unverified apps to read Microsoft 365 data"
+			likelihood = fmt.Sprintf("Standard users in %s can approve unverified apps without administrator review.", target)
+			vulnLabel = "Unverified app consent allowed"
+			steps = []string{
+				"An attacker sends a phishing link asking a staff member to approve an unverified Microsoft 365 app.",
+				"The staff member grants consent without administrator approval.",
+				"The attacker reads Microsoft 365 email, files and chats using the granted app token.",
+			}
+			actions = append(actions, m365Action(fConsent, "Restrict Entra ID app consent to administrators", "m365_ca", "E8-P5 / ISM-1508"))
+		default:
+			title = "Staff can register their own apps in Microsoft Entra ID"
+			likelihood = fmt.Sprintf("Standard users in %s can register new applications in Microsoft Entra ID.", target)
+			vulnLabel = "Standard user app registration allowed"
+			steps = []string{
+				"An attacker compromises a standard user account and registers a new application in Microsoft Entra ID.",
+				"They use the application identity to establish persistent access or lure colleagues into signing in.",
+				"They gather Microsoft 365 email, files and chats from the tenant.",
+			}
+			actions = append(actions, m365Action(fAppReg, "Stop standard users from registering Entra ID apps", "m365_ca", "E8-P5 / ISM-1508"))
+		}
+		score := 82
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:entra-consent"
+		vulnID := "vuln:m365:entra-consent"
+		crownID := "crown:m365:data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-CONSENT",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "email",
+			CrownJewel:      "Microsoft 365 email, files and chats",
+			Likelihood:      likelihood,
+			BusinessRisk:    "An attacker can gain lasting access to Microsoft 365 data using an approved app token even if MFA is turned on.",
+			BlastRadius:     len(actions),
+			MITRETactics:    []string{"Initial Access", "Credential Access", "Collection"},
+			MITRETechniques: []string{"T1566.002", "T1528", "T1114.002"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "Phishing email or stolen account", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: vulnLabel, Sublabel: "Microsoft Entra ID", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 email, files and chats", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1566.002", Label: "Lure staff to approve or register an app", Evidence: vulnLabel, Exploitability: 0.87},
+				{From: vulnID, To: crownID, TechniqueID: "T1528", Label: "Read email and files via app token", Evidence: fmt.Sprintf("Entra ID settings in %s allow user-driven app access", target), Exploitability: 0.86},
+			},
+			Steps:         steps,
+			BreakTheChain: actions,
+			DefenderKQL:   "AuditLogs\n| where TimeGenerated > ago(14d)\n| where OperationName has_any (\"Consent to application\", \"Add delegated permission grant\", \"Add application\", \"Add app role assignment to service principal\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result",
+		})
+	}
+
+	if fSPO, ok := failingM365Finding(in.M365, m365.AreaSharePoint, "M365-SPO-ANONYMOUS-LINKS"); ok {
+		score := 78
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:spo-anonymous"
+		vulnID := "vuln:m365:spo-anonymous"
+		crownID := "crown:m365:spo-docs"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-SPO-ANONYMOUS",
+			Title:           "Anyone on the internet can open anonymous SharePoint or OneDrive links",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Documents in SharePoint and OneDrive",
+			Likelihood:      fmt.Sprintf("Anonymous sharing links are enabled for SharePoint and OneDrive in %s.", target),
+			BusinessRisk:    "Forwarded or leaked links let outsiders download internal documents without signing in or leaving an identity trail.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Reconnaissance", "Collection"},
+			MITRETechniques: []string{"T1595", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "SharePoint and OneDrive"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "No sign-in required", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Anonymous sharing links enabled", Sublabel: "SharePoint and OneDrive", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Documents in SharePoint and OneDrive", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Find or receive a shared link", Evidence: cloudSentence(fSPO.CurrentValue), Exploitability: 0.82},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Download files without signing in", Evidence: fmt.Sprintf("Anonymous links are enabled in %s", target), Exploitability: 0.84},
+			},
+			Steps: []string{
+				fmt.Sprintf("SharePoint and OneDrive in %s allow anyone-with-the-link anonymous access.", target),
+				"An external party obtains a shared link that was forwarded, leaked or indexed.",
+				"They open or download the linked files without signing in or passing Conditional Access.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fSPO, "Turn off anonymous sharing links in SharePoint and OneDrive", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "OfficeActivity\n| where TimeGenerated > ago(14d)\n| where OfficeWorkload in (\"SharePoint\", \"OneDrive\")\n| where Operation in (\"AnonymousLinkCreated\", \"AnonymousLinkUsed\")\n| project TimeGenerated, Operation, UserId, ClientIP, Site_Url, SourceFileName, OfficeObjectId",
+		})
+	}
+
+	if fGuest, ok := failingM365Finding(in.M365, m365.AreaPrivilegedRoles, "M365-ENTRA-GUEST-ADMINS"); ok {
+		score := 88
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:guest-admin"
+		idID := "identity:m365:guest-admin"
+		crownID := "crown:m365:tenant-guest"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-GUEST-ADMIN",
+			Title:           "An external guest account holds an Entra ID directory role",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 and Entra ID",
+			Likelihood:      fmt.Sprintf("At least one external guest account holds a directory role in %s.", target),
+			BusinessRisk:    "A compromise in an external partner organisation gives an attacker privileged access inside your tenant.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Privilege Escalation"},
+			MITRETechniques: []string{"T1078.004", "T1098"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised external partner account", Sublabel: "External tenant", Severity: sev},
+				{ID: idID, Type: NodeIdentity, Label: "Guest account with directory role", Sublabel: target, Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 and Entra ID", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: idID, TechniqueID: "T1078.004", Label: "Sign in as the external guest", Evidence: cloudSentence(fGuest.CurrentValue), Exploitability: 0.90},
+				{From: idID, To: crownID, TechniqueID: "T1098", Label: "Use assigned directory role privileges", Evidence: fmt.Sprintf("External guest role assignment found in %s", target), Exploitability: 0.91},
+			},
+			Steps: []string{
+				fmt.Sprintf("An external guest account holds a privileged Entra ID directory role in %s.", target),
+				"An attacker takes over that user's account in the partner organisation, outside your direct identity controls.",
+				"They sign in to your tenant and exercise the assigned directory role privileges.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fGuest, "Remove Entra ID directory roles from external guest accounts", "m365_ca", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where UserPrincipalName has \"#EXT#\" and ResultType == \"0\"\n| project TimeGenerated, UserPrincipalName, AppDisplayName, IPAddress, Location, ConditionalAccessStatus, ResultType",
+		})
+	}
+
+	return paths
+}

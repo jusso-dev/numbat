@@ -1,0 +1,158 @@
+package attackpath
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jusso-dev/numbat/internal/kqlcheck"
+	"github.com/jusso-dev/numbat/internal/m365"
+)
+
+func testM365PostureSnap(areas []string, findings ...m365.M365Finding) *m365.Snapshot {
+	cov := map[string]m365.AreaStatus{}
+	for _, a := range areas {
+		cov[a] = m365.AreaStatus{Status: m365.AreaOK}
+	}
+	return &m365.Snapshot{
+		TenantName:    "Civic Test Agency",
+		PrimaryDomain: "civic.gov.au",
+		Coverage:      cov,
+		Findings:      findings,
+	}
+}
+
+func findPath(t *testing.T, res *AnalysisResult, id string) DiscoveredPath {
+	t.Helper()
+	for _, p := range res.Paths {
+		if p.ID == id {
+			return p
+		}
+	}
+	t.Fatalf("missing attack path %s in %d paths", id, len(res.Paths))
+	return DiscoveredPath{}
+}
+
+func TestM365PosturePathsFailClosed(t *testing.T) {
+	if got := Analyze(Input{M365: nil}); len(got.Paths) != 0 {
+		t.Fatalf("expected 0 paths for nil M365, got %d", len(got.Paths))
+	}
+	uncovered := testM365PostureSnap(nil,
+		m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "fail"},
+		m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "fail"},
+		m365.M365Finding{CheckID: "M365-SPO-ANONYMOUS-LINKS", Status: "fail"},
+		m365.M365Finding{CheckID: "M365-ENTRA-GUEST-ADMINS", Status: "fail"},
+	)
+	if got := Analyze(Input{M365: uncovered}); len(got.Paths) != 0 {
+		t.Fatalf("expected 0 paths for uncovered areas, got %d", len(got.Paths))
+	}
+	allAreas := []string{m365.AreaEntraPolicies, m365.AreaSharePoint, m365.AreaPrivilegedRoles}
+	nonFail := testM365PostureSnap(allAreas,
+		m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+		m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "not_assessed"},
+		m365.M365Finding{CheckID: "M365-SPO-ANONYMOUS-LINKS", Status: "not_assessed"},
+		m365.M365Finding{CheckID: "M365-ENTRA-GUEST-ADMINS", Status: "pass"},
+	)
+	if got := Analyze(Input{M365: nonFail}); len(got.Paths) != 0 {
+		t.Fatalf("expected 0 paths for pass/not_assessed findings, got %d", len(got.Paths))
+	}
+}
+
+func TestM365PosturePathsIndividualAndCombined(t *testing.T) {
+	cases := []struct {
+		name      string
+		areas     []string
+		finding   m365.M365Finding
+		wantID    string
+		wantSev   string
+		wantEntry string
+	}{
+		{
+			name:      "user consent",
+			areas:     []string{m365.AreaEntraPolicies},
+			finding:   m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "fail", CurrentValue: "Legacy consent enabled.", Remediation: "Restrict user consent to verified publishers."},
+			wantID:    "AP-CLOUD-ENTRA-CONSENT",
+			wantSev:   "high",
+			wantEntry: "email",
+		},
+		{
+			name:      "app registration",
+			areas:     []string{m365.AreaEntraPolicies},
+			finding:   m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "fail", CurrentValue: "Users can register apps.", Remediation: "Set app registration to No."},
+			wantID:    "AP-CLOUD-ENTRA-CONSENT",
+			wantSev:   "high",
+			wantEntry: "email",
+		},
+		{
+			name:      "sharepoint anonymous links",
+			areas:     []string{m365.AreaSharePoint},
+			finding:   m365.M365Finding{CheckID: "M365-SPO-ANONYMOUS-LINKS", Status: "fail", CurrentValue: "Anonymous links are enabled.", Remediation: "Disable anonymous sharing links."},
+			wantID:    "AP-CLOUD-SPO-ANONYMOUS",
+			wantSev:   "high",
+			wantEntry: "internet",
+		},
+		{
+			name:      "guest admin",
+			areas:     []string{m365.AreaPrivilegedRoles},
+			finding:   m365.M365Finding{CheckID: "M365-ENTRA-GUEST-ADMINS", Status: "fail", CurrentValue: "1 guest holds a directory role.", Remediation: "Remove directory roles from guest accounts."},
+			wantID:    "AP-CLOUD-ENTRA-GUEST-ADMIN",
+			wantSev:   "critical",
+			wantEntry: "cloud_identity",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := Analyze(Input{M365: testM365PostureSnap(tc.areas, tc.finding)})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != tc.wantSev || p.EntryVector != tc.wantEntry {
+				t.Fatalf("%s: got sev=%q entry=%q, want %q/%q", p.ID, p.Severity, p.EntryVector, tc.wantSev, tc.wantEntry)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", p.ID, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", p.ID, sim.After.TotalPaths)
+			}
+			if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+				t.Fatalf("%s KQL problems: %v", p.ID, probs)
+			}
+			checkTexts := append([]string{p.Title, p.Likelihood, p.BusinessRisk, p.CrownJewel, p.BreakTheChain[0].Title, p.BreakTheChain[0].Summary}, p.Steps...)
+			for _, s := range checkTexts {
+				if found := jargon.FindString(s); found != "" {
+					t.Errorf("%s has jargon %q in %q", p.ID, found, s)
+				}
+				if strings.Contains(s, "\u2014") {
+					t.Errorf("%s has em dash in %q", p.ID, s)
+				}
+			}
+			if len(p.Title) > 120 || strings.HasSuffix(p.Title, ".") {
+				t.Errorf("%s invalid title: %q", p.ID, p.Title)
+			}
+		})
+	}
+
+	t.Run("combined consent and app reg requires both fixes", func(t *testing.T) {
+		snap := testM365PostureSnap([]string{m365.AreaEntraPolicies},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "fail", Remediation: "Restrict consent."},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "fail", Remediation: "Restrict app registration."},
+		)
+		res := Analyze(Input{M365: snap})
+		p := findPath(t, res, "AP-CLOUD-ENTRA-CONSENT")
+		if len(p.BreakTheChain) != 2 {
+			t.Fatalf("expected 2 actions, got %+v", p.BreakTheChain)
+		}
+		if p.BreakTheChain[0].Breaks || p.BreakTheChain[1].Breaks {
+			t.Fatalf("expected neither single fix to close the combined path: %+v", p.BreakTheChain)
+		}
+		id0, id1 := p.BreakTheChain[0].ID, p.BreakTheChain[1].ID
+		if !slices.Contains(p.NeedsAll, id0) || !slices.Contains(p.NeedsAll, id1) {
+			t.Fatalf("expected NeedsAll to contain %q and %q, got %v", id0, id1, p.NeedsAll)
+		}
+		if simOne := Simulate(res, []string{id0}); simOne.After.TotalPaths != 1 {
+			t.Fatalf("fixing only one should leave path open, got %d remaining", simOne.After.TotalPaths)
+		}
+		if simBoth := Simulate(res, []string{id0, id1}); simBoth.After.TotalPaths != 0 {
+			t.Fatalf("fixing both should close path, got %d remaining", simBoth.After.TotalPaths)
+		}
+	})
+}
