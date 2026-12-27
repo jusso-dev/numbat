@@ -1145,3 +1145,54 @@ func TestAzureManagedHSMAVDWorkspaceAndWebScmTLSChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureAppInsightsRelayAndRedisEnterpriseNetworkChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.insights/components"] = strings.Join([]string{
+		`{"name":"appi-good","group":"rg1","subscription":"s1","disableLocalAuth":true,"queryNetwork":"Disabled"}`,
+		`{"name":"appi-bad","group":"rg1","subscription":"s1","disableLocalAuth":false,"queryNetwork":"Enabled"}`,
+		`{"name":"appi-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.relay/namespaces"] = strings.Join([]string{
+		`{"name":"relay-good","group":"rg1","subscription":"s1","network":"Disabled"}`,
+		`{"name":"relay-nsp","group":"rg1","subscription":"s1","network":"SecuredByPerimeter"}`,
+		`{"name":"relay-bad","group":"rg1","subscription":"s1","network":"Enabled"}`,
+		`{"name":"relay-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.cache/redisenterprise"] = strings.Join([]string{
+		`{"name":"re-good","group":"rg1","subscription":"s1","tls":"1.2","network":"Disabled"}`,
+		`{"name":"re-bad","group":"rg1","subscription":"s1","tls":"1.2","network":"Enabled"}`,
+		`{"name":"re-blank","group":"rg1","subscription":"s1","tls":"1.2"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, wrongName, unsureName string
+	}{
+		{appInsightsAuth.ID, "appi-bad", "appi-blank"},
+		{appInsightsQueryNetwork.ID, "appi-bad", "appi-blank"},
+		{relayNetwork.ID, "relay-bad", "relay-blank"},
+		{redisEntNetwork.ID, "re-bad", "re-blank"},
+	} {
+		got := result(t, snap, tc.id)
+		if got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != tc.wrongName || got.UnsureTotal != 1 || got.Unsure[0].Name != tc.unsureName {
+			t.Errorf("%s: unexpected finding %+v", tc.id, got)
+		}
+	}
+
+	f.fails["microsoft.insights/components"] = http.StatusForbidden
+	f.fails["microsoft.relay/namespaces"] = http.StatusForbidden
+	f.fails["microsoft.cache/redisenterprise"] = http.StatusForbidden
+	snap, err = f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{appInsightsAuth.ID, appInsightsQueryNetwork.ID, relayNetwork.ID, redisEntNetwork.ID} {
+		if got := result(t, snap, id); got.Status != NotKnown {
+			t.Errorf("%s on 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}

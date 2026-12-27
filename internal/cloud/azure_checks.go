@@ -297,6 +297,18 @@ var (
 	redisEntTLS = Check{ID: "AZ-REDISENT-TLS", Service: Azure, Area: "Databases", Severity: "medium", Title: "Redis Enterprise clusters require TLS 1.2 or newer", Problem: "Redis Enterprise clusters allow older TLS versions",
 		Why: "TLS 1.0 and 1.1 have known weaknesses and allow outdated encryption for cached application data.",
 		Fix: "Set minimumTlsVersion to 1.2 on the Redis Enterprise cluster.", Learn: "https://learn.microsoft.com/azure/azure-cache-for-redis/cache-remove-tls-10-11"}
+	redisEntNetwork = Check{ID: "AZ-REDISENT-NETWORK", Service: Azure, Area: "Databases", Severity: "medium", Title: "Redis Enterprise clusters have no public address", Problem: "Redis Enterprise clusters allow public network access",
+		Why: "Caches hold session tokens and application data and should not be directly reachable from the public internet.",
+		Fix: "Connect Redis Enterprise clusters through private endpoints, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/azure-cache-for-redis/cache-private-link"}
+	relayNetwork = Check{ID: "AZ-RELAY-NETWORK", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Azure Relay namespaces have no public address", Problem: "Azure Relay namespaces allow public network access",
+		Why: "Public Azure Relay endpoints expose hybrid connection and WCF relay listeners directly to the internet.",
+		Fix: "Use private endpoints on the Azure Relay namespace, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/azure-relay/private-link-service"}
+	appInsightsAuth = Check{ID: "AZ-APPINSIGHTS-AUTH", Service: Azure, Area: "Monitoring", Severity: "medium", Title: "Application Insights components disable local authentication", Problem: "Application Insights components allow local key authentication",
+		Why: "Shared instrumentation keys allow anyone with the key to inject spoofed telemetry without Entra ID authentication.",
+		Fix: "Migrate telemetry senders to Entra ID authentication and set DisableLocalAuth to true on the Application Insights component.", Learn: "https://learn.microsoft.com/azure/azure-monitor/app/azure-ad-authentication"}
+	appInsightsQueryNetwork = Check{ID: "AZ-APPINSIGHTS-QUERY-NETWORK", Service: Azure, Area: "Monitoring", Severity: "medium", Title: "Application Insights components block public query access", Problem: "Application Insights components allow public query access",
+		Why: "Public query endpoints let authorised callers read application traces, exceptions and request telemetry from unmanaged networks.",
+		Fix: "Route queries through Azure Monitor Private Link Scope, then set publicNetworkAccessForQuery to Disabled.", Learn: "https://learn.microsoft.com/azure/azure-monitor/logs/private-link-security"}
 
 	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",

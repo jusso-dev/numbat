@@ -61,7 +61,7 @@ var azureAreas = []azureArea{
 	{"Redis caches", "resources | where type =~ 'microsoft.cache/redis' | project " + thisResource +
 		", nonSSL = properties.enableNonSslPort, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
 	{"Redis Enterprise clusters", "resources | where type =~ 'microsoft.cache/redisenterprise' | project " + thisResource +
-		", tls = tostring(properties.minimumTlsVersion)"},
+		", tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
 	{"Virtual Desktop host pools", "resources | where type =~ 'microsoft.desktopvirtualization/hostpools' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess)"},
 	{"Virtual Desktop workspaces", "resources | where type =~ 'microsoft.desktopvirtualization/workspaces' | project " + thisResource +
@@ -96,10 +96,14 @@ var azureAreas = []azureArea{
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
 	{"Web PubSub services", "resources | where type =~ 'microsoft.signalrservice/webpubsub' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
+	{"Relay namespaces", "resources | where type =~ 'microsoft.relay/namespaces' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess)"},
 	{"Batch accounts", "resources | where type =~ 'microsoft.batch/batchaccounts' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), authModes = properties.allowedAuthenticationModes"},
 	{"Log Analytics workspaces", "resources | where type =~ 'microsoft.operationalinsights/workspaces' | project " + thisResource +
 		", retentionDays = toint(properties.retentionInDays), disableLocalAuth = properties.features.disableLocalAuth"},
+	{"Application Insights", "resources | where type =~ 'microsoft.insights/components' | project " + thisResource +
+		", disableLocalAuth = coalesce(properties.DisableLocalAuth, properties.disableLocalAuth), queryNetwork = tostring(properties.publicNetworkAccessForQuery)"},
 	{"Managed Grafana", "resources | where type =~ 'microsoft.dashboard/grafana' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), apiKey = tostring(properties.apiKey)"},
 	{"IoT hubs", "resources | where type =~ 'microsoft.devices/iothubs' | project " + thisResource +
@@ -157,6 +161,7 @@ type azureRow struct {
 	FTPS               string   `json:"ftps"`
 	NetPolicy          string   `json:"netPolicy"`
 	Network            string   `json:"network"`
+	QueryNetwork       string   `json:"queryNetwork"`
 	ManagedNetwork     string   `json:"managedNetwork"`
 	Fallback           string   `json:"fallback"`
 	ResourceType       string   `json:"resourceType"`
@@ -957,6 +962,18 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(webScmTLS, "web app", "web apps", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.ScmTLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1"}, r)
+		}),
+		look(redisEntNetwork, "Redis Enterprise cluster", "Redis Enterprise clusters", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(relayNetwork, "Relay namespace", "Relay namespaces", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled", "SecuredByPerimeter"}, []string{"Enabled"}, r)
+		}),
+		look(appInsightsAuth, "Application Insights component", "Application Insights", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local instrumentation key authentication is enabled")
+		}),
+		look(appInsightsQueryNetwork, "Application Insights component", "Application Insights", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.QueryNetwork, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
 	}
 	return append(out, d.access()...)
