@@ -213,13 +213,21 @@ func main() {
 		log.Fatalf("NUMBAT_ATLASSIAN_SITE: %v", err)
 	}
 	var azure cloud.AzureConfig
-	if envBool("NUMBAT_AZURE", false) {
+	devops := strings.Trim(strings.TrimSpace(strings.TrimPrefix(os.Getenv("NUMBAT_AZURE_DEVOPS_ORG"), "https://dev.azure.com/")), "/")
+	if strings.ContainsAny(devops, "/:? ") {
+		log.Fatal("NUMBAT_AZURE_DEVOPS_ORG must be the name of the organisation, which is the part after dev.azure.com/ in its address")
+	}
+	if envBool("NUMBAT_AZURE", false) || devops != "" {
 		azure = cloud.AzureConfig{TenantID: os.Getenv("NUMBAT_GRAPH_TENANT_ID"), ClientID: os.Getenv("NUMBAT_GRAPH_CLIENT_ID"), ClientSecret: os.Getenv("NUMBAT_GRAPH_CLIENT_SECRET")}
 		if azure.TenantID == "" || azure.ClientID == "" || azure.ClientSecret == "" {
-			log.Fatal("NUMBAT_AZURE needs the app registration for Microsoft 365 as well: NUMBAT_GRAPH_TENANT_ID, NUMBAT_GRAPH_CLIENT_ID and NUMBAT_GRAPH_CLIENT_SECRET")
+			log.Fatal("NUMBAT_AZURE and NUMBAT_AZURE_DEVOPS_ORG need the app registration for Microsoft 365 as well: NUMBAT_GRAPH_TENANT_ID, NUMBAT_GRAPH_CLIENT_ID and NUMBAT_GRAPH_CLIENT_SECRET")
 		}
 	}
-	cloudConn := cloud.NewConnector(st, cloud.Config{Azure: azure, Atlassian: atlassian})
+	clouds := cloud.Config{DevOps: cloud.DevOpsConfig{Organisation: devops, App: azure}, Atlassian: atlassian}
+	if envBool("NUMBAT_AZURE", false) {
+		clouds.Azure = azure
+	}
+	cloudConn := cloud.NewConnector(st, clouds)
 	if *demoMode {
 		cloudConn.UseSample()
 	}

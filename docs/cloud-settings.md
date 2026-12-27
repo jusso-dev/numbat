@@ -35,6 +35,29 @@ It also lists what Defender for Cloud itself recommends.
 - **If Numbat cannot see a single subscription, it says so.** It does not show an empty list as good news.
 - Firewall rules inside SQL servers, and rules of Azure Firewall, are not read. A server that is shown as open to the internet can still have those in front of it.
 
+## Azure DevOps
+
+Numbat uses the app registration that it has for Microsoft 365. Azure DevOps does not go by the permissions of the app in Entra ID. It treats the app like a person.
+
+1. In Azure DevOps, under **Organisation settings**, **Users**, add the app by its name. Give it **Basic** access, which can cost a licence, and add it to the **Readers** of each project.
+2. To see service connections and variable groups as well, make it a **Reader** of those, under **Security** in each project's service connections and library.
+3. Set `NUMBAT_AZURE_DEVOPS_ORG` to the name of your organisation, which is the part after `dev.azure.com/`, and restart the server. Allow HTTPS to `dev.azure.com`.
+
+Numbat checks that:
+
+| Area | What should be true |
+| --- | --- |
+| Projects | No project is public |
+| Code | Somebody else approves every change to the default branch of each repository |
+| Connections | Each pipeline has to be allowed to use a service connection, and connections to Azure have no stored secret |
+| Pipelines | Pipelines only reach their own project and the repositories that they name, builds of forks get no secrets, and nobody can slip commands into a pipeline |
+| Variables | Nothing in a variable group that is named like a password can be read |
+
+- A branch policy only counts when it stops a change, and when people cannot approve their own.
+- Azure DevOps only lists the service connections and variable groups that the app may see. Numbat says "that the app can see" for that reason.
+- To find passwords, Numbat looks at the name of a variable, and at whether it is locked. It never keeps or shows the value.
+- Policies of the whole organisation, under **Organisation settings**, **Policies**, are not checked yet.
+
 ## Jira and Confluence
 
 Set `NUMBAT_ATLASSIAN_SITE` to the address of your site, such as `https://agency.atlassian.net`, and restart the server. Allow HTTPS to that address.

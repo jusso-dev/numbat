@@ -19,6 +19,12 @@ const CONNECT: Record<string, ReactNode> = {
       <code className={code}>NUMBAT_AZURE=true</code>, and restart the server.
     </>
   ),
+  azure_devops: (
+    <>
+      Numbat can look for public projects, branches that one person can change alone, and pipelines that reach too far. Add the app that you use for Microsoft 365 to your organisation, set{' '}
+      <code className={code}>NUMBAT_AZURE_DEVOPS_ORG</code> to its name, and restart the server.
+    </>
+  ),
   atlassian: (
     <>
       Numbat can find what anybody on the internet can see in Jira and Confluence. It asks without signing in, so it needs no account. Set <code className={code}>NUMBAT_ATLASSIAN_SITE</code> to your

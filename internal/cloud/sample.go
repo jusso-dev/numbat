@@ -70,3 +70,28 @@ func sampleAtlassian(now time.Time) *Snapshot {
 		exposed(confluenceSpaces, nil, []Resource{{ID: "98311", Name: "IT operations runbooks", Where: "ITOPS"}, {ID: "98440", Name: "Grants program", Where: "GRANTS"}}, 2, nothing),
 	}}
 }
+
+// sampleDevOps is the Azure DevOps of the sample organisation. The same checks judge it.
+func sampleDevOps(now time.Time) *Snapshot {
+	on, off := yes(true), yes(false)
+	link := func(name, kind, scheme string, open *bool) devopsConnection {
+		c := devopsConnection{project: "Citizen portal", open: open, Name: name, Type: kind}
+		c.Authorization.Scheme = scheme
+		return c
+	}
+	d := &devopsData{
+		projects: []devopsProject{{Name: "Citizen portal", Visibility: "private"}, {Name: "Records", Visibility: "private"}, {Name: "Open data", Visibility: "public"}},
+		settings: []devopsSettings{
+			{project: "Citizen portal", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: off, Forks: off, NoForkSecrets: on},
+			{project: "Records", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: off, NoForkSecrets: on},
+			{project: "Open data", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: on, NoForkSecrets: on},
+		},
+		connections: []devopsConnection{link("Production subscription", "azurerm", "ServicePrincipal", on), link("Development subscription", "azurerm", "WorkloadIdentityFederation", off), link("Container registry", "dockerregistry", "UsernamePassword", off)},
+		variables:   []devopsVariables{{project: "Records", ID: 4, Name: "records-release"}},
+		repositories: []devopsRepository{
+			{project: "Citizen portal", Name: "portal", Default: "refs/heads/main", protected: true}, {project: "Citizen portal", Name: "infrastructure", Default: "refs/heads/main"},
+			{project: "Records", Name: "records-api", Default: "refs/heads/main", protected: true}, {project: "Open data", Name: "datasets", Default: "refs/heads/main", protected: true},
+		},
+	}
+	return &Snapshot{Service: DevOps, Mode: "sample", SyncedAt: now.UTC(), Scope: []string{"southerncross"}, Findings: d.findings(), Advice: []Advice{}}
+}

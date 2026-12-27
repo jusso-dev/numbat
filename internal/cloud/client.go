@@ -25,7 +25,7 @@ type refusal struct {
 
 func (e *refusal) Error() string {
 	switch e.status {
-	case http.StatusUnauthorized:
+	case http.StatusUnauthorized, http.StatusNonAuthoritativeInfo, http.StatusFound: // Azure DevOps sends its sign-in page
 		return "it did not accept the sign-in"
 	case http.StatusForbidden:
 		return "the app is not allowed to read this"
@@ -105,17 +105,13 @@ func (c AzureConfig) configured() bool {
 	return c.TenantID != "" && c.ClientID != "" && c.ClientSecret != ""
 }
 
-// querier signs in and returns a function that asks Azure Resource Graph.
-// https://learn.microsoft.com/rest/api/azureresourcegraph/resourcegraph/resources/resources
-func (c AzureConfig) querier(ctx context.Context, client *http.Client) (graphQuerier, error) {
-	authority, management := c.AuthorityURL, c.ManagementURL
+// token signs in as the app.
+func (c AzureConfig) token(ctx context.Context, client *http.Client, scope string) (string, error) {
+	authority := c.AuthorityURL
 	if authority == "" {
 		authority = "https://login.microsoftonline.com"
 	}
-	if management == "" {
-		management = "https://management.azure.com"
-	}
-	form := url.Values{"client_id": {c.ClientID}, "client_secret": {c.ClientSecret}, "grant_type": {"client_credentials"}, "scope": {"https://management.azure.com/.default"}}
+	form := url.Values{"client_id": {c.ClientID}, "client_secret": {c.ClientSecret}, "grant_type": {"client_credentials"}, "scope": {scope}}
 	var token struct {
 		Access string `json:"access_token"`
 	}
@@ -123,10 +119,21 @@ func (c AzureConfig) querier(ctx context.Context, client *http.Client) (graphQue
 	if err == nil && token.Access == "" {
 		err = errors.New("there was no token in the answer")
 	}
+	return token.Access, err
+}
+
+// querier signs in and returns a function that asks Azure Resource Graph.
+// https://learn.microsoft.com/rest/api/azureresourcegraph/resourcegraph/resources/resources
+func (c AzureConfig) querier(ctx context.Context, client *http.Client) (graphQuerier, error) {
+	management := c.ManagementURL
+	if management == "" {
+		management = "https://management.azure.com"
+	}
+	token, err := c.token(ctx, client, "https://management.azure.com/.default")
 	if err != nil {
 		return nil, fmt.Errorf("signing in to Azure failed: %w", err)
 	}
-	header := map[string]string{"Authorization": "Bearer " + token.Access, "Content-Type": "application/json"}
+	header := map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json"}
 	return func(ctx context.Context, query string) ([]azureRow, error) {
 		var all []azureRow
 		skip := ""

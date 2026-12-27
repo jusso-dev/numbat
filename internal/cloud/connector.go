@@ -19,6 +19,7 @@ var ErrNotConnected = errors.New("no cloud service is connected. The guide to co
 // Config says which services are connected.
 type Config struct {
 	Azure     AzureConfig
+	DevOps    DevOpsConfig
 	Atlassian AtlassianConfig
 }
 
@@ -38,6 +39,9 @@ var sources = []source{
 		}
 		return readAzure(ctx, ask, c.now())
 	}, sampleAzure},
+	{DevOps, "Azure DevOps", func(c Config) bool { return c.DevOps.connected() }, func(ctx context.Context, c *Connector) (*Snapshot, error) {
+		return readDevOps(ctx, c.client, c.config.DevOps, c.now())
+	}, sampleDevOps},
 	{Atlassian, "Jira and Confluence", func(c Config) bool { return c.Atlassian.Site != "" }, func(ctx context.Context, c *Connector) (*Snapshot, error) {
 		return readAtlassian(ctx, c.client, c.config.Atlassian.Site, c.now())
 	}, sampleAtlassian},

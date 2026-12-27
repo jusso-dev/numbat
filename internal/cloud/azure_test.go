@@ -228,7 +228,7 @@ func TestAFailedReadingKeepsTheLastOne(t *testing.T) {
 	azure := func() Service {
 		t.Helper()
 		s, err := c.Services(context.Background())
-		if err != nil || len(s) != 2 || s[0].ID != Azure || s[1].Connected {
+		if err != nil || len(s) != 3 || s[0].ID != Azure || s[1].Connected || s[2].Connected {
 			t.Fatalf("%v, %d services", err, len(s))
 		}
 		return s[0]
@@ -256,7 +256,7 @@ func TestAFailedReadingKeepsTheLastOne(t *testing.T) {
 
 func TestTheSampleShowsEveryKindOfResult(t *testing.T) {
 	seen := map[string]int{}
-	for _, f := range append(sampleAzure(time.Now()).Findings, sampleAtlassian(time.Now()).Findings...) {
+	for _, f := range slices.Concat(sampleAzure(time.Now()).Findings, sampleDevOps(time.Now()).Findings, sampleAtlassian(time.Now()).Findings) {
 		seen[f.Status]++
 		if f.Title == "" || f.Problem == "" || f.Why == "" || f.Fix == "" || !strings.HasPrefix(f.Learn, "https://learn.microsoft.com/") && !strings.HasPrefix(f.Learn, "https://support.atlassian.com/") || !slices.Contains([]string{"critical", "high", "medium", "low"}, f.Severity) {
 			t.Errorf("%s says too little: %+v", f.ID, f.Check)
