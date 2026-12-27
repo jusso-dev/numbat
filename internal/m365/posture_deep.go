@@ -77,7 +77,7 @@ func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error
 		AuthenticationMethodConfigurations []struct {
 			ID             string `json:"id"`
 			State          string `json:"state"`
-			IncludeTargets []struct {
+			IncludeTargets *[]struct {
 				ID         string `json:"id"`
 				TargetType string `json:"targetType"`
 			} `json:"includeTargets"`
@@ -98,23 +98,36 @@ func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error
 		if id != "sms" && id != "voice" {
 			continue
 		}
-		allUsersIncluded := false
-		for _, t := range cfg.IncludeTargets {
-			if strings.EqualFold(strings.TrimSpace(t.ID), "all_users") {
-				allUsersIncluded = true
-				break
-			}
-		}
-		allUsersExcluded := false
+		var enabledAll bool
 		excludedGroups := 0
-		for _, t := range cfg.ExcludeTargets {
-			if strings.EqualFold(strings.TrimSpace(t.ID), "all_users") {
-				allUsersExcluded = true
+		switch strings.ToLower(strings.TrimSpace(cfg.State)) {
+		case "enabled":
+			if cfg.IncludeTargets == nil {
+				// Without includeTargets we cannot tell whether all_users is enabled.
 				continue
 			}
-			excludedGroups++
+			allUsersIncluded := false
+			for _, t := range *cfg.IncludeTargets {
+				if strings.EqualFold(strings.TrimSpace(t.ID), "all_users") {
+					allUsersIncluded = true
+					break
+				}
+			}
+			allUsersExcluded := false
+			for _, t := range cfg.ExcludeTargets {
+				if strings.EqualFold(strings.TrimSpace(t.ID), "all_users") {
+					allUsersExcluded = true
+					continue
+				}
+				excludedGroups++
+			}
+			enabledAll = allUsersIncluded && !allUsersExcluded
+		case "disabled":
+			enabledAll = false
+		default:
+			// Missing or unrecognised state must stay nil (not_assessed), never false.
+			continue
 		}
-		enabledAll := strings.EqualFold(strings.TrimSpace(cfg.State), "enabled") && allUsersIncluded && !allUsersExcluded
 		switch id {
 		case "sms":
 			sum.SMSEnabledAllUsers = &enabledAll
@@ -145,22 +158,32 @@ func (g graph) defenderSensors(ctx context.Context, base string, snap *Snapshot)
 	if err != nil {
 		return err
 	}
-	onboarded, impaired, inactive := 0, 0, 0
+	onboarded, impaired, inactive, unknown, unknownOnboarding := 0, 0, 0, 0, 0
 	for _, m := range machines {
-		if !strings.EqualFold(strings.TrimSpace(m.OnboardingStatus), "onboarded") {
+		switch strings.ToLower(strings.TrimSpace(m.OnboardingStatus)) {
+		case "onboarded":
+			onboarded++
+			switch strings.ToLower(strings.TrimSpace(m.HealthStatus)) {
+			case "active":
+				// Healthy sensor.
+			case "inactive":
+				inactive++
+			case "impairedcommunication", "nosensordata", "nosensordataimpairedcommunication":
+				impaired++
+			default:
+				unknown++
+			}
+		case "canbeonboarded", "unsupported", "insufficientinfo":
 			continue
-		}
-		onboarded++
-		switch strings.ToLower(strings.TrimSpace(m.HealthStatus)) {
-		case "inactive":
-			inactive++
-		case "impairedcommunication", "nosensordata", "nosensordataimpairedcommunication":
-			impaired++
+		default:
+			unknownOnboarding++
 		}
 	}
 	snap.Defender.OnboardedDevices = onboarded
 	snap.Defender.ImpairedSensors = impaired
 	snap.Defender.InactiveSensors = inactive
+	snap.Defender.UnknownSensors = unknown
+	snap.Defender.UnknownOnboardingDevices = unknownOnboarding
 	return nil
 }
 
@@ -175,17 +198,22 @@ func (g graph) defenderAlerts(ctx context.Context, base string, snap *Snapshot) 
 	if err != nil {
 		return err
 	}
-	active := 0
+	active, unknownSeverity := 0, 0
 	for _, a := range alerts {
 		if strings.EqualFold(strings.TrimSpace(a.Status), "resolved") {
 			continue
 		}
-		sev := strings.ToLower(strings.TrimSpace(a.Severity))
-		if sev == "high" || sev == "critical" {
+		switch strings.ToLower(strings.TrimSpace(a.Severity)) {
+		case "high", "critical":
 			active++
+		case "informational", "low", "medium":
+			// Known lower-severity alert.
+		default:
+			unknownSeverity++
 		}
 	}
 	snap.Defender.ActiveAlerts = active
+	snap.Defender.UnknownSeverityAlerts = unknownSeverity
 	return nil
 }
 
@@ -390,11 +418,30 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 	switch {
 	case s.Coverage[AreaDefenderSensors].Status != AreaOK:
 		findings = append(findings, notAssessed(AreaDefenderSensors, sensors))
+	case s.Defender.OnboardedDevices == 0 && s.Defender.UnknownOnboardingDevices > 0:
+		sensors.Status = "not_assessed"
+		sensors.CurrentValue = countOf(s.Defender.UnknownOnboardingDevices, "device returned without a recognised onboardingStatus.", "devices returned without a recognised onboardingStatus.")
+		sensors.Remediation = "Verify the Defender for Endpoint machines API response and onboarding status values, then sync again."
+		findings = append(findings, sensors)
 	case s.Defender.OnboardedDevices == 0:
 		addWithState(AreaDefenderSensors, "fail", "No devices are onboarded to Defender for Endpoint.", sensors)
 	case s.Defender.ImpairedSensors > 0 || s.Defender.InactiveSensors > 0:
 		unhealthy := s.Defender.ImpairedSensors + s.Defender.InactiveSensors
-		addWithState(AreaDefenderSensors, "fail", fmt.Sprintf("%d of %d onboarded devices have sensor issues (%d impaired, %d inactive).", unhealthy, s.Defender.OnboardedDevices, s.Defender.ImpairedSensors, s.Defender.InactiveSensors), sensors)
+		msg := fmt.Sprintf("%d of %d onboarded devices have sensor issues (%d impaired, %d inactive).", unhealthy, s.Defender.OnboardedDevices, s.Defender.ImpairedSensors, s.Defender.InactiveSensors)
+		if s.Defender.UnknownSensors > 0 {
+			msg = fmt.Sprintf("%d of %d onboarded devices have sensor issues (%d impaired, %d inactive, %d unknown).", unhealthy+s.Defender.UnknownSensors, s.Defender.OnboardedDevices, s.Defender.ImpairedSensors, s.Defender.InactiveSensors, s.Defender.UnknownSensors)
+		}
+		addWithState(AreaDefenderSensors, "fail", msg, sensors)
+	case s.Defender.UnknownSensors > 0:
+		sensors.Status = "not_assessed"
+		sensors.CurrentValue = fmt.Sprintf("%d of %d onboarded devices reported an unknown or missing sensor healthStatus.", s.Defender.UnknownSensors, s.Defender.OnboardedDevices)
+		sensors.Remediation = "Investigate devices reporting unknown sensor health in the Microsoft Defender portal, then sync again."
+		findings = append(findings, sensors)
+	case s.Defender.UnknownOnboardingDevices > 0:
+		sensors.Status = "not_assessed"
+		sensors.CurrentValue = countOf(s.Defender.UnknownOnboardingDevices, "device returned without a recognised onboardingStatus.", "devices returned without a recognised onboardingStatus.")
+		sensors.Remediation = "Verify the Defender for Endpoint machines API response and onboarding status values, then sync again."
+		findings = append(findings, sensors)
 	default:
 		addWithState(AreaDefenderSensors, "pass", fmt.Sprintf("All %d onboarded devices have active Defender sensors.", s.Defender.OnboardedDevices), sensors)
 	}
@@ -413,6 +460,11 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		findings = append(findings, notAssessed(AreaDefenderAlerts, alerts))
 	case s.Defender.ActiveAlerts > 0:
 		addWithState(AreaDefenderAlerts, "fail", countOf(s.Defender.ActiveAlerts, "unresolved High or Critical Defender alert is active.", "unresolved High or Critical Defender alerts are active."), alerts)
+	case s.Defender.UnknownSeverityAlerts > 0:
+		alerts.Status = "not_assessed"
+		alerts.CurrentValue = countOf(s.Defender.UnknownSeverityAlerts, "unresolved Defender alert has an unknown or missing severity.", "unresolved Defender alerts have an unknown or missing severity.")
+		alerts.Remediation = "Review the alert severity values in the Microsoft Defender portal, then sync again."
+		findings = append(findings, alerts)
 	default:
 		addWithState(AreaDefenderAlerts, "pass", "No unresolved High or Critical Defender alerts are active.", alerts)
 	}
@@ -429,7 +481,7 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 	if s.Coverage[AreaAppCredentials].Status != AreaOK {
 		findings = append(findings, notAssessed(AreaAppCredentials, secretAge))
 	} else {
-		var flagged []string
+		var flagged, unknownAge []string
 		for _, sp := range s.ServicePrincipals {
 			if sp.CredentialType != "client_secret" {
 				continue
@@ -437,11 +489,11 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 			if !sp.Tier0Escalation && len(sp.HighPrivilegePermissions) == 0 {
 				continue
 			}
+			detail := sp.DisplayName
+			if detail == "" {
+				detail = sp.AppID
+			}
 			if sp.SecretAgeDays > appSecretMaxAgeDays || sp.MaxSecretLifetimeDays > appSecretMaxLifetimeDays {
-				detail := sp.DisplayName
-				if detail == "" {
-					detail = sp.AppID
-				}
 				var reasons []string
 				if sp.SecretAgeDays > appSecretMaxAgeDays {
 					reasons = append(reasons, fmt.Sprintf("%dd old", sp.SecretAgeDays))
@@ -450,11 +502,19 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 					reasons = append(reasons, fmt.Sprintf("%dd lifetime", sp.MaxSecretLifetimeDays))
 				}
 				flagged = append(flagged, fmt.Sprintf("%s (%s)", detail, strings.Join(reasons, ", ")))
+			} else if sp.SecretAgeUnknown {
+				unknownAge = append(unknownAge, detail)
 			}
 		}
-		if len(flagged) > 0 {
+		switch {
+		case len(flagged) > 0:
 			addWithState(AreaAppCredentials, "fail", fmt.Sprintf("%s with high-privilege permissions hold stale or long-lived client secrets: %s.", countOf(len(flagged), "app", "apps"), someOf(flagged, len(flagged))), secretAge)
-		} else {
+		case len(unknownAge) > 0:
+			secretAge.Status = "not_assessed"
+			secretAge.CurrentValue = fmt.Sprintf("%s with high-privilege permissions hold active client secrets with a missing start date: %s.", countOf(len(unknownAge), "app", "apps"), someOf(unknownAge, len(unknownAge)))
+			secretAge.Remediation = "Verify passwordCredentials startDateTime values in Entra ID, or move these apps to managed identity or workload identity federation."
+			findings = append(findings, secretAge)
+		default:
 			addWithState(AreaAppCredentials, "pass", "No high-privilege app holds a client secret older than 180 days or with a lifetime over 365 days.", secretAge)
 		}
 	}
@@ -486,6 +546,7 @@ func judgeUserConsent(policies []string) (status, current string) {
 
 func judgeGuestAccess(roleID, invitesFrom string) (status, current string) {
 	roleOK := strings.EqualFold(roleID, guestRoleRestrictedID)
+	roleKnown := roleOK || strings.EqualFold(roleID, guestRoleUserID) || strings.EqualFold(roleID, guestRoleGuestID)
 	invitesLower := strings.ToLower(invitesFrom)
 	var invitesOK bool
 	switch invitesLower {
@@ -498,6 +559,9 @@ func judgeGuestAccess(roleID, invitesFrom string) (status, current string) {
 	}
 	if roleOK && invitesOK {
 		return "pass", fmt.Sprintf("Guest accounts use the restricted guest role and invitations are limited to %s.", invitesFrom)
+	}
+	if !roleKnown && invitesOK {
+		return "not_assessed", fmt.Sprintf("Microsoft Graph returned an unrecognised guestUserRoleId (%s).", roleID)
 	}
 	var issues []string
 	if !roleOK {

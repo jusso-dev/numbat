@@ -262,6 +262,7 @@ type ServicePrincipalRisk struct {
 	CredentialType           string   `json:"credential_type"` // client_secret, certificate, managed_identity
 	SecretAgeDays            int      `json:"secret_age_days"`
 	MaxSecretLifetimeDays    int      `json:"max_secret_lifetime_days,omitempty"`
+	SecretAgeUnknown         bool     `json:"secret_age_unknown,omitempty"`
 	HighPrivilegePermissions []string `json:"high_privilege_permissions"`
 	Tier0Escalation          bool     `json:"tier0_escalation"`
 	OwnerEmail               string   `json:"owner_email"`
@@ -289,13 +290,16 @@ type IntuneDeviceRecord struct {
 }
 
 type DefenderSummary struct {
-	ExposureScore     int            `json:"exposure_score"`      // lower is better (0-100)
-	DeviceSecureScore int            `json:"device_secure_score"` // Defender Secure Score for Devices (raw score from /api/configurationScore)
-	OnboardedDevices  int            `json:"onboarded_devices"`
-	ImpairedSensors   int            `json:"impaired_sensors,omitempty"`
-	InactiveSensors   int            `json:"inactive_sensors,omitempty"`
-	ActiveAlerts      int            `json:"active_alerts"`
-	Vulnerabilities   []DefenderVuln `json:"vulnerabilities"`
+	ExposureScore            int            `json:"exposure_score"`      // lower is better (0-100)
+	DeviceSecureScore        int            `json:"device_secure_score"` // Defender Secure Score for Devices (raw score from /api/configurationScore)
+	OnboardedDevices         int            `json:"onboarded_devices"`
+	ImpairedSensors          int            `json:"impaired_sensors,omitempty"`
+	InactiveSensors          int            `json:"inactive_sensors,omitempty"`
+	UnknownSensors           int            `json:"unknown_sensors,omitempty"`
+	UnknownOnboardingDevices int            `json:"unknown_onboarding_devices,omitempty"`
+	ActiveAlerts             int            `json:"active_alerts"`
+	UnknownSeverityAlerts    int            `json:"unknown_severity_alerts,omitempty"`
+	Vulnerabilities          []DefenderVuln `json:"vulnerabilities"`
 }
 
 type DefenderVuln struct {

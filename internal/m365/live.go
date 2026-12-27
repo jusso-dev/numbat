@@ -65,6 +65,8 @@ func (c *Connector) syncLiveGraph(ctx context.Context) (*Snapshot, error) {
 	domains, orgErr := g.organisation(ctx, snap)
 	policies, caErr := g.conditionalAccess(ctx, snap)
 
+	// The three Defender readers below run concurrently using this shared token and write strictly
+	// disjoint fields of snap.Defender (do not replace snap.Defender as a whole struct).
 	var (
 		defTokenOnce sync.Once
 		defToken     string
@@ -652,26 +654,44 @@ func (g graph) appCredentials(ctx context.Context, snap *Snapshot) error {
 	}
 	for _, app := range apps {
 		var oldest time.Time
+		hasUsable := false
+		missingStart := false
 		maxLifetimeDays := 0
 		for _, pc := range app.PasswordCredentials {
-			if pc.EndDateTime.After(snap.SyncedAt) {
-				if oldest.IsZero() || pc.StartDateTime.Before(oldest) {
-					oldest = pc.StartDateTime
+			if !pc.EndDateTime.After(snap.SyncedAt) {
+				continue
+			}
+			hasUsable = true
+			if pc.StartDateTime.IsZero() {
+				missingStart = true
+				continue
+			}
+			if oldest.IsZero() || pc.StartDateTime.Before(oldest) {
+				oldest = pc.StartDateTime
+			}
+			if pc.EndDateTime.After(pc.StartDateTime) {
+				dur := pc.EndDateTime.Sub(pc.StartDateTime)
+				days := int(dur / (24 * time.Hour))
+				if dur%(24*time.Hour) != 0 {
+					days++
 				}
-				if !pc.StartDateTime.IsZero() && pc.EndDateTime.After(pc.StartDateTime) {
-					if lifetime := int(pc.EndDateTime.Sub(pc.StartDateTime).Hours() / 24); lifetime > maxLifetimeDays {
-						maxLifetimeDays = lifetime
-					}
+				if days > maxLifetimeDays {
+					maxLifetimeDays = days
 				}
 			}
 		}
-		if oldest.IsZero() {
+		if !hasUsable {
 			continue // no usable secret
+		}
+		ageDays := 0
+		if !oldest.IsZero() {
+			ageDays = int(snap.SyncedAt.Sub(oldest).Hours() / 24)
 		}
 		risk := ServicePrincipalRisk{
 			AppID: app.AppID, DisplayName: app.DisplayName, CredentialType: "client_secret",
-			SecretAgeDays:         int(snap.SyncedAt.Sub(oldest).Hours() / 24),
+			SecretAgeDays:         ageDays,
 			MaxSecretLifetimeDays: maxLifetimeDays,
+			SecretAgeUnknown:      missingStart,
 		}
 		for _, perm := range byApp[app.AppID] {
 			if tier0Permissions[perm] {
@@ -682,7 +702,14 @@ func (g graph) appCredentials(ctx context.Context, snap *Snapshot) error {
 			}
 		}
 		slices.Sort(risk.HighPrivilegePermissions)
-		risk.RiskSummary = fmt.Sprintf("Client secret is %d days old.", risk.SecretAgeDays)
+		if risk.SecretAgeUnknown && oldest.IsZero() {
+			risk.RiskSummary = "Client secret age is unknown (startDateTime missing)."
+		} else {
+			risk.RiskSummary = fmt.Sprintf("Client secret is %d days old.", risk.SecretAgeDays)
+			if risk.SecretAgeUnknown {
+				risk.RiskSummary += " Another active secret has an unknown start date."
+			}
+		}
 		if risk.Tier0Escalation {
 			risk.RiskSummary += " Anyone with it can take control of the tenant without MFA."
 		} else if len(risk.HighPrivilegePermissions) > 0 {

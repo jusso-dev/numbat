@@ -82,6 +82,12 @@ func TestEntraAuthorizationPolicyChecks(t *testing.T) {
 		if f := finding(snap, "M365-ENTRA-GUEST-ACCESS"); f.Status != "not_assessed" {
 			t.Errorf("unknown allowInvitesFrom: got %s (%s), want not_assessed", f.Status, f.CurrentValue)
 		}
+		unknownRole := syncTenant(t, map[string]string{
+			authzPath: `{"allowInvitesFrom":"none","guestUserRoleId":"00000000-0000-0000-0000-000000000099","defaultUserRolePermissions":{"allowedToCreateApps":false,"permissionGrantPoliciesAssigned":[]}}`,
+		}, nil)
+		if f := finding(unknownRole, "M365-ENTRA-GUEST-ACCESS"); f.Status != "not_assessed" {
+			t.Errorf("unknown guestUserRoleId: got %s (%s), want not_assessed", f.Status, f.CurrentValue)
+		}
 	})
 
 	t.Run("403 marks area no_permission and keeps auth methods independent", func(t *testing.T) {
@@ -176,6 +182,21 @@ func TestEntraAuthenticationMethodsChecks(t *testing.T) {
 			want: "fail",
 			note: "SMS",
 		},
+		{
+			name: "missing sms state is not_assessed",
+			body: `{"authenticationMethodConfigurations":[{"id":"Sms","state":"","includeTargets":[{"id":"all_users"}]},{"id":"Voice","state":"disabled","includeTargets":[]}]}`,
+			want: "not_assessed",
+		},
+		{
+			name: "unrecognised sms state is not_assessed",
+			body: `{"authenticationMethodConfigurations":[{"id":"Sms","state":"reportOnly","includeTargets":[{"id":"all_users"}]},{"id":"Voice","state":"disabled","includeTargets":[]}]}`,
+			want: "not_assessed",
+		},
+		{
+			name: "enabled sms without includeTargets is not_assessed",
+			body: `{"authenticationMethodConfigurations":[{"id":"Sms","state":"enabled"},{"id":"Voice","state":"disabled","includeTargets":[]}]}`,
+			want: "not_assessed",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -192,7 +213,7 @@ func TestEntraAuthenticationMethodsChecks(t *testing.T) {
 
 	t.Run("403 on auth methods does not affect entra policies", func(t *testing.T) {
 		snap := syncTenant(t, map[string]string{
-			methodsPath: "",
+			methodsPath:                             "",
 			graph1 + "policies/authorizationPolicy": `{"allowInvitesFrom":"none","guestUserRoleId":"` + guestRoleRestrictedID + `","defaultUserRolePermissions":{"allowedToCreateApps":false,"permissionGrantPoliciesAssigned":[]}}`,
 		}, nil)
 		if snap.Coverage[AreaAuthMethods].Status != AreaNoPermission || !strings.Contains(snap.Coverage[AreaAuthMethods].Detail, "Policy.Read.All") {
@@ -330,6 +351,34 @@ func TestDefenderDeepPostureAndPermissionIndependence(t *testing.T) {
 		if snap := syncTenant(t, map[string]string{"/api/machines": `{}`}, nil); finding(snap, "M365-DEFENDER-SENSORS").Status != "not_assessed" {
 			t.Errorf("missing machines value array should be not_assessed")
 		}
+		unknownHealth := syncTenant(t, map[string]string{
+			"/api/machines": `{"value":[{"id":"m1","onboardingStatus":"Onboarded","healthStatus":"Unknown"}]}`,
+			"/api/alerts":   `{"value":[{"id":"a1","severity":"","status":"New"}]}`,
+		}, nil)
+		if f := finding(unknownHealth, "M365-DEFENDER-SENSORS"); f.Status != "not_assessed" || unknownHealth.Defender.UnknownSensors != 1 {
+			t.Errorf("unknown sensor health should be not_assessed: %+v, %+v", f, unknownHealth.Defender)
+		}
+		if f := finding(unknownHealth, "M365-DEFENDER-ALERTS"); f.Status != "not_assessed" || unknownHealth.Defender.UnknownSeverityAlerts != 1 {
+			t.Errorf("unknown alert severity should be not_assessed: %+v, %+v", f, unknownHealth.Defender)
+		}
+		missingHealth := syncTenant(t, map[string]string{
+			"/api/machines": `{"value":[{"id":"m1","onboardingStatus":"Onboarded"}]}`,
+		}, nil)
+		if f := finding(missingHealth, "M365-DEFENDER-SENSORS"); f.Status != "not_assessed" {
+			t.Errorf("missing sensor health should be not_assessed: %+v", f)
+		}
+		unknownOnboarding := syncTenant(t, map[string]string{
+			"/api/machines": `{"value":[{"id":"m1"}]}`,
+		}, nil)
+		if f := finding(unknownOnboarding, "M365-DEFENDER-SENSORS"); f.Status != "not_assessed" || unknownOnboarding.Defender.UnknownOnboardingDevices != 1 {
+			t.Errorf("missing onboardingStatus should be not_assessed: %+v, %+v", f, unknownOnboarding.Defender)
+		}
+		impairedAndUnknown := syncTenant(t, map[string]string{
+			"/api/machines": `{"value":[{"id":"m1","onboardingStatus":"Onboarded","healthStatus":"Inactive"},{"id":"m2","onboardingStatus":"Onboarded","healthStatus":"Unknown"}]}`,
+		}, nil)
+		if f := finding(impairedAndUnknown, "M365-DEFENDER-SENSORS"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "1 unknown") {
+			t.Errorf("inactive plus unknown should fail with unknown noted: %+v", f)
+		}
 	})
 
 	t.Run("untrusted nextLink is rejected", func(t *testing.T) {
@@ -379,6 +428,42 @@ func TestAppSecretAgeHygiene(t *testing.T) {
 		]}`), nil)
 		f := finding(snap, "M365-ENTRA-APP-SECRET-AGE")
 		if f.Status != "fail" || !strings.Contains(f.CurrentValue, "Long Life Priv") || !strings.Contains(f.CurrentValue, "Aged Mail Relay") {
+			t.Fatalf("unexpected finding: %+v", f)
+		}
+	})
+
+	t.Run("active secret with missing startDateTime is not_assessed and not dropped", func(t *testing.T) {
+		snap := syncTenant(t, baseRoutes(`{"value":[
+			{"appId":"app-1","displayName":"No Start Priv","passwordCredentials":[{"endDateTime":"`+recentEnd+`"}]}
+		]}`), nil)
+		if len(snap.ServicePrincipals) != 1 || !snap.ServicePrincipals[0].SecretAgeUnknown {
+			t.Fatalf("expected app retained with SecretAgeUnknown=true, got %+v", snap.ServicePrincipals)
+		}
+		if f := finding(snap, "M365-ENTRA-APP-SECRET-AGE"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "No Start Priv") {
+			t.Fatalf("unexpected finding: %+v", f)
+		}
+	})
+
+	t.Run("lifetime of 365 days and 23 hours fails instead of truncating", func(t *testing.T) {
+		edgeStart := now.Add(-10 * 24 * time.Hour).Format(time.RFC3339)
+		edgeEnd := now.Add(355*24*time.Hour + 23*time.Hour).Format(time.RFC3339)
+		snap := syncTenant(t, baseRoutes(`{"value":[
+			{"appId":"app-1","displayName":"Borderline Life","passwordCredentials":[{"startDateTime":"`+edgeStart+`","endDateTime":"`+edgeEnd+`"}]}
+		]}`), nil)
+		if snap.ServicePrincipals[0].MaxSecretLifetimeDays != 366 {
+			t.Fatalf("expected ceiling lifetime 366, got %d", snap.ServicePrincipals[0].MaxSecretLifetimeDays)
+		}
+		if f := finding(snap, "M365-ENTRA-APP-SECRET-AGE"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "366d lifetime") {
+			t.Fatalf("unexpected finding: %+v", f)
+		}
+	})
+
+	t.Run("unknown age does not mask another failing secret", func(t *testing.T) {
+		snap := syncTenant(t, baseRoutes(`{"value":[
+			{"appId":"app-1","displayName":"No Start Priv","passwordCredentials":[{"endDateTime":"`+recentEnd+`"}]},
+			{"appId":"app-2","displayName":"Aged Mail Relay","passwordCredentials":[{"startDateTime":"`+oldStart+`","endDateTime":"`+oldEnd+`"}]}
+		]}`), nil)
+		if f := finding(snap, "M365-ENTRA-APP-SECRET-AGE"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "Aged Mail Relay") {
 			t.Fatalf("unexpected finding: %+v", f)
 		}
 	})
