@@ -1040,14 +1040,14 @@ func TestBulkDeviceGovernanceEndpoint(t *testing.T) {
 		t.Fatalf("expected 2 deduplicated assignments, got %d", bulkAsgnResp.UpdatedCount)
 	}
 
-	// Verify downloadable 18-query Defender XDR & Sentinel .kql hunting pack export.
+	// Verify downloadable 20-query Defender XDR & Sentinel .kql hunting pack export.
 	r = doAPI(t, http.MethodGet, ts.URL+"/api/v1/compliance/kql?format=kql", viewerTok, nil)
 	if r.StatusCode != http.StatusOK || !strings.Contains(r.Header.Get("Content-Disposition"), "numbat-hunting-queries.kql") {
 		t.Fatalf("GET /api/v1/compliance/kql?format=kql failed: status=%d cd=%s", r.StatusCode, r.Header.Get("Content-Disposition"))
 	}
 	kqlBytes, _ := io.ReadAll(r.Body)
 	r.Body.Close()
-	if !strings.Contains(string(kqlBytes), "Queries: 18") || !strings.Contains(string(kqlBytes), "AADServicePrincipalSignInLogs") || !strings.Contains(string(kqlBytes), "KQL-ENTRA-AITM-SESSION") || !strings.Contains(string(kqlBytes), "KQL-ENTRA-CREDS-ROLES") || !strings.Contains(string(kqlBytes), "KQL-DEFENDER-SENSOR-HEALTH") || !strings.Contains(string(kqlBytes), "KQL-ENTRA-CROSS-TENANT-ACCESS") || !strings.Contains(string(kqlBytes), "KQL-SPO-ANONYMOUS-LINKS") || !strings.Contains(string(kqlBytes), "KQL-AZURE-BACKUP-VAULT-TAMPER") || !strings.Contains(string(kqlBytes), "KQL-AZURE-KEYVAULT-ACCESS") || !strings.Contains(string(kqlBytes), "KQL-ENTRA-DEVICE-JOIN") || !strings.Contains(string(kqlBytes), "KQL-AZURE-SQL-PUBLIC-AUDIT") || !strings.Contains(string(kqlBytes), "KQL-INTUNE-UNMANAGED-MOBILE") {
+	if !strings.Contains(string(kqlBytes), "Queries: 20") || !strings.Contains(string(kqlBytes), "AADServicePrincipalSignInLogs") || !strings.Contains(string(kqlBytes), "KQL-ENTRA-AITM-SESSION") || !strings.Contains(string(kqlBytes), "KQL-ENTRA-CREDS-ROLES") || !strings.Contains(string(kqlBytes), "KQL-DEFENDER-SENSOR-HEALTH") || !strings.Contains(string(kqlBytes), "KQL-ENTRA-CROSS-TENANT-ACCESS") || !strings.Contains(string(kqlBytes), "KQL-SPO-ANONYMOUS-LINKS") || !strings.Contains(string(kqlBytes), "KQL-AZURE-BACKUP-VAULT-TAMPER") || !strings.Contains(string(kqlBytes), "KQL-AZURE-KEYVAULT-ACCESS") || !strings.Contains(string(kqlBytes), "KQL-ENTRA-DEVICE-JOIN") || !strings.Contains(string(kqlBytes), "KQL-AZURE-SQL-PUBLIC-AUDIT") || !strings.Contains(string(kqlBytes), "KQL-INTUNE-UNMANAGED-MOBILE") || !strings.Contains(string(kqlBytes), "KQL-ENTRA-RISKY-SIGNINS") || !strings.Contains(string(kqlBytes), "KQL-ENTRA-CA-POLICY-CHANGES") {
 		t.Fatalf("unexpected KQL pack download content: %s", string(kqlBytes))
 	}
 

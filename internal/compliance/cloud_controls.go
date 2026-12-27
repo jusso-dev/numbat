@@ -147,6 +147,18 @@ func entraDeviceJoinMFA(f *facts) assessment {
 	}, "Microsoft Entra ID: MFA is required when registering or joining devices.")
 }
 
+func entraSignInRiskPolicy(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaConditionalAccess, checkID: "M365-CA-SIGNIN-RISK", label: "Conditional Access sign-in risk policy"},
+	}, "Microsoft Entra ID: Conditional Access blocks or requires MFA for high-risk sign-ins.")
+}
+
+func entraUserRiskPolicy(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaConditionalAccess, checkID: "M365-CA-USER-RISK", label: "Conditional Access user risk policy"},
+	}, "Microsoft Entra ID: Conditional Access blocks or requires MFA and password change for high-risk users.")
+}
+
 func entraJoinLocalAdmin(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaDeviceRegistration, checkID: "M365-ENTRA-JOIN-LOCAL-ADMIN", label: "Local administrator assignment on Entra ID join"},

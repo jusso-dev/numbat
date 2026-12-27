@@ -322,6 +322,8 @@ func TestSingleM365ControlsFailClosed(t *testing.T) {
 		{name: "device join mfa", area: m365.AreaDeviceRegistration, id: "M365-ENTRA-DEVICE-JOIN-MFA", check: entraDeviceJoinMFA},
 		{name: "entra join local admin", area: m365.AreaDeviceRegistration, id: "M365-ENTRA-JOIN-LOCAL-ADMIN", check: entraJoinLocalAdmin},
 		{name: "intune no jailbroken", area: m365.AreaIntune, id: "M365-INTUNE-JAILBROKEN", check: intuneNoJailbroken},
+		{name: "sign-in risk policy", area: m365.AreaConditionalAccess, id: "M365-CA-SIGNIN-RISK", check: entraSignInRiskPolicy},
+		{name: "user risk policy", area: m365.AreaConditionalAccess, id: "M365-CA-USER-RISK", check: entraUserRiskPolicy},
 	}
 	for _, sp := range specs {
 		t.Run(sp.name, func(t *testing.T) {
@@ -920,9 +922,9 @@ func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
 		ids      []string
 	}{
 		"cis-benchmarks": {
-			total:    19,
-			coverage: "Numbat checks 8 of 153 safeguards, 9 M365 and 2 Azure checks",
-			ids:      []string{"CIS-M365-2.1", "CIS-M365-5.1.2", "CIS-M365-5.1.4.2", "CIS-M365-5.1.4.4", "CIS-M365-5.1.6", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2"},
+			total:    21,
+			coverage: "Numbat checks 8 of 153 safeguards, 11 M365 and 2 Azure checks",
+			ids:      []string{"CIS-M365-2.1", "CIS-M365-5.1.2", "CIS-M365-5.1.4.2", "CIS-M365-5.1.4.4", "CIS-M365-5.1.6", "CIS-M365-5.2.2.6", "CIS-M365-5.2.2.7", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2"},
 		},
 		"iso-27001": {
 			total:    11,

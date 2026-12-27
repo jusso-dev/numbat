@@ -297,6 +297,23 @@ SigninLogs
 | summarize SignIns=count(), DistinctIPs=dcount(IPAddress), Apps=make_set(AppDisplayName, 10) by UserPrincipalName, Location, RiskLevelDuringSignIn
 | order by SignIns desc`
 
+	q19 := `// Numbat: Successful medium or high risk sign-ins in Entra ID
+// Looks for sign-ins that Microsoft Entra ID Protection flagged as medium or high risk yet still succeeded over the last 14 days.
+SigninLogs
+| where TimeGenerated > ago(14d)
+| where ResultType == "0" and RiskLevelDuringSignIn in~ ("high", "medium")
+| summarize SignIns=count(), DistinctIPs=dcount(IPAddress), Apps=make_set(AppDisplayName, 10) by UserPrincipalName, RiskLevelDuringSignIn, ConditionalAccessStatus, Location
+| order by SignIns desc`
+
+	q20 := `// Numbat: Conditional Access policy modifications and deletions
+// Looks for Conditional Access policies created, updated or deleted in Entra ID over the last 30 days.
+let PolicyOps = dynamic(["Add conditional access policy", "Update conditional access policy", "Delete conditional access policy"]);
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName in~ (PolicyOps)
+| project TimeGenerated, OperationName, Result, InitiatedBy, TargetResources
+| order by TimeGenerated desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -423,6 +440,20 @@ SigninLogs
 			Target:      "Microsoft Sentinel",
 			Description: "Successful iOS and Android sign-ins where the device did not report as compliant over the last 14 days.",
 			KQL:         q18,
+		},
+		{
+			ID:          "KQL-ENTRA-RISKY-SIGNINS",
+			Title:       "Successful medium or high risk sign-ins in Entra ID",
+			Target:      "Microsoft Sentinel",
+			Description: "Sign-ins that Microsoft Entra ID Protection flagged as medium or high risk yet still succeeded over the last 14 days.",
+			KQL:         q19,
+		},
+		{
+			ID:          "KQL-ENTRA-CA-POLICY-CHANGES",
+			Title:       "Conditional Access policy changes and deletions",
+			Target:      "Microsoft Sentinel",
+			Description: "Conditional Access policies created, updated or deleted in Entra ID over the last 30 days.",
+			KQL:         q20,
 		},
 	}, nil
 }

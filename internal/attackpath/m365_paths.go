@@ -365,5 +365,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fRisk, ok := failingM365Finding(in.M365, m365.AreaConditionalAccess, "M365-CA-SIGNIN-RISK"); ok {
+		score := 78
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:risky-signin"
+		vulnID := "vuln:m365:signin-risk-gap"
+		crownID := "crown:m365:tenant-data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-M365-SIGNIN-RISK",
+			Title:           "High-risk sign-ins in Microsoft 365 are not blocked or challenged",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 mailboxes, files and directory data",
+			Likelihood:      fmt.Sprintf("No enabled Conditional Access policy blocks or challenges high-risk sign-ins in %s.", target),
+			BusinessRisk:    "Attackers signing in with stolen credentials from anomalous locations or anonymised networks face no extra block or challenge.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A high-risk sign-in attempt", Sublabel: "Stolen password or unusual location", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "No sign-in risk policy", Sublabel: "Conditional Access", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 mailboxes, files and directory data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in without a risk-based block", Evidence: cloudSentence(fRisk.CurrentValue), Exploitability: 0.84},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Access email, files and directory records", Evidence: fmt.Sprintf("High-risk sign-ins are not blocked or challenged in %s", target), Exploitability: 0.80},
+			},
+			Steps: []string{
+				fmt.Sprintf("Conditional Access in %s does not block or require MFA for sign-ins that Microsoft rates as high risk.", target),
+				"An attacker uses stolen credentials from an unusual location or known attack infrastructure.",
+				"Without a risk-based check, the session opens email, SharePoint files and directory data.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fRisk, "Require MFA or block high-risk sign-ins in Conditional Access", "m365_ca", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\" and RiskLevelDuringSignIn in~ (\"high\", \"medium\")\n| summarize SignIns=count(), DistinctIPs=dcount(IPAddress) by UserPrincipalName, RiskLevelDuringSignIn, Location",
+		})
+	}
+
 	return paths
 }

@@ -18,7 +18,14 @@ func testM365PostureSnap(areas []string, findings ...m365.M365Finding) *m365.Sna
 		TenantName:    "Civic Test Agency",
 		PrimaryDomain: "civic.gov.au",
 		Coverage:      cov,
-		Findings:      findings,
+		ConditionalAccess: m365.ConditionalAccessSummary{
+			LegacyAuthBlocked:       true,
+			AllUsersMFAEnforced:     true,
+			AdminMFAEnforced:        true,
+			PhishingResistantAdmins: true,
+			CompliantDeviceEnforced: true,
+		},
+		Findings: findings,
 	}
 }
 
@@ -46,11 +53,12 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-INTUNE-JAILBROKEN", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-ENTRA-DEVICE-JOIN-MFA", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-ENTRA-JOIN-LOCAL-ADMIN", Status: "fail"},
+		m365.M365Finding{CheckID: "M365-CA-SIGNIN-RISK", Status: "fail"},
 	)
 	if got := Analyze(Input{M365: uncovered}); len(got.Paths) != 0 {
 		t.Fatalf("expected 0 paths for uncovered areas, got %d", len(got.Paths))
 	}
-	allAreas := []string{m365.AreaEntraPolicies, m365.AreaSharePoint, m365.AreaPrivilegedRoles, m365.AreaCrossTenant, m365.AreaIntune, m365.AreaDeviceRegistration}
+	allAreas := []string{m365.AreaEntraPolicies, m365.AreaSharePoint, m365.AreaPrivilegedRoles, m365.AreaCrossTenant, m365.AreaIntune, m365.AreaDeviceRegistration, m365.AreaConditionalAccess}
 	nonFail := testM365PostureSnap(allAreas,
 		m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
 		m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "not_assessed"},
@@ -60,6 +68,7 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-INTUNE-JAILBROKEN", Status: "not_assessed"},
 		m365.M365Finding{CheckID: "M365-ENTRA-DEVICE-JOIN-MFA", Status: "pass"},
 		m365.M365Finding{CheckID: "M365-ENTRA-JOIN-LOCAL-ADMIN", Status: "not_assessed"},
+		m365.M365Finding{CheckID: "M365-CA-SIGNIN-RISK", Status: "not_assessed"},
 	)
 	if got := Analyze(Input{M365: nonFail}); len(got.Paths) != 0 {
 		t.Fatalf("expected 0 paths for pass/not_assessed findings, got %d", len(got.Paths))
@@ -138,6 +147,14 @@ func TestM365PosturePathsIndividualAndCombined(t *testing.T) {
 			wantID:    "AP-CLOUD-ENTRA-JOIN-LOCAL-ADMIN",
 			wantSev:   "high",
 			wantEntry: "endpoint",
+		},
+		{
+			name:      "sign-in risk gap",
+			areas:     []string{m365.AreaConditionalAccess},
+			finding:   m365.M365Finding{CheckID: "M365-CA-SIGNIN-RISK", Status: "fail", CurrentValue: "No policy blocks or requires MFA for high-risk sign-ins.", Remediation: "Add a Conditional Access policy for high-risk sign-ins."},
+			wantID:    "AP-CLOUD-M365-SIGNIN-RISK",
+			wantSev:   "high",
+			wantEntry: "cloud_identity",
 		},
 	}
 	for _, tc := range cases {

@@ -257,7 +257,7 @@ func otherFrameworks(f *facts) []FrameworkScore {
 	return []FrameworkScore{
 		scoreFramework("cis-benchmarks", "CIS Controls and Benchmarks", "Center for Internet Security", "Controls v8.1, Microsoft 365 and Azure Benchmarks",
 			"The CIS safeguards, Microsoft 365 recommendations and Azure checks Numbat can read.",
-			"Numbat checks 8 of 153 safeguards, 9 M365 and 2 Azure checks", build(f, []control{
+			"Numbat checks 8 of 153 safeguards, 11 M365 and 2 Azure checks", build(f, []control{
 				{"CIS-1.1", "Keep a detailed inventory of enterprise assets", srcAgent, inventory},
 				{"CIS-2.2", "Make sure authorised software is supported", srcAgent, supported},
 				{"CIS-3.6", "Encrypt data on end-user devices", srcAgent, encrypted},
@@ -273,6 +273,8 @@ func otherFrameworks(f *facts) []FrameworkScore {
 				{"CIS-M365-5.1.4.4", "Do not make every user a local administrator when joining devices to Entra ID", srcM365, entraJoinLocalAdmin},
 				{"CIS-M365-5.1.6", "Restrict guest directory access and invitations", srcM365, entraGuestRestrictions},
 				{"CIS-M365-5.2.2.3", "Block legacy authentication", srcM365, legacyAuthBlocked},
+				{"CIS-M365-5.2.2.6", "Enable a Conditional Access sign-in risk policy", srcM365, entraSignInRiskPolicy},
+				{"CIS-M365-5.2.2.7", "Enable a Conditional Access user risk policy", srcM365, entraUserRiskPolicy},
 				{"CIS-M365-5.2.3", "Disable SMS and Voice MFA for all users", srcM365, entraNoWeakMFAMethods},
 				{"CIS-M365-7.2", "Restrict SharePoint and OneDrive sharing and block legacy authentication", srcM365, sharePointSharingAndLegacyAuth},
 				{"CIS-AZURE-1", "Restrict Azure remote access, database ports, disks and anonymous data access", srcAzure, azurePerimeterAndPublicData},
