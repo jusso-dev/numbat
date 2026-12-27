@@ -1190,3 +1190,67 @@ func TestAzureVMSSHPasswordAndDiskAuthAttackPaths(t *testing.T) {
 	}
 	assertCloudPathInvariants(t, empty)
 }
+
+func TestAzureLogicAppAKSRBACRedisAndMHSMPurgeAttackPaths(t *testing.T) {
+	cases := []struct {
+		id, problem, fix, target, wantID, wantEntry string
+	}{
+		{"AZ-LOGICAPP-TRIGGERS", "Logic App HTTP triggers accept requests from any or broad internet addresses", "Restrict Trigger access control to specific IP ranges.", "la-open-01", "AP-CLOUD-AZURE-LOGICAPP-TRIGGERS", "internet"},
+		{"AZ-AKS-RBAC", "AKS clusters have Kubernetes RBAC turned off", "Recreate the cluster with Kubernetes RBAC enabled.", "aks-norbac-01", "AP-CLOUD-AZURE-AKS-RBAC", "cloud_identity"},
+		{"AZ-REDIS-SSL", "Redis caches leave unencrypted port 6379 open", "Turn off non-SSL port access on the Redis cache.", "redis-plain-01", "AP-CLOUD-AZURE-REDIS-PLAINTEXT", "network"},
+		{"AZ-MHSM-PURGE", "Managed HSMs can be wiped permanently right away", "Turn on purge protection on the Managed HSM.", "mhsm-nopurge-01", "AP-CLOUD-AZURE-MHSM-PURGE", "cloud_identity"},
+	}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, tc := range cases {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: tc.id}, Status: st})
+		}
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	var discFindings []cloud.Finding
+	for _, tc := range cases {
+		discFindings = append(discFindings, failFinding(tc.id, tc.problem, tc.fix, tc.target))
+	}
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.Azure, Name: "Azure", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: discFindings},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != "high" || p.EntryVector != tc.wantEntry {
+				t.Fatalf("%s: got sev=%s entry=%s, want high/%s", tc.id, p.Severity, p.EntryVector, tc.wantEntry)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", tc.id, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", tc.id, sim.After.TotalPaths)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+
+	// Empty Wrong lists on all four findings still produce valid plain-English paths.
+	var emptyFindings []cloud.Finding
+	for _, tc := range cases {
+		emptyFindings = append(emptyFindings, cloud.Finding{
+			Check:  cloud.Check{ID: tc.id, Problem: tc.problem, Fix: tc.fix},
+			Status: cloud.Fail,
+			Found:  "1 resource.",
+		})
+	}
+	emptyRes := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", emptyFindings...)}})
+	if len(emptyRes.Paths) != len(cases) {
+		t.Fatalf("expected %d paths for empty Wrong lists, got %d", len(cases), len(emptyRes.Paths))
+	}
+	assertCloudPathInvariants(t, emptyRes)
+}

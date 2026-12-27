@@ -1005,6 +1005,206 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-LOGICAPP-TRIGGERS"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Logic App", "Logic Apps")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Logic App accepts HTTP trigger requests from anywhere", "Azure Logic Apps accept HTTP trigger requests from anywhere")
+		entryID := "entry:cloud:azure-logicapp-triggers"
+		vulnID := "vuln:cloud:az-logicapp-triggers"
+		crownID := "crown:cloud:azure-logicapp-runs"
+		step := "One or more Azure Logic App HTTP triggers accept requests from any or broad internet addresses."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("HTTP triggers on %s accept requests from any or broad internet addresses.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("HTTP triggers on %s in Azure accept requests from any or broad internet addresses.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-LOGICAPP-TRIGGERS",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Connected services and automated workflows in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("HTTP triggers on %s are not restricted to specific caller addresses.", names), svc),
+			BusinessRisk:    "Anyone on the internet who learns or guesses a trigger address can start the workflow and act on connected systems.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Execution"},
+			MITRETechniques: []string{"T1190", "T1059"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Unrestricted trigger URL", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Open Logic App HTTP trigger", Sublabel: cloudNames(f, 2, "workflow", "workflows"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Connected services and automated workflows in Azure", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1190", Label: "Call the public workflow trigger", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1059", Label: "Run workflow actions with its connections", Evidence: fmt.Sprintf("Unrestricted HTTP triggers on %s", names), Exploitability: 0.78},
+			},
+			Steps: []string{
+				step,
+				"An attacker obtains a workflow trigger URL from logs, scripts or a leaked message.",
+				"Because caller addresses are not restricted, they invoke the workflow directly from the internet and trigger connected actions.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Restrict caller IP addresses on Azure Logic App triggers", "cloud_config", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"WORKFLOWS\"\n| extend Workflow = tostring(column_ifexists(\"Resource\", \"\")), Action = tostring(column_ifexists(\"OperationName\", \"\")), Status = tostring(column_ifexists(\"ResultType\", \"\")), Caller = tostring(column_ifexists(\"callerIpAddress_s\", \"\"))\n| summarize Calls=count(), Callers=dcount(Caller) by Workflow, Action, Status",
+		})
+	}
+
+	if f, ok := failed["AZ-AKS-RBAC"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An AKS cluster runs without Kubernetes role-based access control", "AKS clusters run without Kubernetes role-based access control")
+		entryID := "entry:cloud:azure-aks-rbac"
+		vulnID := "vuln:cloud:az-aks-rbac"
+		crownID := "crown:cloud:azure-aks-rbac-cluster"
+		step := "Kubernetes role-based access control is turned off on one or more AKS clusters."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Kubernetes role-based access control is turned off on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Kubernetes role-based access control is turned off on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-RBAC",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Cluster secrets and workloads in AKS",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Access inside %s is not limited by Kubernetes role-based access control.", names), svc),
+			BusinessRisk:    "Any signed-in user or compromised workload inside the cluster can gain far broader permissions than it needs.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Privilege Escalation"},
+			MITRETechniques: []string{"T1078.004", "T1548"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A cluster user or workload", Sublabel: "Valid cluster access", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Kubernetes RBAC turned off", Sublabel: cloudNames(f, 2, "cluster", "clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Cluster secrets and workloads in AKS", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Authenticate to the cluster API", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1548", Label: "Act across namespaces without role limits", Evidence: fmt.Sprintf("Kubernetes RBAC disabled on %s", names), Exploitability: 0.82},
+			},
+			Steps: []string{
+				step,
+				"An attacker signs in with a low-trust account or compromises a workload inside the cluster.",
+				"Without role-based access control, they read secrets and manage workloads across the entire cluster.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable Kubernetes RBAC on AKS clusters", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"MANAGEDCLUSTERS\"\n| extend Cluster = tostring(column_ifexists(\"Resource\", \"\")), CategoryName = tostring(column_ifexists(\"Category\", \"\")), Action = tostring(column_ifexists(\"OperationName\", \"\"))\n| summarize Events=count() by Cluster, CategoryName, Action",
+		})
+	}
+
+	if f, ok := failed["AZ-REDIS-SSL"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Redis cache", "Redis caches")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Redis cache leaves unencrypted port 6379 open", "Azure Redis caches leave unencrypted port 6379 open")
+		entryID := "entry:cloud:azure-redis-plaintext"
+		vulnID := "vuln:cloud:az-redis-plaintext"
+		crownID := "crown:cloud:azure-redis-data"
+		step := "Unencrypted port 6379 is open on one or more Azure Redis caches."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Unencrypted port 6379 is open on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Unencrypted port 6379 is open on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-REDIS-PLAINTEXT",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "network",
+			CrownJewel:      "Cached sessions and application data in Redis",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Plain unencrypted traffic is allowed on port 6379 for %s.", names), svc),
+			BusinessRisk:    "Anyone on the network path can capture Redis access keys, user sessions and cached records in plain text.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1557", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A reachable network path", Sublabel: "Unencrypted port 6379", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Plaintext Redis port enabled", Sublabel: cloudNames(f, 2, "cache", "caches"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Cached sessions and application data in Redis", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1557", Label: "Intercept unencrypted Redis traffic", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read cached sessions and application records", Evidence: fmt.Sprintf("Non-SSL port 6379 open on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"Clients connect over port 6379 and send access keys and cached values without encryption.",
+				"An attacker on the network path reads or alters sessions, keys and cached application data.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Close unencrypted port 6379 on Azure Redis caches", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"REDIS\"\n| extend Cache = tostring(column_ifexists(\"Resource\", \"\")), Action = tostring(column_ifexists(\"OperationName\", \"\")), Status = tostring(column_ifexists(\"ResultType\", \"\")), Caller = tostring(column_ifexists(\"callerIpAddress_s\", \"\"))\n| summarize Calls=count(), Callers=dcount(Caller) by Cache, Action, Status",
+		})
+	}
+
+	if f, ok := failed["AZ-MHSM-PURGE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Managed HSM", "Managed HSMs")
+		score := 80
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Managed HSM can be wiped permanently right away", "Azure Managed HSMs can be wiped permanently right away")
+		entryID := "entry:cloud:azure-mhsm-purge"
+		vulnID := "vuln:cloud:az-mhsm-purge"
+		crownID := "crown:cloud:azure-mhsm-keys"
+		step := "Purge protection is turned off on one or more Azure Managed HSMs."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Purge protection is turned off on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Purge protection is turned off on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-MHSM-PURGE",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Encryption keys stored in Azure Managed HSMs",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Purge protection is turned off on %s, so deleted keys can be wiped right away.", names), svc),
+			BusinessRisk:    "A compromised administrator account can permanently destroy encryption keys and lock your data beyond recovery.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Impact"},
+			MITRETechniques: []string{"T1078.004", "T1486"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised admin sign-in", Sublabel: "HSM permissions", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Purge protection disabled", Sublabel: cloudNames(f, 2, "HSM", "HSMs"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Encryption keys stored in Azure Managed HSMs", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in with Managed HSM rights", Evidence: f.Found, Exploitability: 0.82},
+				{From: vulnID, To: crownID, TechniqueID: "T1486", Label: "Delete and permanently purge keys", Evidence: fmt.Sprintf("Purge protection disabled on %s", names), Exploitability: 0.84},
+			},
+			Steps: []string{
+				step,
+				"An attacker takes over an account that can delete or purge keys in the Managed HSM.",
+				"Without purge protection, they permanently destroy the keys right away and make encrypted data unreadable.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Turn on purge protection on Azure Managed HSMs", "cloud_config", "E8-B / ISM-1511"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"MANAGEDHSMS\"\n| extend HSM = tostring(column_ifexists(\"Resource\", \"\")), Action = tostring(column_ifexists(\"OperationName\", \"\")), Status = tostring(column_ifexists(\"ResultType\", \"\")), Caller = tostring(column_ifexists(\"callerIpAddress_s\", \"\"))\n| summarize Calls=count(), Callers=dcount(Caller) by HSM, Action, Status",
+		})
+	}
+
 	if f, ok := failed["AZ-WEB-REMOTE-DEBUG"]; ok {
 		n := cloudCount(f)
 		names := cloudNames(f, 3, "web app", "web apps")
