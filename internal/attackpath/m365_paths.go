@@ -205,5 +205,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fTrust, ok := failingM365Finding(in.M365, m365.AreaCrossTenant, "M365-ENTRA-CROSS-TENANT-TRUST"); ok {
+		score := 84
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:cross-tenant-trust"
+		vulnID := "vuln:m365:cross-tenant-trust"
+		crownID := "crown:m365:tenant-trust"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-CROSS-TENANT-TRUST",
+			Title:           "Default cross-tenant settings trust external MFA or device claims",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 and Entra ID",
+			Likelihood:      fmt.Sprintf("Default cross-tenant access settings in %s accept MFA or device claims from unlisted external organisations.", target),
+			BusinessRisk:    "An attacker who signs in through a weakly secured external tenant can satisfy your Conditional Access checks without completing MFA or device checks you control.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Defense Evasion"},
+			MITRETechniques: []string{"T1078.004", "T1556"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An unlisted external organisation", Sublabel: "External tenant", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "External MFA or device claims trusted", Sublabel: "Cross-tenant default settings", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 and Entra ID", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Present external MFA or device claims", Evidence: cloudSentence(fTrust.CurrentValue), Exploitability: 0.85},
+				{From: vulnID, To: crownID, TechniqueID: "T1556", Label: "Bypass local MFA or device checks", Evidence: fmt.Sprintf("Default cross-tenant inbound trust is enabled in %s", target), Exploitability: 0.86},
+			},
+			Steps: []string{
+				fmt.Sprintf("Default cross-tenant access settings in %s trust inbound MFA or device claims from any external organisation.", target),
+				"An attacker compromises a guest account in an external tenant with weaker sign-in or device controls.",
+				"Your tenant accepts that external tenant's claim and lets the attacker past Conditional Access rules.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fTrust, "Turn off default cross-tenant trust for external MFA and device claims", "m365_ca", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where UserPrincipalName has \"#EXT#\" and ResultType == \"0\"\n| project TimeGenerated, UserPrincipalName, AppDisplayName, IPAddress, Location, ConditionalAccessStatus, ResultType",
+		})
+	}
+
 	return paths
 }

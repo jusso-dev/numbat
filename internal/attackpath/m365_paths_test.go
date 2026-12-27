@@ -42,16 +42,18 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-SPO-ANONYMOUS-LINKS", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-ENTRA-GUEST-ADMINS", Status: "fail"},
+		m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-TRUST", Status: "fail"},
 	)
 	if got := Analyze(Input{M365: uncovered}); len(got.Paths) != 0 {
 		t.Fatalf("expected 0 paths for uncovered areas, got %d", len(got.Paths))
 	}
-	allAreas := []string{m365.AreaEntraPolicies, m365.AreaSharePoint, m365.AreaPrivilegedRoles}
+	allAreas := []string{m365.AreaEntraPolicies, m365.AreaSharePoint, m365.AreaPrivilegedRoles, m365.AreaCrossTenant}
 	nonFail := testM365PostureSnap(allAreas,
 		m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
 		m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "not_assessed"},
 		m365.M365Finding{CheckID: "M365-SPO-ANONYMOUS-LINKS", Status: "not_assessed"},
 		m365.M365Finding{CheckID: "M365-ENTRA-GUEST-ADMINS", Status: "pass"},
+		m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-TRUST", Status: "not_assessed"},
 	)
 	if got := Analyze(Input{M365: nonFail}); len(got.Paths) != 0 {
 		t.Fatalf("expected 0 paths for pass/not_assessed findings, got %d", len(got.Paths))
@@ -99,10 +101,21 @@ func TestM365PosturePathsIndividualAndCombined(t *testing.T) {
 			wantSev:   "critical",
 			wantEntry: "cloud_identity",
 		},
+		{
+			name:      "cross-tenant inbound trust",
+			areas:     []string{m365.AreaCrossTenant},
+			finding:   m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-TRUST", Status: "fail", CurrentValue: "Default cross-tenant access trusts MFA from any external organisation.", Remediation: "Clear default inbound trust settings."},
+			wantID:    "AP-CLOUD-ENTRA-CROSS-TENANT-TRUST",
+			wantSev:   "high",
+			wantEntry: "cloud_identity",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			res := Analyze(Input{M365: testM365PostureSnap(tc.areas, tc.finding)})
+			if !slices.Contains(res.Summary.LookedAt, "Microsoft 365") {
+				t.Errorf("%s: expected LookedAt to contain Microsoft 365, got %v", tc.name, res.Summary.LookedAt)
+			}
 			p := findPath(t, res, tc.wantID)
 			if p.Severity != tc.wantSev || p.EntryVector != tc.wantEntry {
 				t.Fatalf("%s: got sev=%q entry=%q, want %q/%q", p.ID, p.Severity, p.EntryVector, tc.wantSev, tc.wantEntry)

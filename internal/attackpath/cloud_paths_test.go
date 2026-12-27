@@ -525,6 +525,12 @@ func TestDemoEstateWithSampleCloudMaintainsSeverityInvariants(t *testing.T) {
 	if found["AP-CLOUD-AZURE-AKS-API"] {
 		t.Errorf("sample Azure AKS cluster is private, so AP-CLOUD-AZURE-AKS-API must not appear")
 	}
+	if found["AP-CLOUD-AZURE-FRONTDOOR-WAF"] {
+		t.Errorf("sample Azure Front Door WAF policy runs in Prevention mode, so AP-CLOUD-AZURE-FRONTDOOR-WAF must not appear")
+	}
+	if found["AP-CLOUD-AZURE-BACKUPVAULT-DELETE"] {
+		t.Errorf("sample Azure Backup vault has soft delete enabled, so AP-CLOUD-AZURE-BACKUPVAULT-DELETE must not appear")
+	}
 	if s := res.Summary; s.CriticalPaths*2 > s.TotalPaths || s.MediumPaths == 0 {
 		t.Errorf("severity distribution leaves too little room for critical paths: %+v", s)
 	}
@@ -576,4 +582,80 @@ func TestCloudDiskPublicAndResetVotesVariants(t *testing.T) {
 		t.Errorf("both fixes failed to break compound path: %+v", cp)
 	}
 	assertCloudPathInvariants(t, compound)
+}
+
+func TestCloudFrontDoorWAFAndBackupVaultPaths(t *testing.T) {
+	// Pass, NotKnown, and disconnected services never produce paths.
+	nonFail := Analyze(Input{Cloud: []cloud.Service{
+		makeCloudService(cloud.Azure, "Azure",
+			cloud.Finding{Check: cloud.Check{ID: "AZ-FRONTDOOR-WAF"}, Status: cloud.Pass},
+			cloud.Finding{Check: cloud.Check{ID: "AZ-BACKUPVAULT-SOFTDELETE"}, Status: cloud.NotKnown},
+		),
+	}})
+	if len(nonFail.Paths) != 0 {
+		t.Fatalf("expected 0 paths for pass/not_known findings, got %+v", nonFail.Paths)
+	}
+
+	disconnected := Analyze(Input{Cloud: []cloud.Service{
+		{
+			ID: cloud.Azure, Name: "Azure", Connected: false,
+			Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: []cloud.Finding{
+				failFinding("AZ-FRONTDOOR-WAF", "Front Door WAF disabled", "Enable Prevention mode.", "fdwaf-1"),
+				failFinding("AZ-BACKUPVAULT-SOFTDELETE", "Backup vault soft delete off", "Turn on soft delete.", "bv-1"),
+			}},
+		},
+	}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+
+	// Failing checks produce proved attack paths whose remediation closes them cleanly.
+	cases := []struct {
+		name      string
+		finding   cloud.Finding
+		wantID    string
+		wantSev   string
+		wantEntry string
+	}{
+		{
+			name:      "front door waf",
+			finding:   failFinding("AZ-FRONTDOOR-WAF", "Front Door WAF policies are disabled or only detect attacks", "Set enabledState to Enabled and mode to Prevention.", "fdwaf-edge"),
+			wantID:    "AP-CLOUD-AZURE-FRONTDOOR-WAF",
+			wantSev:   "high",
+			wantEntry: "internet",
+		},
+		{
+			name:      "backup vault soft delete",
+			finding:   failFinding("AZ-BACKUPVAULT-SOFTDELETE", "Azure Backup vaults have soft delete turned off", "Turn on Soft Delete.", "bv-prod"),
+			wantID:    "AP-CLOUD-AZURE-BACKUPVAULT-DELETE",
+			wantSev:   "high",
+			wantEntry: "cloud_identity",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", tc.finding)}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != tc.wantSev || p.EntryVector != tc.wantEntry {
+				t.Fatalf("%s: got sev=%q entry=%q, want %q/%q", p.ID, p.Severity, p.EntryVector, tc.wantSev, tc.wantEntry)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", p.ID, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", p.ID, sim.After.TotalPaths)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+
+	// Empty Wrong lists still produce clean wording.
+	empty := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		cloud.Finding{Check: cloud.Check{ID: "AZ-FRONTDOOR-WAF", Problem: "Front Door WAF disabled", Fix: "Enable Prevention mode."}, Status: cloud.Fail, Found: "Disabled."},
+		cloud.Finding{Check: cloud.Check{ID: "AZ-BACKUPVAULT-SOFTDELETE", Problem: "Backup vault soft delete off", Fix: "Turn on Soft Delete."}, Status: cloud.Fail, Found: "Off."},
+	)}})
+	if len(empty.Paths) != 2 {
+		t.Fatalf("expected 2 paths for empty Wrong lists, got %d", len(empty.Paths))
+	}
+	assertCloudPathInvariants(t, empty)
 }
