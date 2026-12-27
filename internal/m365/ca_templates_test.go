@@ -13,8 +13,8 @@ import (
 func TestBuildConditionalAccessTemplatesAlwaysReportOnlyAndBreakGlassSafe(t *testing.T) {
 	snap := buildDemoSnapshot()
 	templates := BuildConditionalAccessTemplates(snap)
-	if len(templates) != 9 {
-		t.Fatalf("expected 9 Conditional Access baseline templates, got %d", len(templates))
+	if len(templates) != 10 {
+		t.Fatalf("expected 10 Conditional Access baseline templates, got %d", len(templates))
 	}
 	for _, tpl := range templates {
 		if tpl.GraphPayload["state"] != "enabledForReportingButNotEnforced" {
@@ -50,6 +50,7 @@ func TestRenderConditionalAccessDeployPS1EnforcesBreakGlassAndReportOnly(t *test
 		"CA-BASE-05",
 		"CA-BASE-06",
 		"CA-BASE-08",
+		"CA-BASE-10",
 		"@odata.nextLink",
 		"Southern Cross Health AU",
 	} {
@@ -72,6 +73,7 @@ func TestAPolicyIsNotBelievedBecauseOfItsName(t *testing.T) {
 	snap.ConditionalAccess.AdminSessionEnforced = false
 	snap.ConditionalAccess.RegSecurityInfoEnforced = false
 	snap.ConditionalAccess.UserRiskEnforced = false
+	snap.ConditionalAccess.DeviceCodeFlowBlocked = false
 	snap.ConditionalAccess.Policies = append(snap.ConditionalAccess.Policies,
 		CAPolicy{ID: "ca-info-name", DisplayName: "Security Info Registration Policy", State: "enabled"},
 		CAPolicy{ID: "ca-freq-name", DisplayName: "Admin Sign-In Frequency Policy", State: "enabled"},
@@ -93,7 +95,7 @@ func TestAPolicyIsNotBelievedBecauseOfItsName(t *testing.T) {
 	if got := status("CA-BASE-02").StatusInTenant; got != "report_only" {
 		t.Errorf("the report-only policy for administrators was reported as %s", got)
 	}
-	for _, id := range []string{"CA-BASE-04", "CA-BASE-05", "CA-BASE-08", "CA-BASE-09"} {
+	for _, id := range []string{"CA-BASE-04", "CA-BASE-05", "CA-BASE-08", "CA-BASE-09", "CA-BASE-10"} {
 		if got := status(id).StatusInTenant; got != "missing" {
 			t.Errorf("%s was trusted by name instead of real judging: %s", id, got)
 		}
@@ -102,7 +104,7 @@ func TestAPolicyIsNotBelievedBecauseOfItsName(t *testing.T) {
 		t.Errorf("a policy with a similar name should be named, not trusted: %+v", got)
 	}
 	snap.Coverage[AreaConditionalAccess] = AreaStatus{Status: AreaNoPermission}
-	for _, id := range []string{"CA-BASE-01", "CA-BASE-04", "CA-BASE-05", "CA-BASE-06", "CA-BASE-08", "CA-BASE-09"} {
+	for _, id := range []string{"CA-BASE-01", "CA-BASE-04", "CA-BASE-05", "CA-BASE-06", "CA-BASE-08", "CA-BASE-09", "CA-BASE-10"} {
 		if got := status(id).StatusInTenant; got != "unknown" {
 			t.Errorf("%s was reported as %s without reading Conditional Access", id, got)
 		}
@@ -132,7 +134,7 @@ func TestTheTemplatesDoWhatTheySay(t *testing.T) {
 		}), nil)
 	}
 	for id, check := range map[string]string{
-		"CA-BASE-01": "M365-CA-LEGACY-AUTH", "CA-BASE-02": "M365-CA-PRMFA-ADMINS", "CA-BASE-04": "M365-CA-SIGNIN-RISK", "CA-BASE-05": "M365-CA-REG-SECURITY-INFO", "CA-BASE-07": "M365-CA-MFA-EVERYONE", "CA-BASE-09": "M365-CA-USER-RISK",
+		"CA-BASE-01": "M365-CA-LEGACY-AUTH", "CA-BASE-02": "M365-CA-PRMFA-ADMINS", "CA-BASE-04": "M365-CA-SIGNIN-RISK", "CA-BASE-05": "M365-CA-REG-SECURITY-INFO", "CA-BASE-07": "M365-CA-MFA-EVERYONE", "CA-BASE-09": "M365-CA-USER-RISK", "CA-BASE-10": "M365-CA-DEVICE-CODE-FLOW",
 	} {
 		if f := finding(turnOn(id), check); f.Status != "pass" {
 			t.Errorf("%s does not pass its own check: %+v", id, f)

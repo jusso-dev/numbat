@@ -492,4 +492,35 @@ func TestConditionalAccessAdminSessionAndSecurityInfoReg(t *testing.T) {
 			}
 		})
 	}
+
+	dcfPolicy := func(name, state, flow, controls, exclude string) string {
+		excl := ""
+		if exclude != "" {
+			excl = `,"excludeUsers":[` + exclude + `]`
+		}
+		return `{"displayName":"` + name + `","state":"` + state + `","conditions":{"clientAppTypes":["all"],"applications":{"includeApplications":["All"]},"authenticationFlows":{"transferMethods":"` + flow + `"},"users":{"includeUsers":["All"]` + excl + `}},"grantControls":{"operator":"OR","builtInControls":[` + controls + `]}}`
+	}
+	dcfCases := []struct {
+		name     string
+		routes   map[string]string
+		want     string
+		contains string
+	}{
+		{"deviceCodeFlow blocked passes", map[string]string{caPath: policies(dcfPolicy("DCF", "enabled", "deviceCodeFlow", `"block"`, ""))}, "pass", ""},
+		{"combined transferMethods blocked passes", map[string]string{caPath: policies(dcfPolicy("DCF", "enabled", "deviceCodeFlow,authenticationTransfer", `"block"`, ""))}, "pass", ""},
+		{"mfa only fails", map[string]string{caPath: policies(dcfPolicy("DCF", "enabled", "deviceCodeFlow", `"mfa"`, ""))}, "fail", "No policy"},
+		{"authenticationTransfer only fails", map[string]string{caPath: policies(dcfPolicy("DCF", "enabled", "authenticationTransfer", `"block"`, ""))}, "fail", "No policy"},
+		{"report-only fails with report note", map[string]string{caPath: policies(dcfPolicy("DCF", "enabledForReportingButNotEnforced", "deviceCodeFlow", `"block"`, ""))}, "fail", "only reports"},
+		{"security defaults fail", map[string]string{graph1 + "policies/identitySecurityDefaultsEnforcementPolicy": `{"isEnabled":true}`}, "fail", "No policy"},
+		{"excluding guests is not_assessed", map[string]string{caPath: policies(dcfPolicy("DCF", "enabled", "deviceCodeFlow", `"block"`, `"GuestsOrExternalUsers"`))}, "not_assessed", "guests"},
+	}
+	for _, tc := range dcfCases {
+		t.Run("deviceCodeFlow/"+tc.name, func(t *testing.T) {
+			snap := syncTenant(t, tc.routes, nil)
+			f := finding(snap, "M365-CA-DEVICE-CODE-FLOW")
+			if f.Status != tc.want || (tc.contains != "" && !strings.Contains(f.CurrentValue, tc.contains)) {
+				t.Errorf("%s: got %s (%s), want %s containing %q", tc.name, f.Status, f.CurrentValue, tc.want, tc.contains)
+			}
+		})
+	}
 }

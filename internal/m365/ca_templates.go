@@ -111,6 +111,7 @@ func BuildConditionalAccessTemplates(snap *Snapshot) []ConditionalAccessTemplate
 	infoStatus, infoName := detected(ca.RegSecurityInfoEnforced, ca.RegSecurityInfo)
 	tokenStatus, tokenName := similar("token protection")
 	againStatus, againName := detected(ca.AdminSessionEnforced, ca.AdminSession)
+	deviceCodeStatus, deviceCodeName := detected(ca.DeviceCodeFlowBlocked, ca.DeviceCodeFlow)
 
 	const breakGlassPlaceholder = "<BREAK_GLASS_EXCLUSION_GROUP_OBJECT_ID>"
 	const graphEndpoint = "POST https://graph.microsoft.com/v1.0/identity/conditionalAccess/policies"
@@ -397,6 +398,37 @@ func BuildConditionalAccessTemplates(snap *Snapshot) []ConditionalAccessTemplate
 						"mode":      "never",
 						"isEnabled": true,
 					},
+				},
+			},
+		},
+		{
+			ID:             "CA-BASE-10",
+			DisplayName:    "Block device code sign-in flow",
+			E8Control:      "E8-P7 Multi-Factor Authentication",
+			ISMControl:     "ISM-1872",
+			StatusInTenant: deviceCodeStatus,
+			SimilarPolicy:  deviceCodeName,
+			WhyItMatters:   "Device code phishing tricks staff into signing in on an attacker's session using a short code on Microsoft's real sign-in page.",
+			BreakGlassSafe: true,
+			GraphEndpoint:  graphEndpoint,
+			GraphPayload: map[string]any{
+				"displayName": "NUMBAT-CA10: Block Device Code Flow (Report-Only)",
+				"state":       "enabledForReportingButNotEnforced",
+				"conditions": map[string]any{
+					"clientAppTypes": []string{"all"},
+					"applications":   map[string]any{"includeApplications": []string{"All"}},
+					"authenticationFlows": map[string]any{
+						"transferMethods": "deviceCodeFlow",
+					},
+					"users": map[string]any{
+						"includeUsers":  []string{"All"},
+						"excludeGroups": []string{breakGlassPlaceholder},
+						"excludeRoles":  []string{directorySyncRoleID},
+					},
+				},
+				"grantControls": map[string]any{
+					"operator":        "OR",
+					"builtInControls": []string{"block"},
 				},
 			},
 		},

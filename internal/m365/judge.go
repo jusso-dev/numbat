@@ -10,7 +10,7 @@ import (
 
 // JudgingRules goes up when Conditional Access or MFA is judged differently. What an earlier version concluded is then not
 // shown, and the tenant is read again.
-const JudgingRules = 6
+const JudgingRules = 7
 
 // Reach is how far a requirement goes when it is not for everyone.
 type Reach struct {
@@ -277,6 +277,18 @@ func (p *caPolicy) blocksPersistentBrowser() bool {
 	return pb.IsEnabled && strings.EqualFold(pb.Mode, "never")
 }
 
+func (p *caPolicy) targetsDeviceCodeFlow() bool {
+	if p.Conditions.AuthenticationFlows == nil {
+		return false
+	}
+	for _, part := range strings.Split(p.Conditions.AuthenticationFlows.TransferMethods, ",") {
+		if strings.EqualFold(strings.TrimSpace(part), "deviceCodeFlow") {
+			return true
+		}
+	}
+	return false
+}
+
 // special means the policy is only for unusual sign-ins, such as risky ones, so it says nothing about the others.
 func (p *caPolicy) special() bool {
 	c := p.Conditions
@@ -286,7 +298,13 @@ func (p *caPolicy) special() bool {
 
 func (p *caPolicy) matchesRisk(r *requirement) bool {
 	c := p.Conditions
-	if given(c.InsiderRiskLevels) || c.AuthenticationFlows != nil && c.AuthenticationFlows.TransferMethods != "" && c.AuthenticationFlows.TransferMethods != "none" {
+	if given(c.InsiderRiskLevels) {
+		return false
+	}
+	if r.deviceCodeFlow {
+		return p.targetsDeviceCodeFlow() && len(c.SignInRiskLevels) == 0 && len(c.UserRiskLevels) == 0
+	}
+	if c.AuthenticationFlows != nil && c.AuthenticationFlows.TransferMethods != "" && c.AuthenticationFlows.TransferMethods != "none" {
 		return false
 	}
 	switch {
@@ -407,6 +425,7 @@ type requirement struct {
 	regSecurityInfo bool                 // it targets security info registration
 	signInRisk      bool                 // it targets high-risk sign-ins
 	userRisk        bool                 // it targets high-risk users
+	deviceCodeFlow  bool                 // it targets OAuth device code sign-in flow
 	clients         []string             // the kinds of app that it is for
 }
 
@@ -566,7 +585,7 @@ func (t *tenantPolicies) judge(r *requirement) (best Reach, found bool) {
 		if p.State != "enabled" {
 			continue
 		}
-		if (p.matchesRisk(r) && (r.met(p) || p.blocks())) || ((r.signInRisk || r.userRisk) && !p.special() && p.blocks()) {
+		if (p.matchesRisk(r) && (r.met(p) || p.blocks())) || ((r.signInRisk || r.userRisk || r.deviceCodeFlow) && !p.special() && p.blocks()) {
 			fillers = append(fillers, p)
 		}
 	}
@@ -734,6 +753,8 @@ func (t *tenantPolicies) judgeAll(ca *ConditionalAccessSummary) {
 		return p.requires("block", anyMFA, strongMFA, "compliantDevice", "domainJoinedDevice")
 	}
 	ca.RegSecurityInfo, ca.RegSecurityInfoEnforced = ask(requirement{met: protectsReg, clients: modernClients, regSecurityInfo: true})
+
+	ca.DeviceCodeFlow, ca.DeviceCodeFlowBlocked = ask(requirement{met: (*caPolicy).blocks, clients: modernClients, deviceCodeFlow: true})
 }
 
 // AndList joins words the way people do, such as "guests, 2 apps and trusted locations".

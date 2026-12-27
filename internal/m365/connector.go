@@ -466,6 +466,13 @@ func evaluateM365Findings(s *Snapshot) []M365Finding {
 		Frameworks:  []string{"CIS M365 5.2.2.10", "ISM-1872"},
 	})
 
+	policy(ca.DeviceCodeFlowBlocked, ca.DeviceCodeFlow, "blocks it", "Blocked for everyone.", "No policy blocks OAuth device code sign-in flow.", M365Finding{
+		CheckID: "M365-CA-DEVICE-CODE-FLOW", Domain: "Entra ID", Severity: "high",
+		Title:       "Block OAuth device code sign-in flow",
+		Remediation: "Add a Conditional Access policy for all users and all apps targeting Authentication flows (Device code flow) with Block access. Leave out only your emergency accounts and specific device rooms that require it.",
+		Frameworks:  []string{"CIS M365 5.2.2.12", "ISM-1872"},
+	})
+
 	rules := "Every managed device does."
 	if s.Intune.NonCompliantCount > 0 || s.Intune.TotalDevices == 0 {
 		rules = fmt.Sprintf("%d of %d managed devices do not.", s.Intune.NonCompliantCount, s.Intune.TotalDevices)
@@ -677,15 +684,16 @@ func buildDemoSnapshot() *Snapshot {
 			},
 		},
 		ConditionalAccess: ConditionalAccessSummary{
-			TotalPolicies:       6,
-			EnabledCount:        4,
-			ReportOnlyCount:     2,
-			LegacyAuthBlocked:   true,
-			AdminMFAEnforced:    true,
-			AllUsersMFAEnforced: true,
-			SignInRiskEnforced:  true,
-			AdminMFA:            Reach{ReportOnly: true},
-			ManagedDevice:       Reach{ReportOnly: true},
+			TotalPolicies:         6,
+			EnabledCount:          4,
+			ReportOnlyCount:       2,
+			LegacyAuthBlocked:     true,
+			AdminMFAEnforced:      true,
+			AllUsersMFAEnforced:   true,
+			SignInRiskEnforced:    true,
+			DeviceCodeFlowBlocked: true,
+			AdminMFA:              Reach{ReportOnly: true},
+			ManagedDevice:         Reach{ReportOnly: true},
 			Policies: []CAPolicy{
 				{ID: "ca-001", DisplayName: "CA001: Block Legacy Authentication Protocols", State: "enabled", GrantControls: []string{"block"}, ScopeSummary: "All users, Exchange ActiveSync & Other clients"},
 				{ID: "ca-002", DisplayName: "CA002: Require MFA for All Users", State: "enabled", GrantControls: []string{"mfa"}, ScopeSummary: "All users (excl. Break-Glass)"},

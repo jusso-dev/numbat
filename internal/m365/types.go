@@ -364,6 +364,7 @@ type ConditionalAccessSummary struct {
 	UserRiskEnforced        bool `json:"user_risk_enforced"`
 	AdminSessionEnforced    bool `json:"admin_session_enforced"`
 	RegSecurityInfoEnforced bool `json:"reg_security_info_enforced"`
+	DeviceCodeFlowBlocked   bool `json:"device_code_flow_blocked"`
 	// CompliantDevicePartly is set when a policy requires a managed device, but only for some people or systems.
 	CompliantDevicePartly bool `json:"compliant_device_partly,omitempty"`
 	// ExclusionsUnread is set when a policy leaves out a group whose members could not be read. The emergency accounts
@@ -381,6 +382,7 @@ type ConditionalAccessSummary struct {
 	UserRisk        Reach      `json:"user_risk"`
 	AdminSession    Reach      `json:"admin_session"`
 	RegSecurityInfo Reach      `json:"reg_security_info"`
+	DeviceCodeFlow  Reach      `json:"device_code_flow"`
 	Policies        []CAPolicy `json:"policies"`
 }
 
