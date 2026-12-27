@@ -591,6 +591,56 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-CONTAINERAPP-ENV-NETWORK"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Container Apps environment", "Container Apps environments")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Container Apps environment allows public network access", "Azure Container Apps environments allow public network access")
+		entryID := "entry:cloud:azure-containerapp-env"
+		vulnID := "vuln:cloud:az-containerapp-env-network"
+		crownID := "crown:cloud:azure-containerapp-env-workloads"
+		envStep := "Public network access is turned on for one or more Azure Container Apps environments."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			envStep = fmt.Sprintf("Public network access is turned on for %s.", names)
+		case f.WrongTotal > 0:
+			envStep = fmt.Sprintf("Public network access is turned on for %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-CONTAINERAPP-ENV",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Containerised workloads and application secrets",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("The managed environment %s accepts connections from public networks.", names), svc),
+			BusinessRisk:    "Outsiders can probe hosted apps and environment ingress endpoints directly from the internet.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Credential Access"},
+			MITRETechniques: []string{"T1190", "T1552"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Public network access", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Public Container Apps environment", Sublabel: cloudNames(f, 2, "environment", "environments"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Containerised workloads and application secrets", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1190", Label: "Reach public Container Apps environment", Evidence: f.Found, Exploitability: 0.82},
+				{From: vulnID, To: crownID, TechniqueID: "T1552", Label: "Probe workloads and steal application secrets", Evidence: fmt.Sprintf("Public network access enabled on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				envStep,
+				"Anyone on the internet can reach ingress and environment endpoints hosted inside the managed environment.",
+				"An attacker probes containerised apps for flaws or leaked secrets to gain execution inside the environment.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable public network access on Azure Container Apps environments", "cloud_config", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"MANAGEDENVIRONMENTS\"\n| extend Environment = tostring(column_ifexists(\"Resource\", \"\")), CategoryName = tostring(column_ifexists(\"Category\", \"\")), Action = tostring(column_ifexists(\"OperationName\", \"\")), CallerIP = tostring(column_ifexists(\"callerIpAddress_s\", \"\"))\n| summarize Calls=count(), Callers=dcount(CallerIP) by Environment, CategoryName, Action",
+		})
+	}
+
 	if f, ok := failed["AZ-DISK-PUBLIC"]; ok {
 		n := cloudCount(f)
 		names := cloudNames(f, 3, "managed disk", "managed disks")

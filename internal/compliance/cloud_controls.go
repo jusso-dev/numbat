@@ -147,6 +147,18 @@ func entraDeviceJoinMFA(f *facts) assessment {
 	}, "Microsoft Entra ID: MFA is required when registering or joining devices.")
 }
 
+func entraJoinLocalAdmin(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaDeviceRegistration, checkID: "M365-ENTRA-JOIN-LOCAL-ADMIN", label: "Local administrator assignment on Entra ID join"},
+	}, "Microsoft Entra ID: standard users are not automatically added as local administrators when joining devices to Entra ID.")
+}
+
+func intuneNoJailbroken(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaIntune, checkID: "M365-INTUNE-JAILBROKEN", label: "Intune jailbroken or rooted mobile devices"},
+	}, "Microsoft Intune: no managed mobile devices are reported as jailbroken or rooted.")
+}
+
 func entraNoWeakMFAMethods(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-WEAK-MFA-METHODS", label: "Weak MFA methods (SMS and Voice)"},

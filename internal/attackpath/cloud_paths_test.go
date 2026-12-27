@@ -791,3 +791,46 @@ func TestAzureManagedHSMAndAPIMNetworkAttackPaths(t *testing.T) {
 	}
 	assertCloudPathInvariants(t, empty)
 }
+
+func TestAzureContainerAppEnvAttackPath(t *testing.T) {
+	// Pass, not_known and nothing findings never emit a path.
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+			cloud.Finding{Check: cloud.Check{ID: "AZ-CONTAINERAPP-ENV-NETWORK"}, Status: st},
+		)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	// Disconnected Azure never emits a path.
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.Azure, Name: "Azure", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: []cloud.Finding{
+			failFinding("AZ-CONTAINERAPP-ENV-NETWORK", "Container Apps environments allow public network access", "Disable public network access.", "cae-prod"),
+		}},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+	res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		failFinding("AZ-CONTAINERAPP-ENV-NETWORK", "Container Apps environments allow public network access", "Disable public network access.", "cae-prod"),
+	)}})
+	p := findPath(t, res, "AP-CLOUD-AZURE-CONTAINERAPP-ENV")
+	if p.Severity != "high" || p.EntryVector != "internet" {
+		t.Fatalf("unexpected severity/entry: %s/%s", p.Severity, p.EntryVector)
+	}
+	if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+		t.Fatalf("expected 1 proved remediation, got %+v", p.BreakTheChain)
+	}
+	if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+		t.Fatalf("expected Simulate to drop paths to 0, got %d", sim.After.TotalPaths)
+	}
+	assertCloudPathInvariants(t, res)
+	empty := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		cloud.Finding{Check: cloud.Check{ID: "AZ-CONTAINERAPP-ENV-NETWORK", Problem: "Container Apps environments allow public network access", Fix: "Disable public network access."}, Status: cloud.Fail, Found: "Enabled."},
+	)}})
+	if len(empty.Paths) != 1 || empty.Paths[0].ID != "AP-CLOUD-AZURE-CONTAINERAPP-ENV" {
+		t.Fatalf("expected 1 path for empty Wrong list, got %+v", empty.Paths)
+	}
+	assertCloudPathInvariants(t, empty)
+}
