@@ -96,6 +96,7 @@ func (c *Connector) syncLiveGraph(ctx context.Context) (*Snapshot, error) {
 		AreaPrivilegedRoles: {"RoleManagement.Read.Directory", func() error { return g.privilegedRoles(ctx, snap, policies) }},
 		AreaEntraPolicies:   {"Policy.Read.All", func() error { return g.entraAuthorizationPolicy(ctx, snap) }},
 		AreaAuthMethods:     {"Policy.Read.All (or Policy.Read.AuthenticationMethod)", func() error { return g.entraAuthMethodsPolicy(ctx, snap) }},
+		AreaSharePoint:      {"SharePointTenantSettings.Read.All", func() error { return g.sharePointSettings(ctx, snap) }},
 		AreaAppCredentials:  {"Application.Read.All", func() error { return g.appCredentials(ctx, snap) }},
 		AreaDefender: {"Vulnerability.Read.All and Score.Read.All on the Defender for Endpoint API", func() error {
 			tok, err := getDefenderToken()

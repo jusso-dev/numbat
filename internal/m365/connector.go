@@ -515,6 +515,8 @@ func buildDemoSnapshot() *Snapshot {
 	appRegAllowed := false
 	smsAllUsers := true
 	voiceAllUsers := false
+	spoResharing := true
+	spoLegacyAuth := false
 	snap := &Snapshot{
 		TenantID:           "7a8c91d4-3f2b-4c6e-9a10-550e8400e29b",
 		TenantName:         "Southern Cross Civic Services",
@@ -616,6 +618,11 @@ func buildDemoSnapshot() *Snapshot {
 			SMSEnabledAllUsers:     &smsAllUsers,
 			VoiceEnabledAllUsers:   &voiceAllUsers,
 			WeakMethodsAllUsers:    []string{"Sms"},
+		},
+		SharePoint: SharePointSummary{
+			SharingCapability:          "externalUserAndGuestSharing",
+			ResharingByExternalUsers:   &spoResharing,
+			LegacyAuthProtocolsEnabled: &spoLegacyAuth,
 		},
 		ExchangeEmail: ExchangeEmailSummary{
 			SafeLinksEnabled:       true,

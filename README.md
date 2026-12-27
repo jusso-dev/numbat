@@ -13,7 +13,7 @@ Built for organisations that run on Microsoft, and for Australian government.
 - **Auto-Heal.** Updates applications with Winget and applies Windows hardening, in rings, with approval.
 - **Attack surface scanning.** Checks your public services, internal networks and web applications.
 - **Cloud settings.** Finds what is set up wrong in Azure: open networks, public storage and disks, older TLS, legacy key vault access, too many owners, and Defender plans that are off. Does the same for Azure DevOps: public projects, code that nobody reviews, stale pull request approvals, public status badges, and pipelines that reach too far. Finds what strangers can see in Jira and Confluence.
-- **Microsoft 365.** Reviews Conditional Access, MFA, administrator roles, app permissions and secrets, Entra ID tenant policies, SMS and Voice sign-in methods, Defender sensor health and alerts, Secure Score and email protection.
+- **Microsoft 365.** Reviews Conditional Access, MFA, administrator roles, app permissions and secrets, Entra ID tenant policies, SMS and Voice sign-in methods, SharePoint and OneDrive sharing, Defender sensor health and alerts, Secure Score and email protection.
 - **Compliance.** Assesses the Essential Eight requirement by requirement, and guides an assessment against ASD Essentials, which replaces it. Has evidence for ISM, CIS, ISO 27001, NIST CSF and Cyber Essentials, plus a 10-query Defender XDR and Microsoft Sentinel hunting pack and signed evidence packs (`10-cloud-settings.csv`, `11-m365-checks.csv`). Anything not assessed is shown as not assessed.
 
 | How an attacker could get in, and what breaks it | Fixes that stop when something goes wrong |

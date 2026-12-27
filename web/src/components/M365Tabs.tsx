@@ -568,6 +568,59 @@ export function Email({ snap }: { snap: M365Snapshot }) {
   )
 }
 
+const SHARING_CAPABILITY: Record<string, { label: string; restricted: boolean }> = {
+  disabled: { label: 'Disabled (no external sharing)', restricted: true },
+  existingexternalusersharingonly: { label: 'Existing external users only', restricted: true },
+  externalusersharingonly: { label: 'New and existing guests (no anonymous links)', restricted: true },
+  externaluserandguestsharing: { label: 'Anyone links enabled (externalUserAndGuestSharing)', restricted: false },
+}
+
+function renderSharingCapability(raw: string | undefined): ReactNode {
+  const trimmed = raw?.trim()
+  if (!trimmed) return notReported
+  const entry = SHARING_CAPABILITY[trimmed.toLowerCase()]
+  if (!entry) return <span className={warn}>Unrecognised ({trimmed})</span>
+  return entry.restricted ? entry.label : <span className={bad}>{entry.label}</span>
+}
+
+function renderBlockedOrAllowed(value: boolean | undefined, allowedLabel: string, blockedLabel: string): ReactNode {
+  if (value === true) return <span className={bad}>{allowedLabel}</span>
+  if (value === false) return blockedLabel
+  return notReported
+}
+
+/** SharePoint and OneDrive external sharing, guest resharing, and legacy authentication controls. */
+export function SharePoint({ snap }: { snap: M365Snapshot }) {
+  const spo = snap.sharepoint
+  return (
+    <div className="space-y-10">
+      <Section
+        title="SharePoint and OneDrive sharing"
+        about="Tenant-wide defaults controlling anonymous links, guest resharing and legacy authentication protocols."
+      >
+        {!isCovered(snap.coverage, 'sharepoint_settings') ? (
+          <NotRead coverage={snap.coverage} area="sharepoint_settings" />
+        ) : (
+          <Table head={['Setting', 'Current state']}>
+            <tr>
+              <td className="text-ink">External sharing level</td>
+              <td data-label="Current state">{renderSharingCapability(spo?.sharing_capability)}</td>
+            </tr>
+            <tr>
+              <td className="text-ink">Guests can reshare items they do not own</td>
+              <td data-label="Current state">{renderBlockedOrAllowed(spo?.resharing_by_external_users, 'Allowed', 'Blocked')}</td>
+            </tr>
+            <tr>
+              <td className="text-ink">Legacy authentication protocols</td>
+              <td data-label="Current state">{renderBlockedOrAllowed(spo?.legacy_auth_protocols_enabled, 'Allowed', 'Blocked')}</td>
+            </tr>
+          </Table>
+        )}
+      </Section>
+    </div>
+  )
+}
+
 /** Queries for people who look for attackers. They name this organisation's own endpoints and accounts. */
 export function Hunting({ queries }: { queries: HuntingQuery[] }) {
   const [problem, setProblem] = useState('')

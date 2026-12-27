@@ -199,6 +199,7 @@
     <tr><td>Active High and Critical Defender alerts</td><td>{{if .Covers "defender_alerts"}}{{alertSummary .Defender}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Entra ID tenant policies</td><td>{{if .Covers "entra_policies"}}{{entraPolicySummary .EntraPolicy}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Weak sign-in methods</td><td>{{if .Covers "authentication_methods"}}{{weakMethodSummary .AuthMethods}}{{else}}Not checked{{end}}</td></tr>
+    <tr><td>SharePoint and OneDrive</td><td>{{if .Covers "sharepoint_settings"}}{{sharePointSummary .SharePoint}}{{else}}Not checked{{end}}</td></tr>
     {{end}}</tbody>
   </table>
   {{if not $.Board}}{{if .Findings}}

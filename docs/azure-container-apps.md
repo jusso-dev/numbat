@@ -32,6 +32,7 @@ Create a single-tenant app registration and a client secret. Numbat uses it for 
 | `RoleManagement.Read.Directory` | Administrator roles, with PIM detail on Entra ID P2 |
 | `SecurityEvents.Read.All` | Secure Score |
 | `Application.Read.All` | App secrets, and the permissions apps hold |
+| `SharePointTenantSettings.Read.All` | Optional: SharePoint and OneDrive external sharing, guest resharing and legacy authentication |
 | `Vulnerability.Read.All`, `Score.Read.All` on WindowsDefenderATP | Defender for Endpoint vulnerabilities, exposure score and device secure score |
 | `Machine.Read.All` on WindowsDefenderATP | Optional: Defender for Endpoint sensor health and onboarded device counts |
 | `Alert.Read.All` on WindowsDefenderATP | Optional: Defender for Endpoint active High and Critical alerts |

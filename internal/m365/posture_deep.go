@@ -45,6 +45,30 @@ type AuthMethodsSummary struct {
 	WeakMethodsAllUsers    []string `json:"weak_methods_all_users"`
 }
 
+// SharePointSummary holds tenant-wide SharePoint and OneDrive sharing and legacy auth settings.
+type SharePointSummary struct {
+	SharingCapability          string `json:"sharing_capability,omitempty"`
+	ResharingByExternalUsers   *bool  `json:"resharing_by_external_users,omitempty"`
+	LegacyAuthProtocolsEnabled *bool  `json:"legacy_auth_protocols_enabled,omitempty"`
+}
+
+func (g graph) sharePointSettings(ctx context.Context, snap *Snapshot) error {
+	var resp struct {
+		SharingCapability          string `json:"sharingCapability"`
+		ResharingByExternalUsers   *bool  `json:"isResharingByExternalUsersEnabled"`
+		LegacyAuthProtocolsEnabled *bool  `json:"isLegacyAuthProtocolsEnabled"`
+	}
+	if err := g.get(ctx, "/v1.0/admin/sharepoint/settings", &resp); err != nil {
+		return err
+	}
+	snap.SharePoint = SharePointSummary{
+		SharingCapability:          strings.TrimSpace(resp.SharingCapability),
+		ResharingByExternalUsers:   resp.ResharingByExternalUsers,
+		LegacyAuthProtocolsEnabled: resp.LegacyAuthProtocolsEnabled,
+	}
+	return nil
+}
+
 func (g graph) entraAuthorizationPolicy(ctx context.Context, snap *Snapshot) error {
 	var resp struct {
 		AllowInvitesFrom           string `json:"allowInvitesFrom"`
@@ -522,6 +546,81 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		default:
 			addWithState(AreaAppCredentials, "pass", "No high-privilege app holds a client secret older than 180 days or with a lifetime over 365 days.", secretAge)
 		}
+	}
+
+	// 5. SharePoint and OneDrive external sharing, guest resharing, and legacy auth.
+	spoAnon := M365Finding{
+		CheckID:     "M365-SPO-ANONYMOUS-LINKS",
+		Domain:      "SharePoint & OneDrive",
+		Severity:    "high",
+		Title:       "Turn off anonymous sharing links in SharePoint and OneDrive",
+		Remediation: "In the SharePoint admin centre, under Policies > Sharing, limit external sharing to New and existing guests or less.",
+		Frameworks:  []string{"CIS M365 7.2.3"},
+	}
+	switch {
+	case s.Coverage[AreaSharePoint].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaSharePoint, spoAnon))
+	case s.SharePoint.SharingCapability == "":
+		spoAnon.Status = "not_assessed"
+		spoAnon.CurrentValue = "Microsoft Graph did not return sharingCapability in the SharePoint tenant settings."
+		spoAnon.Remediation = "Verify the app has SharePointTenantSettings.Read.All with admin consent, then sync again."
+		findings = append(findings, spoAnon)
+	default:
+		switch strings.ToLower(strings.TrimSpace(s.SharePoint.SharingCapability)) {
+		case "externaluserandguestsharing":
+			addWithState(AreaSharePoint, "fail", "Anonymous \"Anyone\" sharing links are enabled (externalUserAndGuestSharing).", spoAnon)
+		case "disabled", "existingexternalusersharingonly", "externalusersharingonly":
+			addWithState(AreaSharePoint, "pass", fmt.Sprintf("Anonymous sharing links are turned off (%s).", s.SharePoint.SharingCapability), spoAnon)
+		default:
+			spoAnon.Status = "not_assessed"
+			spoAnon.CurrentValue = fmt.Sprintf("Microsoft Graph returned an unrecognised sharingCapability value (%s).", s.SharePoint.SharingCapability)
+			spoAnon.Remediation = "Review external sharing settings in the SharePoint admin centre, then sync again."
+			findings = append(findings, spoAnon)
+		}
+	}
+
+	spoReshare := M365Finding{
+		CheckID:     "M365-SPO-GUEST-RESHARING",
+		Domain:      "SharePoint & OneDrive",
+		Severity:    "medium",
+		Title:       "Stop guests from resharing files they do not own",
+		Remediation: "In the SharePoint admin centre, under Policies > Sharing > More external sharing settings, turn off Allow guests to share items they don't own.",
+		Frameworks:  []string{"CIS M365 7.2.4"},
+	}
+	switch {
+	case s.Coverage[AreaSharePoint].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaSharePoint, spoReshare))
+	case s.SharePoint.ResharingByExternalUsers == nil:
+		spoReshare.Status = "not_assessed"
+		spoReshare.CurrentValue = "Microsoft Graph did not return isResharingByExternalUsersEnabled in the SharePoint tenant settings."
+		spoReshare.Remediation = "Verify the app has SharePointTenantSettings.Read.All with admin consent, then sync again."
+		findings = append(findings, spoReshare)
+	case *s.SharePoint.ResharingByExternalUsers:
+		addWithState(AreaSharePoint, "fail", "External users and guests can reshare files and folders they do not own.", spoReshare)
+	default:
+		addWithState(AreaSharePoint, "pass", "External users and guests cannot reshare items they do not own.", spoReshare)
+	}
+
+	spoLegacy := M365Finding{
+		CheckID:     "M365-SPO-LEGACY-AUTH",
+		Domain:      "SharePoint & OneDrive",
+		Severity:    "high",
+		Title:       "Block legacy authentication in SharePoint and OneDrive",
+		Remediation: "In the SharePoint admin centre, under Policies > Access control > Apps that don't use modern authentication, block access.",
+		Frameworks:  []string{"CIS M365 7.2.1"},
+	}
+	switch {
+	case s.Coverage[AreaSharePoint].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaSharePoint, spoLegacy))
+	case s.SharePoint.LegacyAuthProtocolsEnabled == nil:
+		spoLegacy.Status = "not_assessed"
+		spoLegacy.CurrentValue = "Microsoft Graph did not return isLegacyAuthProtocolsEnabled in the SharePoint tenant settings."
+		spoLegacy.Remediation = "Verify the app has SharePointTenantSettings.Read.All with admin consent, then sync again."
+		findings = append(findings, spoLegacy)
+	case *s.SharePoint.LegacyAuthProtocolsEnabled:
+		addWithState(AreaSharePoint, "fail", "SharePoint and OneDrive accept legacy authentication protocols.", spoLegacy)
+	default:
+		addWithState(AreaSharePoint, "pass", "SharePoint and OneDrive block legacy authentication protocols.", spoLegacy)
 	}
 
 	return findings

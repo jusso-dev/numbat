@@ -543,6 +543,7 @@ export type M365Area =
   | 'privileged_roles'
   | 'entra_policies'
   | 'authentication_methods'
+  | 'sharepoint_settings'
   | 'email_authentication'
   | 'exchange_protection'
   | 'defender'
@@ -670,6 +671,11 @@ export interface M365Snapshot {
     sms_excluded_groups?: number
     voice_excluded_groups?: number
     weak_methods_all_users?: string[]
+  }
+  sharepoint?: {
+    sharing_capability?: string
+    resharing_by_external_users?: boolean
+    legacy_auth_protocols_enabled?: boolean
   }
   exchange_email: {
     safe_links_enabled: boolean

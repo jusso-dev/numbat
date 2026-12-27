@@ -53,6 +53,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"alertSummary":       alertSummary,
 	"entraPolicySummary": entraPolicySummary,
 	"weakMethodSummary":  weakMethodSummary,
+	"sharePointSummary":  sharePointSummary,
 	"severity": func(s string) string {
 		if s == "" {
 			return ""
@@ -189,6 +190,36 @@ func weakMethodSummary(a m365.AuthMethodsSummary) string {
 		return "not on for all users"
 	}
 	return fmt.Sprintf("SMS: %s. Voice: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers))
+}
+
+func sharePointSummary(p m365.SharePointSummary) string {
+	sharing := notReported
+	if v := strings.TrimSpace(p.SharingCapability); v != "" {
+		switch strings.ToLower(v) {
+		case "disabled":
+			sharing = "external sharing disabled"
+		case "existingexternalusersharingonly":
+			sharing = "existing external users only"
+		case "externalusersharingonly":
+			sharing = "new and existing guests (no anonymous links)"
+		case "externaluserandguestsharing":
+			sharing = "anonymous links allowed"
+		default:
+			sharing = "Unrecognised (" + v + ")"
+		}
+	}
+	boolWord := func(b *bool, on, off string) string {
+		if b == nil {
+			return notReported
+		}
+		if *b {
+			return on
+		}
+		return off
+	}
+	reshare := boolWord(p.ResharingByExternalUsers, "allowed", "blocked")
+	legacy := boolWord(p.LegacyAuthProtocolsEnabled, "allowed", "blocked")
+	return fmt.Sprintf("External sharing: %s. Guest resharing: %s. Legacy auth: %s.", sharing, reshare, legacy)
 }
 
 func knownAs(d *store.Device, section, value string) string {

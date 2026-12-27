@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { isCovered, M365CoverageGaps, M365NotConnected } from '../components/M365Coverage'
-import { Checks, Devices, Email, Hunting, Identity } from '../components/M365Tabs'
+import { Checks, Devices, Email, Hunting, Identity, SharePoint } from '../components/M365Tabs'
 import { api, formatShortDate, type HuntingQuery, type M365Data } from '../lib/api'
 import type { ConditionalAccessTemplate, Principal } from '../lib/types'
 import { Tabs } from '../components/Tabs'
@@ -9,12 +9,13 @@ import { PageActions } from '../components/PageActions'
 import { useTab } from '../lib/address'
 import { Loading } from '../components/Loading'
 
-type Tab = 'checks' | 'identity' | 'devices' | 'email' | 'hunting'
+type Tab = 'checks' | 'identity' | 'devices' | 'email' | 'sharepoint' | 'hunting'
 const TABS: Array<[Tab, string]> = [
   ['checks', 'Checks'],
   ['identity', 'Identity'],
   ['devices', 'Devices'],
   ['email', 'Email'],
+  ['sharepoint', 'SharePoint'],
   ['hunting', 'Hunting queries'],
 ]
 
@@ -101,6 +102,7 @@ export function M365Page({ principal, onInspectAttackPaths }: { principal: Princ
       {tab === 'identity' && <Identity snap={snap} templates={templates} />}
       {tab === 'devices' && <Devices snap={snap} comparison={data.intune_correlation ?? []} vulnerabilities={data.defender_correlation ?? []} />}
       {tab === 'email' && <Email snap={snap} />}
+      {tab === 'sharepoint' && <SharePoint snap={snap} />}
       {tab === 'hunting' && <Hunting queries={queries} />}
     </div>
   )

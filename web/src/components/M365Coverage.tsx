@@ -8,6 +8,7 @@ const AREA_LABEL: Record<M365Area, string> = {
   privileged_roles: 'Administrator roles',
   entra_policies: 'Entra ID authorisation policy',
   authentication_methods: 'Authentication methods',
+  sharepoint_settings: 'SharePoint and OneDrive sharing',
   email_authentication: 'SPF, DKIM and DMARC',
   exchange_protection: 'Safe Links and Safe Attachments',
   defender: 'Defender for Endpoint',

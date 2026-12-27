@@ -402,4 +402,47 @@ describe('M365Page', () => {
     expect(within(screen.getByRole('row', { name: /Impaired sensors/ })).getByText('0')).not.toHaveClass('text-critical')
     expect(within(screen.getByRole('row', { name: /Active High or Critical alerts/ })).getByText('0')).not.toHaveClass('text-critical')
   })
+
+  it('shows SharePoint and OneDrive settings when covered, including critical and safe states', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, sharepoint_settings: ok },
+      sharepoint: {
+        sharing_capability: 'externalUserAndGuestSharing',
+        resharing_by_external_users: true,
+        legacy_auth_protocols_enabled: false,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'SharePoint' }))
+
+    expect(screen.getByRole('heading', { name: 'SharePoint and OneDrive sharing' })).toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /External sharing level/ })).getByText(/Anyone links enabled/)).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Guests can reshare/ })).getByText('Allowed')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Legacy authentication protocols/ })).getByText('Blocked')).not.toHaveClass('text-critical')
+  })
+
+  it('shows NotRead when SharePoint settings could not be read and Not reported or Unrecognised when missing or unknown', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, sharepoint_settings: { status: 'no_permission', detail: 'Grant SharePointTenantSettings.Read.All.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'SharePoint' }))
+    expect(screen.getByText(/Numbat could not read this\. Grant SharePointTenantSettings\.Read\.All\./)).toBeInTheDocument()
+    expect(screen.queryByText('External sharing level')).not.toBeInTheDocument()
+  })
+
+  it('renders Not reported and Unrecognised for missing or unknown SharePoint values', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, sharepoint_settings: ok },
+      sharepoint: { sharing_capability: 'futureMode' },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'SharePoint' }))
+    expect(within(screen.getByRole('row', { name: /External sharing level/ })).getByText('Unrecognised (futureMode)')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Guests can reshare/ })).getByText('Not reported')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Legacy authentication protocols/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
 })

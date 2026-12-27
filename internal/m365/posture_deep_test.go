@@ -493,6 +493,63 @@ func TestAppSecretAgeHygiene(t *testing.T) {
 	})
 }
 
+func TestSharePointSettingsChecks(t *testing.T) {
+	const spoPath = graph1 + "admin/sharepoint/settings"
+
+	t.Run("hardened settings pass all three checks", func(t *testing.T) {
+		for _, capVal := range []string{"disabled", "existingExternalUserSharingOnly", "externalUserSharingOnly"} {
+			snap := syncTenant(t, map[string]string{
+				spoPath: `{"sharingCapability":"` + capVal + `","isResharingByExternalUsersEnabled":false,"isLegacyAuthProtocolsEnabled":false}`,
+			}, nil)
+			if !snap.Covers(AreaSharePoint) {
+				t.Fatalf("cap %s: expected %s ok, got %+v", capVal, AreaSharePoint, snap.Coverage[AreaSharePoint])
+			}
+			for _, id := range []string{"M365-SPO-ANONYMOUS-LINKS", "M365-SPO-GUEST-RESHARING", "M365-SPO-LEGACY-AUTH"} {
+				if f := finding(snap, id); f.Status != "pass" {
+					t.Errorf("cap %s / %s: got %s (%s), want pass", capVal, id, f.Status, f.CurrentValue)
+				}
+			}
+		}
+	})
+
+	t.Run("permissive settings fail all three checks", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			spoPath: `{"sharingCapability":"externalUserAndGuestSharing","isResharingByExternalUsersEnabled":true,"isLegacyAuthProtocolsEnabled":true}`,
+		}, nil)
+		for _, id := range []string{"M365-SPO-ANONYMOUS-LINKS", "M365-SPO-GUEST-RESHARING", "M365-SPO-LEGACY-AUTH"} {
+			if f := finding(snap, id); f.Status != "fail" {
+				t.Errorf("%s: got %s (%s), want fail", id, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("missing, null and unrecognised values become not_assessed", func(t *testing.T) {
+		for name, body := range map[string]string{
+			"empty object":       `{}`,
+			"unrecognised value": `{"sharingCapability":"futureUnknownMode","isResharingByExternalUsersEnabled":null,"isLegacyAuthProtocolsEnabled":null}`,
+		} {
+			snap := syncTenant(t, map[string]string{spoPath: body}, nil)
+			for _, id := range []string{"M365-SPO-ANONYMOUS-LINKS", "M365-SPO-GUEST-RESHARING", "M365-SPO-LEGACY-AUTH"} {
+				if f := finding(snap, id); f.Status != "not_assessed" {
+					t.Errorf("%s / %s: got %s (%s), want not_assessed", name, id, f.Status, f.CurrentValue)
+				}
+			}
+		}
+	})
+
+	t.Run("403 on sharepoint settings reports no_permission and not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{spoPath: ""}, nil)
+		if snap.Coverage[AreaSharePoint].Status != AreaNoPermission {
+			t.Fatalf("expected no_permission, got %+v", snap.Coverage[AreaSharePoint])
+		}
+		for _, id := range []string{"M365-SPO-ANONYMOUS-LINKS", "M365-SPO-GUEST-RESHARING", "M365-SPO-LEGACY-AUTH"} {
+			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "SharePointTenantSettings.Read.All") {
+				t.Errorf("%s: got %+v, want not_assessed citing SharePointTenantSettings.Read.All", id, f)
+			}
+		}
+	})
+}
+
 func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 	demo := buildDemoSnapshot()
 	for _, area := range AllAreas {
@@ -508,6 +565,21 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-DEFENDER-SENSORS":       "fail",
 		"M365-DEFENDER-ALERTS":        "fail",
 		"M365-ENTRA-APP-SECRET-AGE":   "fail",
+		"M365-SPO-ANONYMOUS-LINKS":    "fail",
+		"M365-SPO-GUEST-RESHARING":    "fail",
+		"M365-SPO-LEGACY-AUTH":        "pass",
+	}
+	failed, total := 0, 0
+	for _, f := range demo.Findings {
+		if f.Status != "not_assessed" {
+			total++
+			if f.Status == "fail" {
+				failed++
+			}
+		}
+	}
+	if failed != 14 || total != 21 {
+		t.Errorf("demo counts: got %d of %d failing, want 14 of 21", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
