@@ -663,6 +663,8 @@ export interface M365Snapshot {
   }
   entra_policy?: {
     allowed_to_create_apps?: boolean
+    allowed_to_create_tenants?: boolean
+    block_msol_powershell?: boolean
     permission_grant_policies_assigned?: string[]
     permission_grant_policies_known?: boolean
     allow_invites_from?: string
@@ -691,6 +693,7 @@ export interface M365Snapshot {
   }
   auth_methods?: {
     configured_methods_found?: number
+    policy_migration_state?: string
     sms_enabled_all_users?: boolean
     voice_enabled_all_users?: boolean
     sms_excluded_groups?: number

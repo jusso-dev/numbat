@@ -159,7 +159,15 @@ func entraPolicySummary(p m365.EntraPolicySummary) string {
 	if v := strings.TrimSpace(p.AllowInvitesFrom); v != "" {
 		invites = v
 	}
-	return fmt.Sprintf("App registration: %s. User consent: %s. Guest role: %s. Guest invitations: %s.", apps, consent, role, invites)
+	tenants := notReported
+	if p.AllowedToCreateTenants != nil {
+		tenants = map[bool]string{true: "users can create tenants", false: "users cannot create tenants"}[*p.AllowedToCreateTenants]
+	}
+	msol := notReported
+	if p.BlockMsolPowerShell != nil {
+		msol = map[bool]string{true: "blocked", false: "allowed"}[*p.BlockMsolPowerShell]
+	}
+	return fmt.Sprintf("App registration: %s. User consent: %s. Guest role: %s. Guest invitations: %s. Tenant creation: %s. MSOL PowerShell: %s.", apps, consent, role, invites, tenants, msol)
 }
 
 func userConsentWording(policies []string) string {
@@ -254,7 +262,18 @@ func weakMethodSummary(a m365.AuthMethodsSummary) string {
 		}
 		return "not on for all users"
 	}
-	return fmt.Sprintf("SMS: %s. Voice: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers))
+	migration := notReported
+	if raw := strings.TrimSpace(a.PolicyMigrationState); raw != "" {
+		switch strings.ToLower(raw) {
+		case "migrationcomplete":
+			migration = "complete"
+		case "premigration", "migrationinprogress":
+			migration = "not complete (" + raw + ")"
+		default:
+			migration = "Unrecognised (" + raw + ")"
+		}
+	}
+	return fmt.Sprintf("SMS: %s. Voice: %s. Unified policy migration: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers), migration)
 }
 
 func crossTenantSettingWording(accessType string, allUsersTarget *bool, isServiceDefault *bool, defaultText string) string {

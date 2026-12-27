@@ -58,68 +58,139 @@ func TestEntraAppConsentAndRegFailClosed(t *testing.T) {
 		{name: "area not covered even with pass findings", snap: testM365Snap(nil,
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "pass"},
 		), want: StatusNotAssessed},
 		{name: "admin consent area unread even with pass findings", snap: testM365Snap([]string{m365.AreaEntraPolicies},
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "pass"},
 		), want: StatusNotAssessed},
 		{name: "area not covered even with fail findings", snap: testM365Snap(nil,
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "fail"},
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "fail"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "fail"},
 			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "fail"},
 		), want: StatusNotAssessed},
-		{name: "all three missing", snap: testM365Snap(bothAreas), want: StatusNotAssessed},
-		{name: "two pass one missing admin consent", snap: testM365Snap(bothAreas,
+		{name: "all four missing", snap: testM365Snap(bothAreas), want: StatusNotAssessed},
+		{name: "missing tenant create", snap: testM365Snap(bothAreas,
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
-		), want: StatusNotAssessed},
-		{name: "two pass one not_assessed", snap: testM365Snap(bothAreas,
-			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
-			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "not_assessed", CurrentValue: "Custom policy assigned."},
 			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "pass"},
 		), want: StatusNotAssessed},
-		{name: "two pass admin consent not_assessed", snap: testM365Snap(bothAreas,
+		{name: "tenant create not_assessed", snap: testM365Snap(bothAreas,
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "not_assessed", CurrentValue: "Missing field."},
+			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "tenant create fails others pass", snap: testM365Snap(bothAreas,
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "fail", CurrentValue: "Standard users can create tenants."},
+			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "pass"},
+		), want: StatusFail},
+		{name: "three pass one missing admin consent", snap: testM365Snap(bothAreas,
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "three pass one not_assessed", snap: testM365Snap(bothAreas,
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "not_assessed", CurrentValue: "Custom policy assigned."},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "three pass admin consent not_assessed", snap: testM365Snap(bothAreas,
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "not_assessed", CurrentValue: "Missing reviewers."},
 		), want: StatusNotAssessed},
-		{name: "two pass one unknown status", snap: testM365Snap(bothAreas,
+		{name: "three pass one unknown status", snap: testM365Snap(bothAreas,
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "unexpected"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "pass"},
 		), want: StatusNotAssessed},
 		{name: "app reg fails others pass", snap: testM365Snap(bothAreas,
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "fail", CurrentValue: "Users can register apps.", Remediation: "Disable app registration."},
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "pass"},
 		), want: StatusFail},
 		{name: "admin consent fails others pass", snap: testM365Snap(bothAreas,
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "fail", CurrentValue: "Admin consent workflow is disabled."},
 		), want: StatusFail},
 		{name: "consent fails other not_assessed", snap: testM365Snap(bothAreas,
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "not_assessed", CurrentValue: "Missing field."},
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "fail", CurrentValue: "Legacy consent enabled."},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "pass"},
 		), want: StatusFail},
 		{name: "duplicate check id keeps fail over pass", snap: testM365Snap(bothAreas,
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "fail", CurrentValue: "Users can register apps."},
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "pass"},
 		), want: StatusFail},
-		{name: "all three pass", snap: testM365Snap(bothAreas,
+		{name: "all four pass", snap: testM365Snap(bothAreas,
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TENANT-CREATE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-ADMIN-CONSENT", Status: "pass"},
 		), want: StatusPass},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := entraAppConsentAndReg(&facts{m365: tc.snap})
+			if got.Status != tc.want {
+				t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
+			}
+		})
+	}
+}
+
+func TestEntraNoWeakMFAMethodsFailClosed(t *testing.T) {
+	areas := []string{m365.AreaAuthMethods}
+	cases := []struct {
+		name string
+		snap *m365.Snapshot
+		want Status
+	}{
+		{name: "nil snapshot", snap: nil, want: StatusNotAssessed},
+		{name: "area not covered", snap: testM365Snap(nil,
+			m365.M365Finding{CheckID: "M365-ENTRA-WEAK-MFA-METHODS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-AUTH-MIGRATION", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "missing migration finding", snap: testM365Snap(areas,
+			m365.M365Finding{CheckID: "M365-ENTRA-WEAK-MFA-METHODS", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "migration not_assessed", snap: testM365Snap(areas,
+			m365.M365Finding{CheckID: "M365-ENTRA-WEAK-MFA-METHODS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-AUTH-MIGRATION", Status: "not_assessed", CurrentValue: "Unknown."},
+		), want: StatusNotAssessed},
+		{name: "migration fails overrides weak mfa pass", snap: testM365Snap(areas,
+			m365.M365Finding{CheckID: "M365-ENTRA-WEAK-MFA-METHODS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-AUTH-MIGRATION", Status: "fail", CurrentValue: "preMigration."},
+		), want: StatusFail},
+		{name: "weak mfa fails overrides migration not_assessed", snap: testM365Snap(areas,
+			m365.M365Finding{CheckID: "M365-ENTRA-WEAK-MFA-METHODS", Status: "fail", CurrentValue: "SMS enabled."},
+			m365.M365Finding{CheckID: "M365-ENTRA-AUTH-MIGRATION", Status: "not_assessed", CurrentValue: "Missing."},
+		), want: StatusFail},
+		{name: "both pass", snap: testM365Snap(areas,
+			m365.M365Finding{CheckID: "M365-ENTRA-WEAK-MFA-METHODS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-AUTH-MIGRATION", Status: "pass"},
+		), want: StatusPass},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := entraNoWeakMFAMethods(&facts{m365: tc.snap})
 			if got.Status != tc.want {
 				t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
 			}
@@ -134,7 +205,6 @@ func TestSingleM365ControlsFailClosed(t *testing.T) {
 		id    string
 		check func(*facts) assessment
 	}{
-		{name: "weak mfa methods", area: m365.AreaAuthMethods, id: "M365-ENTRA-WEAK-MFA-METHODS", check: entraNoWeakMFAMethods},
 		{name: "device join mfa", area: m365.AreaDeviceRegistration, id: "M365-ENTRA-DEVICE-JOIN-MFA", check: entraDeviceJoinMFA},
 	}
 	for _, sp := range specs {

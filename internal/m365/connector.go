@@ -513,6 +513,8 @@ func dmarcText(d DomainEmailPosture) string {
 func buildDemoSnapshot() *Snapshot {
 	now := time.Now().UTC()
 	appRegAllowed := false
+	tenantCreateAllowed := false
+	msolBlocked := true
 	adminConsentEnabled := true
 	appMgmtEnabled := true
 	deviceRegLAPS := true
@@ -613,6 +615,8 @@ func buildDemoSnapshot() *Snapshot {
 		},
 		EntraPolicy: EntraPolicySummary{
 			AllowedToCreateApps:             &appRegAllowed,
+			AllowedToCreateTenants:          &tenantCreateAllowed,
+			BlockMsolPowerShell:             &msolBlocked,
 			PermissionGrantPoliciesKnown:    true,
 			PermissionGrantPoliciesAssigned: []string{legacyUserConsentPolicy},
 			AllowInvitesFrom:                "adminsAndGuestInviters",
@@ -638,6 +642,7 @@ func buildDemoSnapshot() *Snapshot {
 		},
 		AuthMethods: AuthMethodsSummary{
 			ConfiguredMethodsFound: 4,
+			PolicyMigrationState:   "migrationComplete",
 			SMSEnabledAllUsers:     &smsAllUsers,
 			VoiceEnabledAllUsers:   &voiceAllUsers,
 			WeakMethodsAllUsers:    []string{"Sms"},

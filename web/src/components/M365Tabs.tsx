@@ -68,6 +68,29 @@ function renderAllowedToCreateApps(allowed: boolean | undefined): ReactNode {
   return notReported
 }
 
+function renderAllowedToCreateTenants(allowed: boolean | undefined): ReactNode {
+  if (allowed === true) return <span className={bad}>Allowed</span>
+  if (allowed === false) return 'Blocked'
+  return notReported
+}
+
+function renderBlockMsolPowerShell(blocked: boolean | undefined): ReactNode {
+  if (blocked === true) return 'Blocked'
+  if (blocked === false) return <span className={bad}>Allowed</span>
+  return notReported
+}
+
+function renderAuthMigrationState(raw: string | undefined): ReactNode {
+  const trimmed = raw?.trim()
+  if (!trimmed) return notReported
+  const lower = trimmed.toLowerCase()
+  if (lower === 'migrationcomplete') return 'Complete'
+  if (lower === 'premigration' || lower === 'migrationinprogress') {
+    return <span className={bad}>Not complete ({trimmed})</span>
+  }
+  return <span className={warn}>Unrecognised ({trimmed})</span>
+}
+
 function renderUserConsentPolicy(policy: M365Snapshot['entra_policy']): ReactNode {
   if (!policy?.permission_grant_policies_known || !Array.isArray(policy.permission_grant_policies_assigned)) {
     return notReported
@@ -380,6 +403,14 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                   <td data-label="Current state">{renderAllowedToCreateApps(entraPolicy?.allowed_to_create_apps)}</td>
                 </tr>
                 <tr>
+                  <td className="text-ink">Users can create Entra ID tenants</td>
+                  <td data-label="Current state">{renderAllowedToCreateTenants(entraPolicy?.allowed_to_create_tenants)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Legacy MSOnline PowerShell</td>
+                  <td data-label="Current state">{renderBlockMsolPowerShell(entraPolicy?.block_msol_powershell)}</td>
+                </tr>
+                <tr>
                   <td className="text-ink">User consent policy</td>
                   <td data-label="Current state">{renderUserConsentPolicy(entraPolicy)}</td>
                 </tr>
@@ -472,6 +503,10 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Voice</td>
                   <td data-label="Current state">{renderWeakMethodState(authMethods?.voice_enabled_all_users, authMethods?.voice_excluded_groups)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Unified authentication methods policy</td>
+                  <td data-label="Current state">{renderAuthMigrationState(authMethods?.policy_migration_state)}</td>
                 </tr>
               </Table>
             )}

@@ -129,6 +129,37 @@ func TestEntraAuthorizationPolicyChecks(t *testing.T) {
 			t.Errorf("after round-trip: got %s (%s), want pass", f.Status, f.CurrentValue)
 		}
 	})
+
+	t.Run("tenant creation and MSOL PowerShell block fail closed", func(t *testing.T) {
+		pass := syncTenant(t, map[string]string{
+			authzPath: `{"blockMsolPowerShell":true,"defaultUserRolePermissions":{"allowedToCreateTenants":false}}`,
+		}, nil)
+		if f := finding(pass, "M365-ENTRA-TENANT-CREATE"); f.Status != "pass" {
+			t.Errorf("tenant create pass: got %s (%s)", f.Status, f.CurrentValue)
+		}
+		if f := finding(pass, "M365-ENTRA-MSOL-BLOCK"); f.Status != "pass" {
+			t.Errorf("msol block pass: got %s (%s)", f.Status, f.CurrentValue)
+		}
+
+		fail := syncTenant(t, map[string]string{
+			authzPath: `{"blockMsolPowerShell":false,"defaultUserRolePermissions":{"allowedToCreateTenants":true}}`,
+		}, nil)
+		if f := finding(fail, "M365-ENTRA-TENANT-CREATE"); f.Status != "fail" {
+			t.Errorf("tenant create fail: got %s (%s)", f.Status, f.CurrentValue)
+		}
+		if f := finding(fail, "M365-ENTRA-MSOL-BLOCK"); f.Status != "fail" {
+			t.Errorf("msol block fail: got %s (%s)", f.Status, f.CurrentValue)
+		}
+
+		missing := syncTenant(t, map[string]string{
+			authzPath: `{"blockMsolPowerShell":null,"defaultUserRolePermissions":{"allowedToCreateTenants":null}}`,
+		}, nil)
+		for _, id := range []string{"M365-ENTRA-TENANT-CREATE", "M365-ENTRA-MSOL-BLOCK"} {
+			if f := finding(missing, id); f.Status != "not_assessed" {
+				t.Errorf("missing %s: got %s (%s), want not_assessed", id, f.Status, f.CurrentValue)
+			}
+		}
+	})
 }
 
 func TestEntraAuthenticationMethodsChecks(t *testing.T) {
@@ -222,8 +253,29 @@ func TestEntraAuthenticationMethodsChecks(t *testing.T) {
 		if finding(snap, "M365-ENTRA-WEAK-MFA-METHODS").Status != "not_assessed" {
 			t.Fatalf("expected not_assessed on 403")
 		}
+		if finding(snap, "M365-ENTRA-AUTH-MIGRATION").Status != "not_assessed" {
+			t.Fatalf("expected auth migration not_assessed on 403")
+		}
 		if !snap.Covers(AreaEntraPolicies) || finding(snap, "M365-ENTRA-USER-APP-REG").Status != "pass" {
 			t.Fatalf("entra policies should remain independent: %+v", snap.Coverage[AreaEntraPolicies])
+		}
+	})
+
+	t.Run("policyMigrationState is evaluated independently of method list", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, body, want string
+		}{
+			{"complete with empty list", `{"policyMigrationState":"migrationComplete","authenticationMethodConfigurations":[]}`, "pass"},
+			{"preMigration fails", `{"policyMigrationState":"preMigration","authenticationMethodConfigurations":[]}`, "fail"},
+			{"migrationInProgress fails", `{"policyMigrationState":"migrationInProgress","authenticationMethodConfigurations":[]}`, "fail"},
+			{"missing is not_assessed", `{"authenticationMethodConfigurations":[]}`, "not_assessed"},
+			{"unknownFutureValue is not_assessed", `{"policyMigrationState":"unknownFutureValue","authenticationMethodConfigurations":[]}`, "not_assessed"},
+			{"custom value is not_assessed", `{"policyMigrationState":"unexpected","authenticationMethodConfigurations":[]}`, "not_assessed"},
+		} {
+			snap := syncTenant(t, map[string]string{methodsPath: tc.body}, nil)
+			if f := finding(snap, "M365-ENTRA-AUTH-MIGRATION"); f.Status != tc.want {
+				t.Errorf("%s: got %s (%s), want %s", tc.name, f.Status, f.CurrentValue, tc.want)
+			}
 		}
 	})
 }
@@ -825,20 +877,23 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		}
 	}
 	wantDemo := map[string]string{
-		"M365-ENTRA-USER-APP-REG":     "pass",
-		"M365-ENTRA-USER-CONSENT":     "fail",
-		"M365-ENTRA-ADMIN-CONSENT":    "pass",
-		"M365-ENTRA-APP-CRED-POLICY":  "pass",
-		"M365-ENTRA-DEVICE-JOIN-MFA":  "pass",
-		"M365-ENTRA-LAPS":             "pass",
-		"M365-ENTRA-GUEST-ACCESS":     "pass",
-		"M365-ENTRA-WEAK-MFA-METHODS": "fail",
-		"M365-DEFENDER-SENSORS":       "fail",
-		"M365-DEFENDER-ALERTS":        "fail",
-		"M365-ENTRA-APP-SECRET-AGE":   "fail",
-		"M365-SPO-ANONYMOUS-LINKS":    "fail",
-		"M365-SPO-GUEST-RESHARING":    "fail",
-		"M365-SPO-LEGACY-AUTH":        "pass",
+		"M365-ENTRA-USER-APP-REG":        "pass",
+		"M365-ENTRA-TENANT-CREATE":       "pass",
+		"M365-ENTRA-MSOL-BLOCK":          "pass",
+		"M365-ENTRA-USER-CONSENT":        "fail",
+		"M365-ENTRA-ADMIN-CONSENT":       "pass",
+		"M365-ENTRA-APP-CRED-POLICY":     "pass",
+		"M365-ENTRA-DEVICE-JOIN-MFA":     "pass",
+		"M365-ENTRA-LAPS":                "pass",
+		"M365-ENTRA-GUEST-ACCESS":        "pass",
+		"M365-ENTRA-WEAK-MFA-METHODS":    "fail",
+		"M365-ENTRA-AUTH-MIGRATION":      "pass",
+		"M365-DEFENDER-SENSORS":          "fail",
+		"M365-DEFENDER-ALERTS":           "fail",
+		"M365-ENTRA-APP-SECRET-AGE":      "fail",
+		"M365-SPO-ANONYMOUS-LINKS":       "fail",
+		"M365-SPO-GUEST-RESHARING":       "fail",
+		"M365-SPO-LEGACY-AUTH":           "pass",
 		"M365-ENTRA-CROSS-TENANT-B2B":    "pass",
 		"M365-ENTRA-CROSS-TENANT-DIRECT": "pass",
 	}
@@ -851,8 +906,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 14 || total != 27 {
-		t.Errorf("demo counts: got %d of %d failing, want 14 of 27", failed, total)
+	if failed != 14 || total != 30 {
+		t.Errorf("demo counts: got %d of %d failing, want 14 of 30", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)

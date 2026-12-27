@@ -124,8 +124,9 @@ func entraAppConsentAndReg(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-USER-APP-REG", label: "Standard user app registration"},
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-USER-CONSENT", label: "User consent for unverified apps"},
+		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-TENANT-CREATE", label: "Standard user tenant creation"},
 		{area: m365.AreaAdminConsent, checkID: "M365-ENTRA-ADMIN-CONSENT", label: "Admin consent request workflow"},
-	}, "Microsoft Entra ID: standard users cannot register applications, user consent is disabled or restricted to verified low-impact permissions, and the admin consent workflow is enabled with reviewers.")
+	}, "Microsoft Entra ID: standard users cannot register applications or create tenants, user consent is disabled or restricted to verified low-impact permissions, and the admin consent workflow is enabled with reviewers.")
 }
 
 func entraGuestRestrictions(f *facts) assessment {
@@ -145,7 +146,8 @@ func entraDeviceJoinMFA(f *facts) assessment {
 func entraNoWeakMFAMethods(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-WEAK-MFA-METHODS", label: "Weak MFA methods (SMS and Voice)"},
-	}, "Microsoft Entra ID: SMS and Voice MFA are not enabled for all users.")
+		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-AUTH-MIGRATION", label: "Unified authentication methods policy migration"},
+	}, "Microsoft Entra ID: SMS and Voice MFA are not enabled for all users, and migration to the unified authentication methods policy is complete.")
 }
 
 func defenderSensorsAndAlerts(f *facts) assessment {

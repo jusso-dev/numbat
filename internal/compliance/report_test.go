@@ -355,12 +355,12 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	b.M365 = &m365.Snapshot{
 		Coverage:           coveredAreas(m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint),
 		Defender:           m365.DefenderSummary{DeviceSecureScore: 61, OnboardedDevices: 12, ImpairedSensors: 2, InactiveSensors: 1, UnknownSensors: 3, ActiveAlerts: 4, UnknownSeverityAlerts: 2},
-		EntraPolicy:        m365.EntraPolicySummary{AllowedToCreateApps: &no, PermissionGrantPoliciesKnown: true, GuestUserRoleID: "2af84b1e-32c8-42b7-82bc-daa82404023b", AllowInvitesFrom: "adminsAndGuestInviters"},
+		EntraPolicy:        m365.EntraPolicySummary{AllowedToCreateApps: &no, AllowedToCreateTenants: &no, BlockMsolPowerShell: &yes, PermissionGrantPoliciesKnown: true, GuestUserRoleID: "2af84b1e-32c8-42b7-82bc-daa82404023b", AllowInvitesFrom: "adminsAndGuestInviters"},
 		AdminConsent:       m365.AdminConsentSummary{IsEnabled: &yes, ReviewersKnown: true, ReviewerCount: 2},
 		AppManagement:      m365.AppManagementSummary{IsEnabled: &yes, RestrictionsKnown: true, PasswordLifetimeCapped: true, MaxPasswordLifetime: "P180D", MaxPasswordLifetimeDays: 180},
 		DeviceRegistration: m365.DeviceRegistrationSummary{MultiFactorAuthConfiguration: "required", LocalAdminPasswordEnabled: &yes},
 		CrossTenant:        m365.CrossTenantSummary{IsServiceDefault: &no, B2BInboundUsersAccessType: "blocked", B2BInboundAllUsersTarget: &yes, B2BDirectInboundUsersAccessType: "blocked", B2BDirectInboundAllUsersTarget: &yes},
-		AuthMethods: m365.AuthMethodsSummary{SMSEnabledAllUsers: &yes, VoiceEnabledAllUsers: &no},
+		AuthMethods:        m365.AuthMethodsSummary{PolicyMigrationState: "migrationComplete", SMSEnabledAllUsers: &yes, VoiceEnabledAllUsers: &no},
 		SharePoint:  m365.SharePointSummary{SharingCapability: "externalUserAndGuestSharing", ResharingByExternalUsers: &yes, LegacyAuthProtocolsEnabled: &no},
 		Findings: []m365.M365Finding{
 			{CheckID: "M365-PASS", Title: "Passing check", Status: "pass", CurrentValue: "Fine.", Remediation: "Nothing."},
@@ -377,11 +377,11 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		"<td>Defender Secure Score for Devices</td><td>61</td>",
 		"<td>12 onboarded, 2 impaired, 1 inactive, 3 unknown</td>",
 		"<td>4, and 2 more with an unknown severity</td>",
-		"App registration: users cannot register apps. User consent: disabled. Guest role: restricted guest. Guest invitations: adminsAndGuestInviters.",
+		"App registration: users cannot register apps. User consent: disabled. Guest role: restricted guest. Guest invitations: adminsAndGuestInviters. Tenant creation: users cannot create tenants. MSOL PowerShell: blocked.",
 		"<td>Admin consent workflow</td><td>enabled with 2 reviewer scopes</td>",
 		"<td>App credential policy</td><td>client secrets limited to P180D</td>",
 		"<td>Device registration and LAPS</td><td>MFA to join devices: required. Entra LAPS: enabled.</td>",
-		"SMS: on for all users. Voice: not on for all users.",
+		"SMS: on for all users. Voice: not on for all users. Unified policy migration: complete.",
 		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: blocked for unlisted external organisations. Inbound direct connect: blocked for unlisted external organisations.</td>",
 		"External sharing: anonymous links allowed. Guest resharing: allowed. Legacy auth: blocked.",
 		"<h3>Microsoft 365 checks</h3>",
@@ -404,12 +404,12 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	b.M365.SharePoint = m365.SharePointSummary{SharingCapability: "customMode"}
 	page, _ = RenderReportHTML(b)
 	for _, want := range []string{
-		"App registration: Not reported. User consent: Not reported. Guest role: Not reported. Guest invitations: Not reported.",
+		"App registration: Not reported. User consent: Not reported. Guest role: Not reported. Guest invitations: Not reported. Tenant creation: Not reported. MSOL PowerShell: Not reported.",
 		"<td>Admin consent workflow</td><td>Not reported</td>",
 		"<td>App credential policy</td><td>Not reported</td>",
 		"<td>Device registration and LAPS</td><td>MFA to join devices: Not reported. Entra LAPS: Not reported.</td>",
 		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: Not reported. Inbound direct connect: Not reported.</td>",
-		"SMS: Not reported. Voice: Not reported.",
+		"SMS: Not reported. Voice: Not reported. Unified policy migration: Not reported.",
 		"External sharing: Unrecognised (customMode). Guest resharing: Not reported. Legacy auth: Not reported.",
 	} {
 		if !strings.Contains(string(page), want) {

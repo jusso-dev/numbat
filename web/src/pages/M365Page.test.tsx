@@ -771,4 +771,46 @@ describe('M365Page', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
     expect(screen.getByText(/Grant Policy\.Read\.DeviceConfiguration\./)).toBeInTheDocument()
   })
+
+  it('shows tenant creation blocked, MSOL PowerShell blocked, and unified auth migration complete', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, entra_policies: ok, authentication_methods: ok },
+      entra_policy: { allowed_to_create_tenants: false, block_msol_powershell: true },
+      auth_methods: { policy_migration_state: 'migrationComplete' },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Users can create Entra ID tenants/ })).getByText('Blocked')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Legacy MSOnline PowerShell/ })).getByText('Blocked')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Unified authentication methods policy/ })).getByText('Complete')).not.toHaveClass('text-critical')
+  })
+
+  it('flags tenant creation allowed, MSOL PowerShell allowed, and incomplete auth migration', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, entra_policies: ok, authentication_methods: ok },
+      entra_policy: { allowed_to_create_tenants: true, block_msol_powershell: false },
+      auth_methods: { policy_migration_state: 'migrationInProgress' },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Users can create Entra ID tenants/ })).getByText('Allowed')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Legacy MSOnline PowerShell/ })).getByText('Allowed')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Unified authentication methods policy/ })).getByText('Not complete (migrationInProgress)')).toHaveClass('text-critical')
+  })
+
+  it('shows Not reported and Unrecognised for missing or unknown tenant, MSOL and migration states', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, entra_policies: ok, authentication_methods: ok },
+      entra_policy: {},
+      auth_methods: { policy_migration_state: 'unknownFutureValue' },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Users can create Entra ID tenants/ })).getByText('Not reported')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Legacy MSOnline PowerShell/ })).getByText('Not reported')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Unified authentication methods policy/ })).getByText('Unrecognised (unknownFutureValue)')).toHaveClass('text-warning')
+  })
 })

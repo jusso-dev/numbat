@@ -32,6 +32,8 @@ const (
 // EntraPolicySummary holds tenant-wide Entra ID authorisation policy settings.
 type EntraPolicySummary struct {
 	AllowedToCreateApps             *bool    `json:"allowed_to_create_apps,omitempty"`
+	AllowedToCreateTenants          *bool    `json:"allowed_to_create_tenants,omitempty"`
+	BlockMsolPowerShell             *bool    `json:"block_msol_powershell,omitempty"`
 	PermissionGrantPoliciesAssigned []string `json:"permission_grant_policies_assigned"`
 	PermissionGrantPoliciesKnown    bool     `json:"permission_grant_policies_known,omitempty"`
 	AllowInvitesFrom                string   `json:"allow_invites_from,omitempty"`
@@ -68,6 +70,7 @@ type DeviceRegistrationSummary struct {
 // AuthMethodsSummary holds tenant-wide Entra ID authentication method policy findings.
 type AuthMethodsSummary struct {
 	ConfiguredMethodsFound int      `json:"configured_methods_found,omitempty"`
+	PolicyMigrationState   string   `json:"policy_migration_state,omitempty"`
 	SMSEnabledAllUsers     *bool    `json:"sms_enabled_all_users,omitempty"`
 	VoiceEnabledAllUsers   *bool    `json:"voice_enabled_all_users,omitempty"`
 	SMSExcludedGroups      int      `json:"sms_excluded_groups,omitempty"`
@@ -157,8 +160,10 @@ func (g graph) entraAuthorizationPolicy(ctx context.Context, snap *Snapshot) err
 	var resp struct {
 		AllowInvitesFrom           string `json:"allowInvitesFrom"`
 		GuestUserRoleID            string `json:"guestUserRoleId"`
+		BlockMsolPowerShell        *bool  `json:"blockMsolPowerShell"`
 		DefaultUserRolePermissions *struct {
 			AllowedToCreateApps             *bool     `json:"allowedToCreateApps"`
+			AllowedToCreateTenants          *bool     `json:"allowedToCreateTenants"`
 			PermissionGrantPoliciesAssigned *[]string `json:"permissionGrantPoliciesAssigned"`
 		} `json:"defaultUserRolePermissions"`
 	}
@@ -166,11 +171,13 @@ func (g graph) entraAuthorizationPolicy(ctx context.Context, snap *Snapshot) err
 		return err
 	}
 	p := EntraPolicySummary{
-		AllowInvitesFrom: strings.TrimSpace(resp.AllowInvitesFrom),
-		GuestUserRoleID:  strings.TrimSpace(resp.GuestUserRoleID),
+		AllowInvitesFrom:    strings.TrimSpace(resp.AllowInvitesFrom),
+		GuestUserRoleID:     strings.TrimSpace(resp.GuestUserRoleID),
+		BlockMsolPowerShell: resp.BlockMsolPowerShell,
 	}
 	if d := resp.DefaultUserRolePermissions; d != nil {
 		p.AllowedToCreateApps = d.AllowedToCreateApps
+		p.AllowedToCreateTenants = d.AllowedToCreateTenants
 		if d.PermissionGrantPoliciesAssigned != nil {
 			p.PermissionGrantPoliciesKnown = true
 			p.PermissionGrantPoliciesAssigned = slices.Clone(*d.PermissionGrantPoliciesAssigned)
@@ -372,6 +379,7 @@ func (g graph) deviceRegistrationPolicy(ctx context.Context, snap *Snapshot) err
 
 func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error {
 	var resp struct {
+		PolicyMigrationState               string `json:"policyMigrationState"`
 		AuthenticationMethodConfigurations []struct {
 			ID             string `json:"id"`
 			State          string `json:"state"`
@@ -390,6 +398,7 @@ func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error
 	}
 	sum := AuthMethodsSummary{
 		ConfiguredMethodsFound: len(resp.AuthenticationMethodConfigurations),
+		PolicyMigrationState:   strings.TrimSpace(resp.PolicyMigrationState),
 	}
 	for _, cfg := range resp.AuthenticationMethodConfigurations {
 		id := strings.ToLower(strings.TrimSpace(cfg.ID))
@@ -631,6 +640,52 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaEntraPolicies, "fail", "Standard users can register Entra ID applications.", appReg)
 	}
 
+	// 1a-ii. Standard users creating Entra ID tenants.
+	tenantCreate := M365Finding{
+		CheckID:     "M365-ENTRA-TENANT-CREATE",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Stop standard users from creating Entra ID tenants",
+		Remediation: "In Microsoft Entra admin centre, under User settings, set Restrict non-admin users from creating tenants to Yes.",
+		Frameworks:  []string{"CIS M365 5.1.2.1"},
+	}
+	switch {
+	case s.Coverage[AreaEntraPolicies].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaEntraPolicies, tenantCreate))
+	case s.EntraPolicy.AllowedToCreateTenants == nil:
+		tenantCreate.Status = "not_assessed"
+		tenantCreate.CurrentValue = "Microsoft Graph did not return allowedToCreateTenants in the authorisation policy."
+		tenantCreate.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, tenantCreate)
+	case !*s.EntraPolicy.AllowedToCreateTenants:
+		addWithState(AreaEntraPolicies, "pass", "Standard users cannot create Entra ID tenants.", tenantCreate)
+	default:
+		addWithState(AreaEntraPolicies, "fail", "Standard users can create new Entra ID tenants.", tenantCreate)
+	}
+
+	// 1a-iii. Legacy MSOnline PowerShell module access.
+	msolBlock := M365Finding{
+		CheckID:     "M365-ENTRA-MSOL-BLOCK",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Block legacy MSOnline PowerShell module access",
+		Remediation: "Set blockMsolPowerShell to true in the Entra ID authorisation policy and migrate scripts to Microsoft Graph PowerShell.",
+		Frameworks:  []string{"CIS M365"},
+	}
+	switch {
+	case s.Coverage[AreaEntraPolicies].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaEntraPolicies, msolBlock))
+	case s.EntraPolicy.BlockMsolPowerShell == nil:
+		msolBlock.Status = "not_assessed"
+		msolBlock.CurrentValue = "Microsoft Graph did not return blockMsolPowerShell in the authorisation policy."
+		msolBlock.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, msolBlock)
+	case *s.EntraPolicy.BlockMsolPowerShell:
+		addWithState(AreaEntraPolicies, "pass", "Legacy MSOnline PowerShell module access is blocked.", msolBlock)
+	default:
+		addWithState(AreaEntraPolicies, "fail", "Legacy MSOnline PowerShell module access is allowed.", msolBlock)
+	}
+
 	// 1b. Standard users consenting to unverified apps.
 	userConsent := M365Finding{
 		CheckID:     "M365-ENTRA-USER-CONSENT",
@@ -825,6 +880,38 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 	default:
 		status, current := judgeWeakMFAMethods(s.AuthMethods)
 		addWithState(AreaAuthMethods, status, current, weakMFA)
+	}
+
+	// 2b. Unified authentication methods policy migration state (top-level field).
+	authMigration := M365Finding{
+		CheckID:     "M365-ENTRA-AUTH-MIGRATION",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Complete migration to the unified Entra ID authentication methods policy",
+		Remediation: "In Microsoft Entra admin centre, under Protection > Authentication methods > Policies, finish migrating legacy MFA and SSPR policies and set the state to Migration complete.",
+		Frameworks:  []string{"CIS M365 5.2.3"},
+	}
+	switch {
+	case s.Coverage[AreaAuthMethods].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaAuthMethods, authMigration))
+	case strings.TrimSpace(s.AuthMethods.PolicyMigrationState) == "":
+		authMigration.Status = "not_assessed"
+		authMigration.CurrentValue = "Microsoft Graph did not return policyMigrationState in the authentication methods policy."
+		authMigration.Remediation = "Verify the app has Policy.Read.All (or Policy.Read.AuthenticationMethod) with admin consent, then sync again."
+		findings = append(findings, authMigration)
+	default:
+		val := strings.TrimSpace(s.AuthMethods.PolicyMigrationState)
+		switch strings.ToLower(val) {
+		case "migrationcomplete":
+			addWithState(AreaAuthMethods, "pass", "Migration to the unified authentication methods policy is complete; legacy MFA and SSPR policies are ignored.", authMigration)
+		case "premigration", "migrationinprogress":
+			addWithState(AreaAuthMethods, "fail", fmt.Sprintf("Migration to the unified authentication methods policy is not complete (%s), so legacy MFA or SSPR policies remain active.", val), authMigration)
+		default:
+			authMigration.Status = "not_assessed"
+			authMigration.CurrentValue = fmt.Sprintf("Microsoft Graph returned an unrecognised policyMigrationState value (%s).", val)
+			authMigration.Remediation = "Review authentication methods migration status in Microsoft Entra admin centre, then sync again."
+			findings = append(findings, authMigration)
+		}
 	}
 
 	// 3a. Defender for Endpoint sensor health.
