@@ -44,6 +44,8 @@ var azureAreas = []azureArea{
 		", network = tostring(properties.publicNetworkAccess), customProps = properties.customProperties"},
 	{"key vaults", "resources | where type =~ 'microsoft.keyvault/vaults' | project " + thisResource +
 		", purge = properties.enablePurgeProtection, softDelete = properties.enableSoftDelete, rbac = properties.enableRbacAuthorization, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+	{"Managed HSMs", "resources | where type =~ 'microsoft.keyvault/managedhsms' | project " + thisResource +
+		", purge = properties.enablePurgeProtection, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"Recovery Services vaults", "resources | where type =~ 'microsoft.recoveryservices/vaults' | project " + thisResource +
 		", softDeleteState = tostring(properties.securitySettings.softDeleteSettings.softDeleteState), immutabilityState = tostring(properties.securitySettings.immutabilitySettings.state)"},
 	{"Backup vaults", "resources | where type =~ 'microsoft.dataprotection/backupvaults' | project " + thisResource +
@@ -62,6 +64,8 @@ var azureAreas = []azureArea{
 		", tls = tostring(properties.minimumTlsVersion)"},
 	{"Virtual Desktop host pools", "resources | where type =~ 'microsoft.desktopvirtualization/hostpools' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess)"},
+	{"Virtual Desktop workspaces", "resources | where type =~ 'microsoft.desktopvirtualization/workspaces' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess)"},
 	{"Service Bus and Event Hubs", "resources | where type in~ ('microsoft.servicebus/namespaces', 'microsoft.eventhub/namespaces') | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
 	{"Event Grid", "resources | where type in~ ('microsoft.eventgrid/topics', 'microsoft.eventgrid/domains') | project " + thisResource +
@@ -73,7 +77,7 @@ var azureAreas = []azureArea{
 	{"Container Apps", "resources | where type =~ 'microsoft.app/containerapps' | project " + thisResource +
 		", hasIngress = isnotnull(properties.configuration.ingress), allowInsecure = properties.configuration.ingress.allowInsecure"},
 	{"web apps", "resources | where type =~ 'microsoft.web/sites' | project " + thisResource +
-		", https = properties.httpsOnly, tls = tostring(properties.siteConfig.minTlsVersion), ftps = tostring(properties.siteConfig.ftpsState), remoteDebug = properties.siteConfig.remoteDebuggingEnabled"},
+		", https = properties.httpsOnly, tls = tostring(properties.siteConfig.minTlsVersion), scmTls = tostring(properties.siteConfig.scmMinTlsVersion), ftps = tostring(properties.siteConfig.ftpsState), remoteDebug = properties.siteConfig.remoteDebuggingEnabled"},
 	{"Automation accounts", "resources | where type =~ 'microsoft.automation/automationaccounts' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, publicAccess = properties.publicNetworkAccess"},
 	{"AI services", "resources | where type =~ 'microsoft.cognitiveservices/accounts' | project " + thisResource +
@@ -149,6 +153,7 @@ type azureRow struct {
 	RemoteDebug        *bool    `json:"remoteDebug"`
 	PublicAccess       *bool    `json:"publicAccess"`
 	TLS                string   `json:"tls"`
+	ScmTLS             string   `json:"scmTls"`
 	FTPS               string   `json:"ftps"`
 	NetPolicy          string   `json:"netPolicy"`
 	Network            string   `json:"network"`
@@ -942,6 +947,16 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(redisEntTLS, "Redis Enterprise cluster", "Redis Enterprise clusters", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1"}, r)
+		}),
+		look(mhsmPurge, "Managed HSM", "Managed HSMs", func(r azureRow) (verdict, Resource) {
+			return d.must(r.Purge, true, unsure, r, "Purge protection is off")
+		}),
+		look(mhsmNetwork, "Managed HSM", "Managed HSMs", d.networkOpen),
+		look(avdWorkspaceNetwork, "Virtual Desktop workspace", "Virtual Desktop workspaces", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(webScmTLS, "web app", "web apps", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.ScmTLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1"}, r)
 		}),
 	}
 	return append(out, d.access()...)

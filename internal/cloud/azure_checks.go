@@ -282,6 +282,18 @@ var (
 	avdNetwork = Check{ID: "AZ-AVD-NETWORK", Service: Azure, Area: "Compute", Severity: "medium", Title: "Azure Virtual Desktop host pools have no public address", Problem: "Azure Virtual Desktop host pools allow public network access",
 		Why: "Public access exposes Virtual Desktop host pool feeds and session host registration endpoints to the internet.",
 		Fix: "Connect Azure Virtual Desktop host pools through Azure Private Link, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/virtual-desktop/private-link-overview"}
+	avdWorkspaceNetwork = Check{ID: "AZ-AVD-WORKSPACE-NETWORK", Service: Azure, Area: "Compute", Severity: "medium", Title: "Azure Virtual Desktop workspaces have no public address", Problem: "Azure Virtual Desktop workspaces allow public network access",
+		Why: "Public access exposes Virtual Desktop workspace discovery feeds directly to the internet.",
+		Fix: "Connect Azure Virtual Desktop workspaces through Azure Private Link, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/virtual-desktop/private-link-overview"}
+	mhsmPurge = Check{ID: "AZ-MHSM-PURGE", Service: Azure, Area: "Secrets", Severity: "high", Title: "Managed HSMs turn on purge protection", Problem: "Managed HSMs can be wiped permanently right away",
+		Why: "Without purge protection, an attacker with admin access can permanently destroy cryptographic keys right away.",
+		Fix: "Turn on purge protection on the Managed HSM. Once enabled it cannot be reversed.", Learn: "https://learn.microsoft.com/azure/key-vault/managed-hsm/recovery"}
+	mhsmNetwork = Check{ID: "AZ-MHSM-NETWORK", Service: Azure, Area: "Secrets", Severity: "high", Title: "Managed HSMs only answer the networks that need them", Problem: "Managed HSMs accept connections from everywhere",
+		Why: "Cryptographic hardware modules should not accept administrative or key operations from the public internet.",
+		Fix: "Disable public network access and use private endpoints, or set networkAcls.defaultAction to Deny with trusted networks.", Learn: "https://learn.microsoft.com/azure/key-vault/managed-hsm/private-link"}
+	webScmTLS = Check{ID: "AZ-WEB-SCM-TLS", Service: Azure, Area: "Web apps", Severity: "medium", Title: "Web app SCM endpoints require TLS 1.2 or newer", Problem: "Web app SCM endpoints allow older TLS versions",
+		Why: "TLS 1.0 and 1.1 on the Kudu deployment endpoint weaken encryption for code pushes and administrative diagnostics.",
+		Fix: "Set siteConfig.scmMinTlsVersion to 1.2 or newer on the web app.", Learn: "https://learn.microsoft.com/azure/app-service/configure-ssl-bindings#enforce-tls-versions"}
 	redisEntTLS = Check{ID: "AZ-REDISENT-TLS", Service: Azure, Area: "Databases", Severity: "medium", Title: "Redis Enterprise clusters require TLS 1.2 or newer", Problem: "Redis Enterprise clusters allow older TLS versions",
 		Why: "TLS 1.0 and 1.1 have known weaknesses and allow outdated encryption for cached application data.",
 		Fix: "Set minimumTlsVersion to 1.2 on the Redis Enterprise cluster.", Learn: "https://learn.microsoft.com/azure/azure-cache-for-redis/cache-remove-tls-10-11"}

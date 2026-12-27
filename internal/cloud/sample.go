@@ -71,6 +71,9 @@ func sampleAzure(now time.Time) *Snapshot {
 				{Name: "kv-sccs-prod", Group: "rg-shared", Subscription: prod, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled", Fallback: "Deny"},
 				{Name: "kv-sccs-dev", Group: "rg-dev", Subscription: dev, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled"},
 			},
+			"Managed HSMs": {
+				{Name: "mhsm-civic-keys", Group: "rg-shared", Subscription: prod, Purge: yes(true), Network: "Disabled", Fallback: "Deny"},
+			},
 			"Recovery Services vaults": {
 				{Name: "rsv-civic-backup-prod", Group: "rg-backup", Subscription: prod, SoftDeleteState: "AlwaysON", ImmutabilityState: "Locked"},
 			},
@@ -85,14 +88,15 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Redis caches":                 {{Name: "redis-portal-prod", Group: "rg-data", Subscription: prod, NonSSL: yes(false), TLS: "1.2", Network: "Disabled"}},
 			"Redis Enterprise clusters":    {{Name: "redise-civic-session", Group: "rg-data", Subscription: prod, TLS: "1.2"}},
 			"Virtual Desktop host pools":   {{Name: "vdpool-civic-corp", Group: "rg-vdi", Subscription: prod, Network: "Disabled"}},
+			"Virtual Desktop workspaces":   {{Name: "vdws-civic-corp", Group: "rg-vdi", Subscription: prod, Network: "Disabled"}},
 			"Service Bus and Event Hubs":   {{Name: "sb-civic-prod", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), TLS: "1.2", Network: "Disabled"}},
 			"Event Grid":                   {{Name: "egt-civic-events", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"container registries":         {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false), Network: "Disabled"}},
 			"AKS clusters":                 {{Name: "aks-civic-prod", Group: "rg-shared", Subscription: prod, RBAC: yes(true), DisableLocalAuth: yes(true), PrivateCluster: yes(true)}},
 			"Container Apps":               {{Name: "ca-citizen-api", Group: "rg-web", Subscription: prod, HasIngress: yes(true), AllowInsecure: yes(false)}},
 			"web apps": {
-				{Name: "citizen-portal", Group: "rg-web", Subscription: prod, HTTPS: yes(true), TLS: "1.2", FTPS: "Disabled", RemoteDebug: yes(false)},
-				{Name: "forms-preview", Group: "rg-dev", Subscription: dev, HTTPS: yes(true), TLS: "1.2", FTPS: "FtpsOnly", RemoteDebug: yes(false)},
+				{Name: "citizen-portal", Group: "rg-web", Subscription: prod, HTTPS: yes(true), TLS: "1.2", ScmTLS: "1.2", FTPS: "Disabled", RemoteDebug: yes(false)},
+				{Name: "forms-preview", Group: "rg-dev", Subscription: dev, HTTPS: yes(true), TLS: "1.2", ScmTLS: "1.2", FTPS: "FtpsOnly", RemoteDebug: yes(false)},
 			},
 			"Automation accounts":         {{Name: "aa-civic-ops", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), PublicAccess: yes(false)}},
 			"AI services":                 {{Name: "oai-civic-assistant", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},

@@ -1095,3 +1095,53 @@ func TestAzureDefenderARMVirtualDesktopAndRedisEnterpriseChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureManagedHSMAVDWorkspaceAndWebScmTLSChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.keyvault/managedhsms"] = strings.Join([]string{
+		`{"name":"mhsm-good","group":"rg1","subscription":"s1","purge":true,"network":"Disabled","fallback":"Deny"}`,
+		`{"name":"mhsm-bad","group":"rg1","subscription":"s1","purge":false,"network":"Enabled","fallback":"Allow"}`,
+		`{"name":"mhsm-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.desktopvirtualization/workspaces"] = strings.Join([]string{
+		`{"name":"vdws-good","group":"rg1","subscription":"s1","network":"Disabled"}`,
+		`{"name":"vdws-bad","group":"rg1","subscription":"s1","network":"Enabled"}`,
+		`{"name":"vdws-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.web/sites"] = strings.Join([]string{
+		`{"name":"app-good","group":"rg1","subscription":"s1","https":true,"tls":"1.2","scmTls":"1.2","ftps":"Disabled","remoteDebug":false}`,
+		`{"name":"app-bad","group":"rg1","subscription":"s1","https":true,"tls":"1.2","scmTls":"1.0","ftps":"Disabled","remoteDebug":false}`,
+		`{"name":"app-blank","group":"rg1","subscription":"s1","https":true,"tls":"1.2","ftps":"Disabled","remoteDebug":false}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, wrongName, unsureName string
+	}{
+		{mhsmPurge.ID, "mhsm-bad", "mhsm-blank"},
+		{mhsmNetwork.ID, "mhsm-bad", "mhsm-blank"},
+		{avdWorkspaceNetwork.ID, "vdws-bad", "vdws-blank"},
+		{webScmTLS.ID, "app-bad", "app-blank"},
+	} {
+		got := result(t, snap, tc.id)
+		if got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != tc.wrongName || got.UnsureTotal != 1 || got.Unsure[0].Name != tc.unsureName {
+			t.Errorf("%s: unexpected finding %+v", tc.id, got)
+		}
+	}
+
+	f.fails["microsoft.keyvault/managedhsms"] = http.StatusForbidden
+	f.fails["microsoft.desktopvirtualization/workspaces"] = http.StatusForbidden
+	f.fails["microsoft.web/sites"] = http.StatusForbidden
+	snap, err = f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{mhsmPurge.ID, mhsmNetwork.ID, avdWorkspaceNetwork.ID, webScmTLS.ID} {
+		if got := result(t, snap, id); got.Status != NotKnown {
+			t.Errorf("%s on 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}
