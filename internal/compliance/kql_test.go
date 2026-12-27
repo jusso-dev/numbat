@@ -18,12 +18,19 @@ func TestHuntingQueriesOnlyUseColumnsThatExist(t *testing.T) {
 	defer st.Close()
 	e := NewEngine(st, vuln.NewEngine(st), m365.NewDemoConnector(st), audit.NewLogger(st.DB()))
 	queries, err := e.BuildKQLHuntingPack(t.Context())
-	if err != nil || len(queries) != 15 {
+	if err != nil || len(queries) != 18 {
 		t.Fatalf("%d queries, %v", len(queries), err)
 	}
+	seen := map[string]bool{}
 	for _, q := range queries {
+		seen[q.ID] = true
 		for _, problem := range kqlcheck.Problems(q.KQL) {
 			t.Errorf("%s: %s", q.ID, problem)
+		}
+	}
+	for _, wantID := range []string{"KQL-ENTRA-DEVICE-JOIN", "KQL-AZURE-SQL-PUBLIC-AUDIT", "KQL-INTUNE-UNMANAGED-MOBILE"} {
+		if !seen[wantID] {
+			t.Errorf("missing hunting query %s", wantID)
 		}
 	}
 }

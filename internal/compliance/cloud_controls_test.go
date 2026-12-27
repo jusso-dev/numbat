@@ -891,9 +891,9 @@ func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
 		ids      []string
 	}{
 		"cis-benchmarks": {
-			total:    17,
-			coverage: "Numbat checks 8 of 153 safeguards, 7 M365 and 2 Azure checks",
-			ids:      []string{"CIS-M365-5.1.2", "CIS-M365-5.1.4.2", "CIS-M365-5.1.6", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2"},
+			total:    18,
+			coverage: "Numbat checks 8 of 153 safeguards, 8 M365 and 2 Azure checks",
+			ids:      []string{"CIS-M365-2.1", "CIS-M365-5.1.2", "CIS-M365-5.1.4.2", "CIS-M365-5.1.6", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2"},
 		},
 		"iso-27001": {
 			total:    11,

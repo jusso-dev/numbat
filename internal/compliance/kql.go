@@ -270,6 +270,33 @@ AzureDiagnostics
 | summarize Calls=count(), DistinctIPs=dcount(CallerIP), Operations=make_set(Op, 10) by Principal
 | order by Calls desc`
 
+	q16 := `// Numbat: New Entra ID device registrations and joins
+// Looks for users registering or joining devices in Entra ID over the last 14 days.
+let DeviceOps = dynamic(["Add device", "Register device", "Add registered users to device", "Update device"]);
+AuditLogs
+| where TimeGenerated > ago(14d)
+| where OperationName in~ (DeviceOps)
+| project TimeGenerated, OperationName, Result, InitiatedBy, TargetResources
+| order by TimeGenerated desc`
+
+	q17 := `// Numbat: Azure SQL and SQL Managed Instance security audit events
+// Looks for failed sign-ins, firewall changes or database access on Azure SQL servers and Managed Instances over the last 14 days.
+AzureDiagnostics
+| where TimeGenerated > ago(14d)
+| where ResourceType in~ ("SERVERS", "MANAGEDINSTANCES")
+| extend Op=column_ifexists("action_name_s", ""), ClientIP=column_ifexists("client_ip_s", ""), Principal=column_ifexists("server_principal_name_s", "")
+| summarize Events=count(), DistinctIPs=dcount(ClientIP), Actions=make_set(Op, 10) by Principal, ResourceType
+| order by Events desc`
+
+	q18 := `// Numbat: Successful sign-ins from non-compliant or unmanaged mobile devices
+// Looks for iOS and Android sign-ins where the device did not report as compliant over the last 14 days.
+SigninLogs
+| where TimeGenerated > ago(14d)
+| where ResultType == "0" and tostring(DeviceDetail.operatingSystem) has_any ("iOS", "Android")
+| where tostring(DeviceDetail.isCompliant) != "true"
+| summarize SignIns=count(), DistinctIPs=dcount(IPAddress), Apps=make_set(AppDisplayName, 10) by UserPrincipalName, Location, RiskLevelDuringSignIn
+| order by SignIns desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -375,6 +402,27 @@ AzureDiagnostics
 			Target:      "Microsoft Sentinel",
 			Description: "Secret reads, key operations and vault policy changes recorded in Key Vault audit logs over the last 14 days.",
 			KQL:         q15,
+		},
+		{
+			ID:          "KQL-ENTRA-DEVICE-JOIN",
+			Title:       "New Entra ID device registrations and joins",
+			Target:      "Microsoft Sentinel",
+			Description: "Users registering or joining devices in Entra ID over the last 14 days.",
+			KQL:         q16,
+		},
+		{
+			ID:          "KQL-AZURE-SQL-PUBLIC-AUDIT",
+			Title:       "Azure SQL and SQL Managed Instance security audit events",
+			Target:      "Microsoft Sentinel",
+			Description: "Failed sign-ins, firewall changes and database access on Azure SQL servers and Managed Instances over the last 14 days.",
+			KQL:         q17,
+		},
+		{
+			ID:          "KQL-INTUNE-UNMANAGED-MOBILE",
+			Title:       "Successful sign-ins from non-compliant or unmanaged mobile devices",
+			Target:      "Microsoft Sentinel",
+			Description: "Successful iOS and Android sign-ins where the device did not report as compliant over the last 14 days.",
+			KQL:         q18,
 		},
 	}, nil
 }
