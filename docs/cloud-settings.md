@@ -20,8 +20,8 @@ Numbat checks:
 | Network | No network security group lets the internet reach remote access, databases or file shares |
 | Storage | No anonymous access, encrypted connections only with TLS 1.2 or newer, and access limited to the networks that need it. Nothing opens with a key |
 | Compute | Managed disks do not allow public network access |
-| Secrets | Deleted secrets can always be brought back, key vaults use Azure RBAC, and they only answer the networks that need them |
-| Databases | SQL servers have no public address, require TLS 1.2 or newer, and only accept sign-ins from Entra ID |
+| Secrets | Deleted secrets can be recovered (soft delete and purge protection), key vaults use Azure RBAC, and they only answer the networks that need them |
+| Databases | SQL, PostgreSQL, MySQL and Cosmos DB servers have no public address, SQL servers require TLS 1.2 or newer and only accept sign-ins from Entra ID, and Cosmos DB accounts disable local master keys |
 | Containers | Images cannot be downloaded without signing in, and registries have no shared administrator |
 | Web apps | Only encrypted connections with TLS 1.2 or newer, and no unencrypted FTP |
 | Access | No more than three owners for each subscription, and no app among them |

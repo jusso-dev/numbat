@@ -28,9 +28,13 @@ var azureAreas = []azureArea{
 	{"network security groups", "resources | where type =~ 'microsoft.network/networksecuritygroups' | project " + thisResource +
 		", rules = properties.securityRules, used = coalesce(array_length(properties.networkInterfaces), 0) + coalesce(array_length(properties.subnets), 0) > 0"},
 	{"key vaults", "resources | where type =~ 'microsoft.keyvault/vaults' | project " + thisResource +
-		", purge = properties.enablePurgeProtection, rbac = properties.enableRbacAuthorization, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+		", purge = properties.enablePurgeProtection, softDelete = properties.enableSoftDelete, rbac = properties.enableRbacAuthorization, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"SQL servers", "resources | where type =~ 'microsoft.sql/servers' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
+	{"PostgreSQL and MySQL servers", "resources | where type in~ ('microsoft.dbforpostgresql/flexibleservers', 'microsoft.dbformysql/flexibleservers') | project " + thisResource +
+		", network = tostring(properties.network.publicNetworkAccess)"},
+	{"Cosmos DB accounts", "resources | where type =~ 'microsoft.documentdb/databaseaccounts' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableLocalAuth"},
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
 		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled"},
 	{"web apps", "resources | where type =~ 'microsoft.web/sites' | project " + thisResource +
@@ -55,19 +59,21 @@ type azureRow struct {
 	Group        string `json:"group"`
 	Subscription string `json:"subscription"`
 
-	Public    *bool  `json:"public"`
-	HTTPS     *bool  `json:"https"`
-	Keys      *bool  `json:"keys"`
-	Purge     *bool  `json:"purge"`
-	RBAC      *bool  `json:"rbac"`
-	Entra     *bool  `json:"entra"`
-	Anonymous *bool  `json:"anonymous"`
-	Admin     *bool  `json:"admin"`
-	TLS       string `json:"tls"`
-	FTPS      string `json:"ftps"`
-	NetPolicy string `json:"netPolicy"`
-	Network   string `json:"network"`
-	Fallback  string `json:"fallback"`
+	Public           *bool  `json:"public"`
+	HTTPS            *bool  `json:"https"`
+	Keys             *bool  `json:"keys"`
+	Purge            *bool  `json:"purge"`
+	SoftDelete       *bool  `json:"softDelete"`
+	RBAC             *bool  `json:"rbac"`
+	Entra            *bool  `json:"entra"`
+	DisableLocalAuth *bool  `json:"disableLocalAuth"`
+	Anonymous        *bool  `json:"anonymous"`
+	Admin            *bool  `json:"admin"`
+	TLS              string `json:"tls"`
+	FTPS             string `json:"ftps"`
+	NetPolicy        string `json:"netPolicy"`
+	Network          string `json:"network"`
+	Fallback         string `json:"fallback"`
 
 	Used  *bool       `json:"used"`
 	Rules []azureRule `json:"rules"`
@@ -298,6 +304,9 @@ func (d *azureData) findings() []Finding {
 			return d.oneOf(r.NetPolicy, []string{"DenyAll", "AllowPrivate"}, []string{"AllowAll"}, r)
 		}),
 		look(vaultPurge, "key vault", "key vaults", func(r azureRow) (verdict, Resource) { return d.must(r.Purge, true, wrong, r, "") }),
+		look(vaultSoftDelete, "key vault", "key vaults", func(r azureRow) (verdict, Resource) {
+			return d.must(r.SoftDelete, true, unsure, r, "Soft delete is off")
+		}),
 		look(vaultRBAC, "key vault", "key vaults", func(r azureRow) (verdict, Resource) { return d.must(r.RBAC, true, unsure, r, "") }),
 		look(vaultNetwork, "key vault", "key vaults", func(r azureRow) (verdict, Resource) {
 			if r.Fallback == "" {
@@ -309,6 +318,15 @@ func (d *azureData) findings() []Finding {
 		look(sqlEntra, "SQL server", "SQL servers", func(r azureRow) (verdict, Resource) { return d.must(r.Entra, true, wrong, r, "") }),
 		look(sqlTLS, "SQL server", "SQL servers", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1", "None"}, r)
+		}),
+		look(ossDBNetwork, "PostgreSQL or MySQL server", "PostgreSQL and MySQL servers", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(cosmosNetwork, "Cosmos DB account", "Cosmos DB accounts", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled", "SecuredByPerimeter"}, []string{"Enabled"}, r)
+		}),
+		look(cosmosKeys, "Cosmos DB account", "Cosmos DB accounts", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Account master keys can still be used")
 		}),
 		look(registryAnonymous, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Anonymous, false, unsure, r, "") }),
 		look(registryAdmin, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Admin, false, unsure, r, "") }),

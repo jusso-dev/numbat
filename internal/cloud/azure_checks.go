@@ -33,6 +33,9 @@ var (
 	vaultPurge = Check{ID: "AZ-VAULT-PURGE", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Deleted secrets can always be brought back", Problem: "Deleted secrets can be lost for good",
 		Why: "Somebody who gets in can delete your keys for good, and with them everything that they encrypt.",
 		Fix: "In the key vault, under Properties, turn on purge protection. It cannot be turned off again.", Learn: "https://learn.microsoft.com/azure/key-vault/general/soft-delete-overview#purge-protection"}
+	vaultSoftDelete = Check{ID: "AZ-VAULT-SOFTDELETE", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Key vaults have soft delete turned on", Problem: "Key vaults do not keep deleted secrets",
+		Why: "Without soft delete, a deleted key or secret is gone straight away and cannot be recovered.",
+		Fix: "Turn on soft delete for the key vault under Properties so deleted items are retained for recovery.", Learn: "https://learn.microsoft.com/azure/key-vault/general/soft-delete-overview"}
 	vaultRBAC = Check{ID: "AZ-VAULT-RBAC", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Key vaults use Azure RBAC for access", Problem: "Key vaults use legacy access policies instead of Azure RBAC",
 		Why: "Access policies cannot be scoped to individual secrets or managed cleanly with central role reviews and Privileged Identity Management.",
 		Fix: "In the key vault, under Access configuration, choose Azure role-based access control after assigning roles to the people and apps that need them.", Learn: "https://learn.microsoft.com/azure/key-vault/general/rbac-guide"}
@@ -49,6 +52,15 @@ var (
 	sqlTLS = Check{ID: "AZ-SQL-TLS", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL servers require TLS 1.2 or newer", Problem: "SQL servers allow older TLS versions or no minimum",
 		Why: "Older versions of TLS have known weaknesses, and without a minimum version a client can downgrade the connection.",
 		Fix: "On the SQL server, under Networking, set Minimum TLS version to TLS 1.2 or TLS 1.3.", Learn: "https://learn.microsoft.com/azure/azure-sql/database/connectivity-settings"}
+	ossDBNetwork = Check{ID: "AZ-OSSDB-NETWORK", Service: Azure, Area: "Databases", Severity: "medium", Title: "PostgreSQL and MySQL servers have no public address", Problem: "PostgreSQL or MySQL servers allow public network access",
+		Why: "Only firewall rules stand between the internet and your database.",
+		Fix: "Use private access or a private endpoint, then turn off public network access under Networking.", Learn: "https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-networking-private"}
+	cosmosNetwork = Check{ID: "AZ-COSMOS-NETWORK", Service: Azure, Area: "Databases", Severity: "medium", Title: "Cosmos DB accounts have no public address", Problem: "Cosmos DB accounts allow public network access",
+		Why: "Any leaked key or broad firewall rule exposes the database from anywhere on the internet.",
+		Fix: "In the Cosmos DB account, under Networking, disable public access or place it behind a network security perimeter with private endpoints.", Learn: "https://learn.microsoft.com/azure/cosmos-db/how-to-configure-private-endpoints"}
+	cosmosKeys = Check{ID: "AZ-COSMOS-KEYS", Service: Azure, Area: "Databases", Severity: "medium", Title: "Cosmos DB accounts disable local master keys", Problem: "Cosmos DB accounts allow master key sign-in",
+		Why: "Account keys give broad access with no MFA and keep working until they are rotated.",
+		Fix: "Move applications to Entra ID roles, then set disableLocalAuth to true on the Cosmos DB account.", Learn: "https://learn.microsoft.com/azure/cosmos-db/how-to-setup-rbac"}
 
 	registryAnonymous = Check{ID: "AZ-REGISTRY-ANONYMOUS", Service: Azure, Area: "Containers", Severity: "high", Title: "Container images cannot be downloaded without signing in", Problem: "Anyone can download container images",
 		Why: "Anyone can download your images, with the code and sometimes the passwords in them.",
