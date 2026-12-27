@@ -530,6 +530,7 @@ func buildDemoSnapshot() *Snapshot {
 	spoSyncRestricted := true
 	ctServiceDefault := false
 	ctAllUsers := true
+	ctTrustOff := false
 	snap := &Snapshot{
 		TenantID:           "7a8c91d4-3f2b-4c6e-9a10-550e8400e29b",
 		TenantName:         "Southern Cross Civic Services",
@@ -660,11 +661,14 @@ func buildDemoSnapshot() *Snapshot {
 			AuthenticatorLocationContext: &authCtxOn,
 		},
 		CrossTenant: CrossTenantSummary{
-			IsServiceDefault:                &ctServiceDefault,
-			B2BInboundUsersAccessType:       "blocked",
-			B2BInboundAllUsersTarget:        &ctAllUsers,
-			B2BDirectInboundUsersAccessType: "blocked",
-			B2BDirectInboundAllUsersTarget:  &ctAllUsers,
+			IsServiceDefault:                    &ctServiceDefault,
+			B2BInboundUsersAccessType:           "blocked",
+			B2BInboundAllUsersTarget:            &ctAllUsers,
+			B2BDirectInboundUsersAccessType:     "blocked",
+			B2BDirectInboundAllUsersTarget:      &ctAllUsers,
+			InboundTrustMFAAccepted:             &ctTrustOff,
+			InboundTrustCompliantDeviceAccepted: &ctTrustOff,
+			InboundTrustHybridDeviceAccepted:    &ctTrustOff,
 		},
 		SharePoint: SharePointSummary{
 			SharingCapability:              "externalUserAndGuestSharing",

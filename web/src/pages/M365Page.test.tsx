@@ -621,6 +621,60 @@ describe('M365Page', () => {
     expect(within(screen.getByRole('row', { name: /Default inbound B2B direct connect/ })).getByText('Not reported')).toHaveClass('text-warning')
   })
 
+  it('shows inbound trust not trusted when all claims are false', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: {
+        is_service_default: false,
+        inbound_trust_mfa_accepted: false,
+        inbound_trust_compliant_device_accepted: false,
+        inbound_trust_hybrid_device_accepted: false,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound MFA and device trust/ })).getByText('Not trusted for unlisted external organisations')).not.toHaveClass('text-critical')
+  })
+
+  it('flags trusted external MFA and device claims in cross-tenant inbound trust', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: {
+        is_service_default: false,
+        inbound_trust_mfa_accepted: true,
+        inbound_trust_compliant_device_accepted: true,
+        inbound_trust_hybrid_device_accepted: false,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound MFA and device trust/ })).getByText('Trusts MFA and compliant devices')).toHaveClass('text-critical')
+  })
+
+  it('shows Microsoft service default and Not reported states for inbound trust', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: { is_service_default: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound MFA and device trust/ })).getByText('Not trusted (Microsoft service default)')).not.toHaveClass('text-critical')
+  })
+
+  it('shows Not reported when inbound trust claims are omitted without service default', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: { is_service_default: false, inbound_trust_mfa_accepted: false },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default inbound MFA and device trust/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
+
   it('shows Admin consent workflow enabled with reviewer scopes', async () => {
     const snap = snapshot()
     show({

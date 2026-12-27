@@ -135,8 +135,9 @@ func entraGuestRestrictions(f *facts) assessment {
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-GUEST-ACCESS", label: "Guest access restrictions"},
 		{area: m365.AreaCrossTenant, checkID: "M365-ENTRA-CROSS-TENANT-B2B", label: "Default inbound cross-tenant B2B collaboration"},
 		{area: m365.AreaCrossTenant, checkID: "M365-ENTRA-CROSS-TENANT-DIRECT", label: "Default inbound cross-tenant B2B direct connect"},
+		{area: m365.AreaCrossTenant, checkID: "M365-ENTRA-CROSS-TENANT-TRUST", label: "Default cross-tenant inbound trust settings"},
 		{area: m365.AreaPrivilegedRoles, checkID: "M365-ENTRA-GUEST-ADMINS", label: "Guest accounts in Entra ID directory roles"},
-	}, "Microsoft Entra ID: guest accounts use the restricted guest role, invitations are limited to administrators and guest inviters or turned off, default inbound B2B collaboration and direct connect are blocked, and no guest holds an Entra ID directory role.")
+	}, "Microsoft Entra ID: guest accounts use the restricted guest role, invitations are limited to administrators and guest inviters or turned off, default inbound B2B collaboration and direct connect are blocked, inbound MFA and device claims from unlisted tenants are not trusted, and no guest holds an Entra ID directory role.")
 }
 
 func entraDeviceJoinMFA(f *facts) assessment {

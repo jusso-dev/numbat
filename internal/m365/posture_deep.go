@@ -96,13 +96,16 @@ type SharePointSummary struct {
 	UnmanagedSyncAppRestricted     *bool  `json:"unmanaged_sync_app_restricted,omitempty"`
 }
 
-// CrossTenantSummary holds the default Entra ID cross-tenant inbound B2B collaboration and direct connect settings.
+// CrossTenantSummary holds the default Entra ID cross-tenant inbound B2B collaboration, direct connect and inbound trust settings.
 type CrossTenantSummary struct {
-	IsServiceDefault                *bool  `json:"is_service_default,omitempty"`
-	B2BInboundUsersAccessType       string `json:"b2b_inbound_users_access_type,omitempty"`
-	B2BInboundAllUsersTarget        *bool  `json:"b2b_inbound_all_users_target,omitempty"`
-	B2BDirectInboundUsersAccessType string `json:"b2b_direct_inbound_users_access_type,omitempty"`
-	B2BDirectInboundAllUsersTarget  *bool  `json:"b2b_direct_inbound_all_users_target,omitempty"`
+	IsServiceDefault                    *bool  `json:"is_service_default,omitempty"`
+	B2BInboundUsersAccessType           string `json:"b2b_inbound_users_access_type,omitempty"`
+	B2BInboundAllUsersTarget            *bool  `json:"b2b_inbound_all_users_target,omitempty"`
+	B2BDirectInboundUsersAccessType     string `json:"b2b_direct_inbound_users_access_type,omitempty"`
+	B2BDirectInboundAllUsersTarget      *bool  `json:"b2b_direct_inbound_all_users_target,omitempty"`
+	InboundTrustMFAAccepted             *bool  `json:"inbound_trust_mfa_accepted,omitempty"`
+	InboundTrustCompliantDeviceAccepted *bool  `json:"inbound_trust_compliant_device_accepted,omitempty"`
+	InboundTrustHybridDeviceAccepted    *bool  `json:"inbound_trust_hybrid_device_accepted,omitempty"`
 }
 
 type crossTenantB2BSetting struct {
@@ -139,6 +142,11 @@ func (g graph) crossTenantAccessDefault(ctx context.Context, snap *Snapshot) err
 		IsServiceDefault        *bool                  `json:"isServiceDefault"`
 		B2BCollaborationInbound *crossTenantB2BSetting `json:"b2bCollaborationInbound"`
 		B2BDirectConnectInbound *crossTenantB2BSetting `json:"b2bDirectConnectInbound"`
+		InboundTrust            *struct {
+			IsMFAAccepted                       *bool `json:"isMfaAccepted"`
+			IsCompliantDeviceAccepted           *bool `json:"isCompliantDeviceAccepted"`
+			IsHybridAzureADJoinedDeviceAccepted *bool `json:"isHybridAzureADJoinedDeviceAccepted"`
+		} `json:"inboundTrust"`
 	}
 	if err := g.get(ctx, "/v1.0/policies/crossTenantAccessPolicy/default", &resp); err != nil {
 		return err
@@ -146,6 +154,11 @@ func (g graph) crossTenantAccessDefault(ctx context.Context, snap *Snapshot) err
 	sum := CrossTenantSummary{IsServiceDefault: resp.IsServiceDefault}
 	sum.B2BInboundUsersAccessType, sum.B2BInboundAllUsersTarget = parseCrossTenantUsersAndGroups(resp.B2BCollaborationInbound)
 	sum.B2BDirectInboundUsersAccessType, sum.B2BDirectInboundAllUsersTarget = parseCrossTenantUsersAndGroups(resp.B2BDirectConnectInbound)
+	if resp.InboundTrust != nil {
+		sum.InboundTrustMFAAccepted = resp.InboundTrust.IsMFAAccepted
+		sum.InboundTrustCompliantDeviceAccepted = resp.InboundTrust.IsCompliantDeviceAccepted
+		sum.InboundTrustHybridDeviceAccepted = resp.InboundTrust.IsHybridAzureADJoinedDeviceAccepted
+	}
 	snap.CrossTenant = sum
 	return nil
 }
@@ -1435,6 +1448,53 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		crossTenantDirect.CurrentValue = "Microsoft Graph did not return a clear tenant-wide default inbound B2B direct connect policy."
 		crossTenantDirect.Remediation = "Verify the app has Policy.Read.All with admin consent and review Cross-tenant access default settings in Entra ID, then sync again."
 		findings = append(findings, crossTenantDirect)
+	}
+
+	crossTenantTrust := M365Finding{
+		CheckID:     "M365-ENTRA-CROSS-TENANT-TRUST",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Do not trust external MFA or device claims by default across tenants",
+		Remediation: "In Entra ID under External Identities > Cross-tenant access settings > Default settings > Trust settings, clear Trust multifactor authentication, Trust compliant devices and Trust Microsoft Entra hybrid joined devices, and trust only approved partner organisations individually.",
+		Frameworks:  []string{"CIS M365 5.1.6"},
+	}
+	if s.Coverage[AreaCrossTenant].Status != AreaOK {
+		findings = append(findings, notAssessed(AreaCrossTenant, crossTenantTrust))
+	} else {
+		var trusted, missing []string
+		for _, field := range []struct {
+			val   *bool
+			label string
+			key   string
+		}{
+			{s.CrossTenant.InboundTrustMFAAccepted, "MFA", "isMfaAccepted"},
+			{s.CrossTenant.InboundTrustCompliantDeviceAccepted, "compliant devices", "isCompliantDeviceAccepted"},
+			{s.CrossTenant.InboundTrustHybridDeviceAccepted, "hybrid Entra-joined devices", "isHybridAzureADJoinedDeviceAccepted"},
+		} {
+			switch {
+			case field.val == nil:
+				missing = append(missing, field.key)
+			case *field.val:
+				trusted = append(trusted, field.label)
+			}
+		}
+		switch {
+		case len(trusted) > 0:
+			msg := "Default cross-tenant access trusts " + AndList(trusted) + " from any external organisation."
+			if len(missing) > 0 {
+				msg += " Microsoft Graph did not return " + AndList(missing) + "."
+			}
+			addWithState(AreaCrossTenant, "fail", msg, crossTenantTrust)
+		case len(missing) == 3 && s.CrossTenant.IsServiceDefault != nil && *s.CrossTenant.IsServiceDefault:
+			addWithState(AreaCrossTenant, "pass", "Cross-tenant access uses the Microsoft service default, which does not trust external MFA or device claims.", crossTenantTrust)
+		case len(missing) > 0:
+			crossTenantTrust.Status = "not_assessed"
+			crossTenantTrust.CurrentValue = "Microsoft Graph did not return " + AndList(missing) + " in the default cross-tenant inbound trust settings."
+			crossTenantTrust.Remediation = "Verify the app has Policy.Read.All with admin consent and review Cross-tenant access default settings in Entra ID, then sync again."
+			findings = append(findings, crossTenantTrust)
+		default:
+			addWithState(AreaCrossTenant, "pass", "Default cross-tenant access does not trust inbound MFA or device claims from unlisted external organisations.", crossTenantTrust)
+		}
 	}
 
 	return findings

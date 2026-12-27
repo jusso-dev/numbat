@@ -917,6 +917,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-SPO-UNMANAGED-SYNC":        "pass",
 		"M365-ENTRA-CROSS-TENANT-B2B":    "pass",
 		"M365-ENTRA-CROSS-TENANT-DIRECT": "pass",
+		"M365-ENTRA-CROSS-TENANT-TRUST":  "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -927,8 +928,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 14 || total != 36 {
-		t.Errorf("demo counts: got %d of %d failing, want 14 of 36", failed, total)
+	if failed != 14 || total != 37 {
+		t.Errorf("demo counts: got %d of %d failing, want 14 of 37", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1144,6 +1145,64 @@ func TestEntraBitLockerKeysAndSelfServiceSignUpChecks(t *testing.T) {
 			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
 				t.Errorf("%s: got %+v, want not_assessed citing Policy.Read.All", id, f)
 			}
+		}
+	})
+}
+
+func TestCrossTenantInboundTrustCheck(t *testing.T) {
+	const ctPath = graph1 + "policies/crossTenantAccessPolicy/default"
+	for _, tc := range []struct {
+		name, body, want, wantSub string
+	}{
+		{
+			name: "all false passes",
+			body: `{"isServiceDefault":false,"inboundTrust":{"isMfaAccepted":false,"isCompliantDeviceAccepted":false,"isHybridAzureADJoinedDeviceAccepted":false}}`,
+			want: "pass",
+		},
+		{
+			name: "service default with omitted inboundTrust passes",
+			body: `{"isServiceDefault":true}`,
+			want: "pass",
+		},
+		{
+			name:    "MFA trusted fails",
+			body:    `{"isServiceDefault":false,"inboundTrust":{"isMfaAccepted":true,"isCompliantDeviceAccepted":false,"isHybridAzureADJoinedDeviceAccepted":false}}`,
+			want:    "fail",
+			wantSub: "MFA",
+		},
+		{
+			name:    "device claim trusted and missing field fails noting missing",
+			body:    `{"isServiceDefault":false,"inboundTrust":{"isCompliantDeviceAccepted":true,"isHybridAzureADJoinedDeviceAccepted":false}}`,
+			want:    "fail",
+			wantSub: "isMfaAccepted",
+		},
+		{
+			name:    "partial false and nil is not_assessed",
+			body:    `{"isServiceDefault":false,"inboundTrust":{"isMfaAccepted":false,"isCompliantDeviceAccepted":false}}`,
+			want:    "not_assessed",
+			wantSub: "isHybridAzureADJoinedDeviceAccepted",
+		},
+		{
+			name: "empty object is not_assessed",
+			body: `{}`,
+			want: "not_assessed",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{ctPath: tc.body}, nil)
+			f := finding(snap, "M365-ENTRA-CROSS-TENANT-TRUST")
+			if f.Status != tc.want {
+				t.Errorf("got %s (%s), want %s", f.Status, f.CurrentValue, tc.want)
+			}
+			if tc.wantSub != "" && !strings.Contains(f.CurrentValue, tc.wantSub) {
+				t.Errorf("detail %q missing %q", f.CurrentValue, tc.wantSub)
+			}
+		})
+	}
+	t.Run("403 reports not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{ctPath: ""}, nil)
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-TRUST"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
+			t.Errorf("got %+v, want not_assessed citing Policy.Read.All", f)
 		}
 	})
 }

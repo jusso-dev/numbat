@@ -359,7 +359,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		AdminConsent:       m365.AdminConsentSummary{IsEnabled: &yes, ReviewersKnown: true, ReviewerCount: 2},
 		AppManagement:      m365.AppManagementSummary{IsEnabled: &yes, RestrictionsKnown: true, PasswordLifetimeCapped: true, MaxPasswordLifetime: "P180D", MaxPasswordLifetimeDays: 180},
 		DeviceRegistration: m365.DeviceRegistrationSummary{MultiFactorAuthConfiguration: "required", LocalAdminPasswordEnabled: &yes},
-		CrossTenant:        m365.CrossTenantSummary{IsServiceDefault: &no, B2BInboundUsersAccessType: "blocked", B2BInboundAllUsersTarget: &yes, B2BDirectInboundUsersAccessType: "blocked", B2BDirectInboundAllUsersTarget: &yes},
+		CrossTenant:        m365.CrossTenantSummary{IsServiceDefault: &no, B2BInboundUsersAccessType: "blocked", B2BInboundAllUsersTarget: &yes, B2BDirectInboundUsersAccessType: "blocked", B2BDirectInboundAllUsersTarget: &yes, InboundTrustMFAAccepted: &no, InboundTrustCompliantDeviceAccepted: &no, InboundTrustHybridDeviceAccepted: &no},
 		AuthMethods:        m365.AuthMethodsSummary{PolicyMigrationState: "migrationComplete", SMSEnabledAllUsers: &yes, VoiceEnabledAllUsers: &no, AuthenticatorState: "enabled", AuthenticatorAppContext: &yes, AuthenticatorLocationContext: &yes},
 		SharePoint:         m365.SharePointSummary{SharingCapability: "externalUserAndGuestSharing", ResharingByExternalUsers: &yes, LegacyAuthProtocolsEnabled: &no, IdleSessionSignOutEnabled: &yes, IdleSessionSignOutAfterSeconds: 3600, UnmanagedSyncAppRestricted: &yes},
 		Findings: []m365.M365Finding{
@@ -382,7 +382,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		"<td>App credential policy</td><td>client secrets limited to P180D</td>",
 		"<td>Device registration and LAPS</td><td>MFA to join devices: required. Entra LAPS: enabled.</td>",
 		"SMS: on for all users. Voice: not on for all users. Unified policy migration: complete. Authenticator context: enabled for all users.",
-		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: blocked for unlisted external organisations. Inbound direct connect: blocked for unlisted external organisations.</td>",
+		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: blocked for unlisted external organisations. Inbound direct connect: blocked for unlisted external organisations. Inbound trust: not trusted for unlisted external organisations.</td>",
 		"External sharing: anonymous links allowed. Guest resharing: allowed. Legacy auth: blocked. Idle sign-out: enabled (1 hour). Unmanaged sync: blocked.",
 		"<h3>Microsoft 365 checks</h3>",
 		`<td class="id">M365-PASS</td><td>Passing check</td><td class="id">Met</td>`,
@@ -408,7 +408,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		"<td>Admin consent workflow</td><td>Not reported</td>",
 		"<td>App credential policy</td><td>Not reported</td>",
 		"<td>Device registration and LAPS</td><td>MFA to join devices: Not reported. Entra LAPS: Not reported.</td>",
-		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: Not reported. Inbound direct connect: Not reported.</td>",
+		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: Not reported. Inbound direct connect: Not reported. Inbound trust: Not reported.</td>",
 		"SMS: Not reported. Voice: Not reported. Unified policy migration: Not reported. Authenticator context: Not reported.",
 		"External sharing: Unrecognised (customMode). Guest resharing: Not reported. Legacy auth: Not reported. Idle sign-out: Not reported. Unmanaged sync: Not reported.",
 	} {
@@ -420,7 +420,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	// A scoped cross-tenant rule is reported as scoped rather than missing or tenant-wide.
 	b.M365.CrossTenant = m365.CrossTenantSummary{B2BInboundUsersAccessType: "blocked", B2BInboundAllUsersTarget: &no, B2BDirectInboundUsersAccessType: "allowed", B2BDirectInboundAllUsersTarget: &no}
 	page, _ = RenderReportHTML(b)
-	if !strings.Contains(string(page), "<td>Cross-tenant B2B access</td><td>Inbound collaboration: Scoped (not tenant-wide). Inbound direct connect: Scoped (not tenant-wide).</td>") {
+	if !strings.Contains(string(page), "<td>Cross-tenant B2B access</td><td>Inbound collaboration: Scoped (not tenant-wide). Inbound direct connect: Scoped (not tenant-wide). Inbound trust: Not reported.</td>") {
 		t.Error("the technical report does not describe a scoped cross-tenant rule")
 	}
 

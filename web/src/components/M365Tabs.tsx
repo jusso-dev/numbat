@@ -258,6 +258,27 @@ function renderCrossTenantDirectConnect(ct: M365Snapshot['cross_tenant']): React
   return notReported
 }
 
+function renderCrossTenantInboundTrust(ct: M365Snapshot['cross_tenant']): ReactNode {
+  const fields: Array<[boolean | undefined, string]> = [
+    [ct?.inbound_trust_mfa_accepted, 'MFA'],
+    [ct?.inbound_trust_compliant_device_accepted, 'compliant devices'],
+    [ct?.inbound_trust_hybrid_device_accepted, 'hybrid Entra-joined devices'],
+  ]
+  const trusted = fields.filter(([v]) => v === true).map(([, label]) => label)
+  const missing = fields.filter(([v]) => v === undefined).length
+  if (trusted.length > 0) {
+    const list = trusted.length === 1 ? trusted[0] : `${trusted.slice(0, -1).join(', ')} and ${trusted[trusted.length - 1]}`
+    return <span className={bad}>Trusts {list}</span>
+  }
+  if (missing === 3 && ct?.is_service_default === true) {
+    return 'Not trusted (Microsoft service default)'
+  }
+  if (missing === 0) {
+    return 'Not trusted for unlisted external organisations'
+  }
+  return notReported
+}
+
 function renderWeakMethodState(enabled: boolean | undefined, excludedGroups: number | undefined): ReactNode {
   if (enabled === true) {
     const excluded = excludedGroups ?? 0
@@ -529,6 +550,10 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Default inbound B2B direct connect</td>
                   <td data-label="Current state">{renderCrossTenantDirectConnect(snap.cross_tenant)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Default inbound MFA and device trust</td>
+                  <td data-label="Current state">{renderCrossTenantInboundTrust(snap.cross_tenant)}</td>
                 </tr>
               </Table>
             )}
