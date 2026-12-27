@@ -28,7 +28,7 @@ Numbat checks:
 | Web apps | Only encrypted connections with TLS 1.2 or newer, no unencrypted FTP, and remote debugging turned off |
 | Automation | Automation accounts disable local authentication and have no public address |
 | AI services | AI services accounts and AI Search services disable local API keys and restrict network access, and Machine Learning workspaces have no public address |
-| Data | Data Factories and Synapse workspaces have no public address, and Synapse workspaces only accept sign-ins from Entra ID |
+| Data | Data Factories, Synapse workspaces, Databricks workspaces and Data Explorer clusters have no public address, Synapse workspaces only accept sign-ins from Entra ID, Databricks workspaces use secure cluster connectivity, and Data Explorer clusters enable disk encryption |
 | Monitoring | Log Analytics workspaces retain logs for at least 90 days and disable local key authentication |
 | IoT | IoT hubs disable local SAS key authentication, require TLS 1.2 or newer and have no public address |
 | Access | No more than three owners for each subscription, and no app among them |

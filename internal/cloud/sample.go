@@ -81,6 +81,8 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Batch accounts":              {{Name: "batchcivicjobs", Group: "rg-shared", Subscription: prod, Network: "Disabled", AuthModes: []string{"AAD"}}},
 			"Log Analytics workspaces":    {{Name: "law-civic-prod", Group: "rg-ops", Subscription: prod, RetentionDays: intPtr(180), DisableLocalAuth: yes(true)}},
 			"IoT hubs":                    {{Name: "iothub-civic-sensors", Group: "rg-iot", Subscription: prod, DisableLocalAuth: yes(true), TLS: "1.2", Network: "Disabled"}},
+			"Databricks workspaces":       {{Name: "dbw-civic-ml", Group: "rg-data", Subscription: prod, NoPublicIP: yes(true), Network: "Disabled"}},
+			"Data Explorer clusters":      {{Name: "kusto-civic-telemetry", Group: "rg-data", Subscription: prod, DiskEncryption: yes(true), Network: "Disabled"}},
 			"role assignments": {
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "1", Kind: "User"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "2", Kind: "User"},
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "3", Kind: "Group"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "4", Kind: "User"},

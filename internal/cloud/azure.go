@@ -82,6 +82,10 @@ var azureAreas = []azureArea{
 		", retentionDays = toint(properties.retentionInDays), disableLocalAuth = properties.features.disableLocalAuth"},
 	{"IoT hubs", "resources | where type =~ 'microsoft.devices/iothubs' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minTlsVersion), network = tostring(properties.publicNetworkAccess)"},
+	{"Databricks workspaces", "resources | where type =~ 'microsoft.databricks/workspaces' | project " + thisResource +
+		", noPublicIP = properties.parameters.enableNoPublicIp.value, network = tostring(properties.publicNetworkAccess)"},
+	{"Data Explorer clusters", "resources | where type =~ 'microsoft.kusto/clusters' | project " + thisResource +
+		", diskEncryption = properties.enableDiskEncryption, network = tostring(properties.publicNetworkAccess)"},
 	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
 		" | where role in ('" + ownerRole + "', '" + accessAdminRole + "') | project id, name, role, scope = tolower(tostring(properties.scope)), who = tostring(properties.principalId), kind = tostring(properties.principalType)"},
 	{"Defender plans", "securityresources | where type =~ 'microsoft.security/pricings' | project id, name, subscription = subscriptionId, tier = tostring(properties.pricingTier)"},
@@ -113,6 +117,8 @@ type azureRow struct {
 	EntraOnly        *bool    `json:"entraOnly"`
 	AuthModes        []string `json:"authModes"`
 	RetentionDays    *int     `json:"retentionDays"`
+	NoPublicIP       *bool    `json:"noPublicIP"`
+	DiskEncryption   *bool    `json:"diskEncryption"`
 	DisableLocalAuth *bool    `json:"disableLocalAuth"`
 	Anonymous        *bool    `json:"anonymous"`
 	Admin            *bool    `json:"admin"`
@@ -785,6 +791,18 @@ func (d *azureData) findings() []Finding {
 			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1"}, r)
 		}),
 		look(iotHubNetwork, "IoT hub", "IoT hubs", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(databricksNPIP, "Databricks workspace", "Databricks workspaces", func(r azureRow) (verdict, Resource) {
+			return d.must(r.NoPublicIP, true, unsure, r, "Secure cluster connectivity (no public IP) is off")
+		}),
+		look(databricksNetwork, "Databricks workspace", "Databricks workspaces", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(kustoEncryption, "Data Explorer cluster", "Data Explorer clusters", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DiskEncryption, true, unsure, r, "Disk encryption is disabled")
+		}),
+		look(kustoNetwork, "Data Explorer cluster", "Data Explorer clusters", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
 	}

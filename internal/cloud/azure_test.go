@@ -872,3 +872,34 @@ func TestAzureLogAnalyticsAndIoTHubChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureDatabricksAndKustoChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.databricks/workspaces"] = strings.Join([]string{
+		`{"name":"dbw-ok","subscription":"s1","noPublicIP":true,"network":"Disabled"}`,
+		`{"name":"dbw-bad","subscription":"s1","noPublicIP":false,"network":"Enabled"}`,
+		`{"name":"dbw-blank","subscription":"s1","network":"Custom"}`,
+	}, ",")
+	f.rows["microsoft.kusto/clusters"] = strings.Join([]string{
+		`{"name":"kusto-ok","subscription":"s1","diskEncryption":true,"network":"Disabled"}`,
+		`{"name":"kusto-bad","subscription":"s1","diskEncryption":false,"network":"Enabled"}`,
+		`{"name":"kusto-blank","subscription":"s1"}`,
+	}, ",")
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, wrongName, unsureName string
+	}{
+		{databricksNPIP.ID, "dbw-bad", "dbw-blank"},
+		{databricksNetwork.ID, "dbw-bad", "dbw-blank"},
+		{kustoEncryption.ID, "kusto-bad", "kusto-blank"},
+		{kustoNetwork.ID, "kusto-bad", "kusto-blank"},
+	} {
+		got := result(t, snap, tc.id)
+		if got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != tc.wrongName || got.UnsureTotal != 1 || got.Unsure[0].Name != tc.unsureName {
+			t.Errorf("%s: unexpected finding %+v", tc.id, got)
+		}
+	}
+}

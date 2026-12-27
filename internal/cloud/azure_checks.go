@@ -200,6 +200,18 @@ var (
 	synapseEntra = Check{ID: "AZ-SYNAPSE-ENTRA", Service: Azure, Area: "Data", Severity: "medium", Title: "Synapse workspaces only accept sign-ins from Entra ID", Problem: "Synapse workspaces allow local SQL authentication",
 		Why: "Local SQL passwords bypass Entra ID MFA, Conditional Access and central access reviews.",
 		Fix: "Enable Microsoft Entra-only authentication on the Synapse workspace.", Learn: "https://learn.microsoft.com/azure/synapse-analytics/sql/active-directory-authentication"}
+	databricksNPIP = Check{ID: "AZ-DATABRICKS-NPIP", Service: Azure, Area: "Data", Severity: "medium", Title: "Databricks workspaces use secure cluster connectivity", Problem: "Databricks workspaces assign public IP addresses to compute clusters",
+		Why: "Public IP addresses on cluster nodes expand the external attack surface and bypass private egress controls.",
+		Fix: "Enable secure cluster connectivity (enableNoPublicIp set to true) on the Databricks workspace.", Learn: "https://learn.microsoft.com/azure/databricks/security/network/classic/secure-cluster-connectivity"}
+	databricksNetwork = Check{ID: "AZ-DATABRICKS-NETWORK", Service: Azure, Area: "Data", Severity: "medium", Title: "Databricks workspaces have no public address", Problem: "Databricks workspaces allow public network access",
+		Why: "Public workspace endpoints expose notebooks, jobs and data APIs to callers from the internet.",
+		Fix: "Use private endpoints on the Databricks workspace, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/databricks/security/network/classic/private-link"}
+	kustoEncryption = Check{ID: "AZ-KUSTO-ENCRYPTION", Service: Azure, Area: "Data", Severity: "medium", Title: "Data Explorer clusters enable disk encryption", Problem: "Data Explorer clusters do not encrypt attached storage disks",
+		Why: "Unencrypted cache disks leave sensitive telemetry and analytics data exposed on underlying cluster storage.",
+		Fix: "Set enableDiskEncryption to true on the Azure Data Explorer cluster.", Learn: "https://learn.microsoft.com/azure/data-explorer/cluster-encryption-at-rest"}
+	kustoNetwork = Check{ID: "AZ-KUSTO-NETWORK", Service: Azure, Area: "Data", Severity: "medium", Title: "Data Explorer clusters have no public address", Problem: "Data Explorer clusters allow public network access",
+		Why: "Public cluster endpoints expose query and ingestion APIs to callers from anywhere on the internet.",
+		Fix: "Connect clients through private endpoints on the Azure Data Explorer cluster, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/data-explorer/security-network-private-endpoint"}
 
 	logsRetention = Check{ID: "AZ-LOGS-RETENTION", Service: Azure, Area: "Monitoring", Severity: "medium", Title: "Log Analytics workspaces retain logs for at least 90 days", Problem: "Log Analytics workspaces retain logs for less than 90 days",
 		Why: "Security investigations often uncover intrusions weeks or months after initial access, so shorter retention leaves blind spots.",
