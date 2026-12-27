@@ -541,9 +541,13 @@ export type M365Area =
   | 'conditional_access'
   | 'mfa_registration'
   | 'privileged_roles'
+  | 'entra_policies'
+  | 'authentication_methods'
   | 'email_authentication'
   | 'exchange_protection'
   | 'defender'
+  | 'defender_sensors'
+  | 'defender_alerts'
   | 'app_credentials'
 
 export interface M365AreaStatus {

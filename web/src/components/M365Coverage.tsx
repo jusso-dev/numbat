@@ -6,9 +6,13 @@ const AREA_LABEL: Record<M365Area, string> = {
   conditional_access: 'Conditional Access',
   mfa_registration: 'MFA registration',
   privileged_roles: 'Administrator roles',
+  entra_policies: 'Entra ID authorisation policy',
+  authentication_methods: 'Authentication methods',
   email_authentication: 'SPF, DKIM and DMARC',
   exchange_protection: 'Safe Links and Safe Attachments',
   defender: 'Defender for Endpoint',
+  defender_sensors: 'Defender sensor health',
+  defender_alerts: 'Defender active alerts',
   app_credentials: 'App secrets and permissions',
 }
 
