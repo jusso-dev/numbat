@@ -83,6 +83,8 @@ func sampleAzure(now time.Time) *Snapshot {
 			"PostgreSQL and MySQL servers": {{Name: "pg-analytics-prod", Group: "rg-data", Subscription: prod, ResourceType: "microsoft.dbforpostgresql/flexibleservers", Network: "Disabled", PGEntraAuth: "Enabled", PGPasswordAuth: "Disabled"}},
 			"Cosmos DB accounts":           {{Name: "cosmos-citizen-events", Group: "rg-data", Subscription: prod, Network: "Disabled", DisableLocalAuth: yes(true)}},
 			"Redis caches":                 {{Name: "redis-portal-prod", Group: "rg-data", Subscription: prod, NonSSL: yes(false), TLS: "1.2", Network: "Disabled"}},
+			"Redis Enterprise clusters":    {{Name: "redise-civic-session", Group: "rg-data", Subscription: prod, TLS: "1.2"}},
+			"Virtual Desktop host pools":   {{Name: "vdpool-civic-corp", Group: "rg-vdi", Subscription: prod, Network: "Disabled"}},
 			"Service Bus and Event Hubs":   {{Name: "sb-civic-prod", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), TLS: "1.2", Network: "Disabled"}},
 			"Event Grid":                   {{Name: "egt-civic-events", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"container registries":         {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false), Network: "Disabled"}},
@@ -116,8 +118,8 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Defender plans": {
 				{Subscription: prod, Name: "StorageAccounts", Tier: "Standard"}, {Subscription: prod, Name: "KeyVaults", Tier: "Standard"}, {Subscription: prod, Name: "SqlServers", Tier: "Free"},
 				{Subscription: prod, Name: "OpenSourceRelationalDatabases", Tier: "Standard"}, {Subscription: prod, Name: "CosmosDbs", Tier: "Standard"},
-				{Subscription: prod, Name: "AppServices", Tier: "Free"}, {Subscription: prod, Name: "Containers", Tier: "Standard"}, {Subscription: prod, Name: "VirtualMachines", Tier: "Standard"},
-				{Subscription: dev, Name: "StorageAccounts", Tier: "Free"}, {Subscription: dev, Name: "KeyVaults", Tier: "Free"}, {Subscription: dev, Name: "AppServices", Tier: "Free"},
+				{Subscription: prod, Name: "AppServices", Tier: "Free"}, {Subscription: prod, Name: "Containers", Tier: "Standard"}, {Subscription: prod, Name: "VirtualMachines", Tier: "Standard"}, {Subscription: prod, Name: "Arm", Tier: "Standard"},
+				{Subscription: dev, Name: "StorageAccounts", Tier: "Free"}, {Subscription: dev, Name: "KeyVaults", Tier: "Free"}, {Subscription: dev, Name: "AppServices", Tier: "Free"}, {Subscription: dev, Name: "Arm", Tier: "Standard"},
 			},
 			"recommendations": {
 				{Title: "Machines should have vulnerability findings resolved", Severity: "high", Resources: 2},

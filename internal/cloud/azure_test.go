@@ -1033,3 +1033,65 @@ func TestAzureSQLMIGrafanaAndWebPubSubChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureDefenderARMVirtualDesktopAndRedisEnterpriseChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.resources/subscriptions"] = `{"subscription":"s1","name":"Prod"},{"subscription":"s2","name":"Dev"},{"subscription":"s3","name":"Sandbox"}`
+	f.rows["microsoft.desktopvirtualization/hostpools"] = strings.Join([]string{
+		`{"name":"hp-good","group":"rg1","subscription":"s1","network":"Disabled"}`,
+		`{"name":"hp-all","group":"rg1","subscription":"s1","network":"Enabled"}`,
+		`{"name":"hp-clients","group":"rg1","subscription":"s1","network":"EnabledForClientsOnly"}`,
+		`{"name":"hp-hosts","group":"rg1","subscription":"s1","network":"EnabledForSessionHostsOnly"}`,
+		`{"name":"hp-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.cache/redisenterprise"] = strings.Join([]string{
+		`{"name":"re-good12","group":"rg1","subscription":"s1","tls":"1.2"}`,
+		`{"name":"re-good13","group":"rg1","subscription":"s1","tls":"1.3"}`,
+		`{"name":"re-bad10","group":"rg1","subscription":"s1","tls":"1.0"}`,
+		`{"name":"re-bad11","group":"rg1","subscription":"s1","tls":"1.1"}`,
+		`{"name":"re-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.security/pricings"] = strings.Join([]string{
+		`{"subscription":"s1","name":"Arm","tier":"Standard"}`,
+		`{"subscription":"s2","name":"Arm","tier":"Free"}`,
+		`{"subscription":"s3","name":"Arm","tier":"Preview"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, avdNetwork.ID); got.Status != Fail || got.WrongTotal != 3 || got.UnsureTotal != 1 || got.Unsure[0].Name != "hp-blank" {
+		t.Errorf("%s: unexpected finding %+v", avdNetwork.ID, got)
+	}
+	if got := result(t, snap, redisEntTLS.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 1 || got.Unsure[0].Name != "re-blank" {
+		t.Errorf("%s: unexpected finding %+v", redisEntTLS.ID, got)
+	}
+	if got := result(t, snap, defenderARM.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "Dev" || got.UnsureTotal != 1 || got.Unsure[0].Name != "Sandbox" {
+		t.Errorf("%s: unexpected finding %+v", defenderARM.ID, got)
+	}
+
+	// Missing Arm row must report not_known, not pass.
+	f.rows["microsoft.security/pricings"] = `{"subscription":"s1","name":"StorageAccounts","tier":"Standard"}`
+	snap, err = f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, defenderARM.ID); got.Status != NotKnown || got.UnsureTotal != 3 {
+		t.Errorf("%s missing rows: got %+v, want not_known with 3 unsure", defenderARM.ID, got)
+	}
+
+	// Refused queries must report not_known.
+	f.fails["microsoft.desktopvirtualization/hostpools"] = http.StatusForbidden
+	f.fails["microsoft.cache/redisenterprise"] = http.StatusForbidden
+	f.fails["microsoft.security/pricings"] = http.StatusForbidden
+	snap, err = f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{avdNetwork.ID, redisEntTLS.ID, defenderARM.ID} {
+		if got := result(t, snap, id); got.Status != NotKnown {
+			t.Errorf("%s on 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}

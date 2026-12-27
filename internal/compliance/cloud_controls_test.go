@@ -561,6 +561,7 @@ func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
 		testCloudFinding("AZ-WEB-FTPS", "medium", cloud.Pass),
 		testCloudFinding("AZ-IOTHUB-TLS", "medium", cloud.Pass),
 		testCloudFinding("AZ-APIM-TLS", "medium", cloud.Pass),
+		testCloudFinding("AZ-REDISENT-TLS", "medium", cloud.Pass),
 	}
 	with := func(id, status string) []cloud.Finding {
 		out := append([]cloud.Finding(nil), allPass...)
@@ -581,7 +582,8 @@ func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
 		{name: "missing sqlmi tls", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:4]...), allPass[5:]...)...)}, want: StatusNotAssessed},
 		{name: "missing web ftps", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:11]...), allPass[12:]...)...)}, want: StatusNotAssessed},
 		{name: "missing iothub tls", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:12]...), allPass[13:]...)...)}, want: StatusNotAssessed},
-		{name: "missing apim tls", services: []cloud.Service{testAzureService(true, "", allPass[:13]...)}, want: StatusNotAssessed},
+		{name: "missing apim tls", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:13]...), allPass[14:]...)...)}, want: StatusNotAssessed},
+		{name: "missing redisent tls", services: []cloud.Service{testAzureService(true, "", allPass[:14]...)}, want: StatusNotAssessed},
 		{name: "missing appgw tls", services: []cloud.Service{testAzureService(true, "", allPass[1:]...)}, want: StatusNotAssessed},
 		{name: "sqlmi tls not_assessed", services: []cloud.Service{testAzureService(true, "", with("AZ-SQLMI-TLS", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "sqlmi tls fails", services: []cloud.Service{testAzureService(true, "", with("AZ-SQLMI-TLS", cloud.Fail)...)}, want: StatusFail},
@@ -591,6 +593,8 @@ func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
 		{name: "iothub tls fails", services: []cloud.Service{testAzureService(true, "", with("AZ-IOTHUB-TLS", cloud.Fail)...)}, want: StatusFail},
 		{name: "apim tls not_assessed", services: []cloud.Service{testAzureService(true, "", with("AZ-APIM-TLS", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "apim tls fails", services: []cloud.Service{testAzureService(true, "", with("AZ-APIM-TLS", cloud.Fail)...)}, want: StatusFail},
+		{name: "redisent tls not_assessed", services: []cloud.Service{testAzureService(true, "", with("AZ-REDISENT-TLS", cloud.NotKnown)...)}, want: StatusNotAssessed},
+		{name: "redisent tls fails", services: []cloud.Service{testAzureService(true, "", with("AZ-REDISENT-TLS", cloud.Fail)...)}, want: StatusFail},
 		{name: "container app https not_assessed", services: []cloud.Service{testAzureService(true, "", with("AZ-CONTAINERAPP-HTTPS", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "messaging tls not_assessed", services: []cloud.Service{testAzureService(true, "", with("AZ-MESSAGING-TLS", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "redis tls not_assessed", services: []cloud.Service{testAzureService(true, "", with("AZ-REDIS-TLS", cloud.NotKnown)...)}, want: StatusNotAssessed},
@@ -602,6 +606,7 @@ func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
 			testCloudFinding("AZ-SQLMI-TLS", "medium", cloud.Nothing),
 			testCloudFinding("AZ-REDIS-SSL", "high", cloud.Nothing),
 			testCloudFinding("AZ-REDIS-TLS", "medium", cloud.Nothing),
+			testCloudFinding("AZ-REDISENT-TLS", "medium", cloud.Nothing),
 			testCloudFinding("AZ-MESSAGING-TLS", "medium", cloud.Nothing),
 			testCloudFinding("AZ-CONTAINERAPP-HTTPS", "medium", cloud.Nothing),
 			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Nothing),
@@ -621,6 +626,7 @@ func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
 			testCloudFinding("AZ-SQLMI-TLS", "medium", cloud.Nothing),
 			testCloudFinding("AZ-REDIS-SSL", "high", cloud.Nothing),
 			testCloudFinding("AZ-REDIS-TLS", "medium", cloud.Nothing),
+			testCloudFinding("AZ-REDISENT-TLS", "medium", cloud.Nothing),
 			testCloudFinding("AZ-MESSAGING-TLS", "medium", cloud.Nothing),
 			testCloudFinding("AZ-CONTAINERAPP-HTTPS", "medium", cloud.Nothing),
 			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Nothing),
@@ -629,7 +635,7 @@ func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
 			testCloudFinding("AZ-IOTHUB-TLS", "medium", cloud.Nothing),
 			testCloudFinding("AZ-APIM-TLS", "medium", cloud.Nothing),
 		)}, want: StatusPass},
-		{name: "all fourteen pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
+		{name: "all fifteen pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

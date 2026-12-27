@@ -279,7 +279,17 @@ var (
 		Why: "Whoever finds the secret of the app owns the subscription. An app has no MFA.",
 		Fix: "Give the app a smaller role, for only the resource groups that it needs.", Learn: "https://learn.microsoft.com/azure/role-based-access-control/best-practices"}
 
+	avdNetwork = Check{ID: "AZ-AVD-NETWORK", Service: Azure, Area: "Compute", Severity: "medium", Title: "Azure Virtual Desktop host pools have no public address", Problem: "Azure Virtual Desktop host pools allow public network access",
+		Why: "Public access exposes Virtual Desktop host pool feeds and session host registration endpoints to the internet.",
+		Fix: "Connect Azure Virtual Desktop host pools through Azure Private Link, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/virtual-desktop/private-link-overview"}
+	redisEntTLS = Check{ID: "AZ-REDISENT-TLS", Service: Azure, Area: "Databases", Severity: "medium", Title: "Redis Enterprise clusters require TLS 1.2 or newer", Problem: "Redis Enterprise clusters allow older TLS versions",
+		Why: "TLS 1.0 and 1.1 have known weaknesses and allow outdated encryption for cached application data.",
+		Fix: "Set minimumTlsVersion to 1.2 on the Redis Enterprise cluster.", Learn: "https://learn.microsoft.com/azure/azure-cache-for-redis/cache-remove-tls-10-11"}
+
 	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",
 		Fix: "In Defender for Cloud, under Environment settings, turn on the plans for what you run. Microsoft charges for each of them.", Learn: "https://learn.microsoft.com/azure/defender-for-cloud/defender-for-cloud-introduction"}
+	defenderARM = Check{ID: "AZ-DEFENDER-ARM", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Resource Manager is enabled on every subscription", Problem: "Defender for Resource Manager is turned off",
+		Why: "Without Defender for Resource Manager, suspicious control-plane actions such as mass role grants or resource deletion do not raise alerts.",
+		Fix: "In Defender for Cloud, under Environment settings, turn on Defender for Resource Manager for each subscription.", Learn: "https://learn.microsoft.com/azure/defender-for-cloud/defender-for-resource-manager-introduction"}
 )

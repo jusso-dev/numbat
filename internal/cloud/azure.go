@@ -58,6 +58,10 @@ var azureAreas = []azureArea{
 		", network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableLocalAuth"},
 	{"Redis caches", "resources | where type =~ 'microsoft.cache/redis' | project " + thisResource +
 		", nonSSL = properties.enableNonSslPort, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
+	{"Redis Enterprise clusters", "resources | where type =~ 'microsoft.cache/redisenterprise' | project " + thisResource +
+		", tls = tostring(properties.minimumTlsVersion)"},
+	{"Virtual Desktop host pools", "resources | where type =~ 'microsoft.desktopvirtualization/hostpools' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess)"},
 	{"Service Bus and Event Hubs", "resources | where type in~ ('microsoft.servicebus/namespaces', 'microsoft.eventhub/namespaces') | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
 	{"Event Grid", "resources | where type in~ ('microsoft.eventgrid/topics', 'microsoft.eventgrid/domains') | project " + thisResource +
@@ -925,6 +929,20 @@ func (d *azureData) findings() []Finding {
 				return unsure, d.at(r, strings.TrimSpace(pub+" "+managed))
 			}
 		}),
+		look(avdNetwork, "Virtual Desktop host pool", "Virtual Desktop host pools", func(r azureRow) (verdict, Resource) {
+			net := strings.TrimSpace(r.Network)
+			switch {
+			case strings.EqualFold(net, "Disabled"):
+				return good, Resource{}
+			case strings.EqualFold(net, "Enabled"), strings.EqualFold(net, "EnabledForClientsOnly"), strings.EqualFold(net, "EnabledForSessionHostsOnly"):
+				return wrong, d.at(r, "Public network access is "+net)
+			default:
+				return unsure, d.at(r, net)
+			}
+		}),
+		look(redisEntTLS, "Redis Enterprise cluster", "Redis Enterprise clusters", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1"}, r)
+		}),
 	}
 	return append(out, d.access()...)
 }
@@ -1041,6 +1059,22 @@ func (d *azureData) access() []Finding {
 				return unsure, at
 			}
 			return good, at
+		}),
+		judge(defenderARM, "subscription", "subscriptions", ids, d.failed["Defender plans"], func(id string) (verdict, Resource) {
+			at := Resource{ID: "/subscriptions/" + id, Name: d.subscriptions[id]}
+			switch tier := strings.TrimSpace(plans[id+"|arm"]); {
+			case strings.EqualFold(tier, "Standard"):
+				return good, at
+			case strings.EqualFold(tier, "Free"):
+				at.Note = "Defender for Resource Manager is on the Free tier"
+				return wrong, at
+			case tier == "":
+				at.Note = "Defender for Resource Manager pricing tier was not reported"
+				return unsure, at
+			default:
+				at.Note = "Unrecognised tier: " + tier
+				return unsure, at
+			}
 		}),
 	}
 }
