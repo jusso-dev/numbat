@@ -52,12 +52,26 @@ func main() {
 	}
 
 	ctx := context.Background()
+	caCert := os.Getenv("NUMBAT_CA_CERT")
 	backupDir := envOr("NUMBAT_BACKUP_DIR", filepath.Join(filepath.Dir(*dbPath), "backups"))
 	if *restore != "" {
 		if err := restoreBackup(ctx, *dbPath, backupDir, *restore); err != nil {
 			log.Fatalf("nothing was restored: %v", err)
 		}
 		return
+	}
+	stateSync, stateSyncInterval, err := stateSyncConfigFromEnv(*dbPath, caCert)
+	if err != nil {
+		log.Fatalf("state sync configuration: %v", err)
+	}
+	if stateSync != nil {
+		restored, err := stateSync.RestoreIfExists(ctx)
+		if err != nil {
+			log.Fatalf("restore remote state: %v", err)
+		}
+		if restored {
+			log.Printf("restored database from remote state")
+		}
 	}
 	st, err := openDatabase(ctx, *dbPath, *addr, 10*time.Minute, 2*time.Second)
 	if err != nil {
@@ -112,7 +126,6 @@ func main() {
 	if !*demoMode {
 		auditLog.SetSealSecret(os.Getenv("NUMBAT_SESSION_SECRET"), os.Getenv("NUMBAT_SESSION_SECRET_PREVIOUS"))
 	}
-	caCert := os.Getenv("NUMBAT_CA_CERT")
 	entraClient, err := outbound.Client(caCert, 15*time.Second)
 	if err != nil {
 		log.Fatalf("NUMBAT_CA_CERT: %v", err)
@@ -261,6 +274,9 @@ func main() {
 		BackupDir:    backupDir,
 		BackupKeep:   backupKeep,
 	}
+	if stateSync != nil {
+		deps.StateSync = stateSync
+	}
 
 	if *demoMode {
 		if err := api.BootstrapDemoData(ctx, deps); err != nil {
@@ -273,6 +289,9 @@ func main() {
 	}
 
 	checkAuditLog(ctx, auditLog)
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 
 	runCtx, cancelRunner := context.WithCancel(context.Background())
 	defer cancelRunner()
@@ -293,6 +312,22 @@ func main() {
 	bgScheduler.Start(runCtx, 15*time.Minute)
 	go deliver.Loop(runCtx, queued, notifier.DeliverDue, psaClient.DeliverDue)
 
+	syncDone := make(chan struct{})
+	if stateSync != nil {
+		onFenced := func() {
+			select {
+			case sigCh <- syscall.SIGTERM:
+			default:
+			}
+		}
+		go func() {
+			defer close(syncDone)
+			runStateSyncLoop(runCtx, stateSync, st, stateSyncInterval, onFenced)
+		}()
+	} else {
+		close(syncDone)
+	}
+
 	srv := api.NewServer(deps)
 	httpSrv := &http.Server{
 		Addr:              *addr,
@@ -310,15 +345,21 @@ func main() {
 		}
 	}()
 
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	<-sigCh
 	log.Printf("Shutting down Numbat server gracefully...")
 	cancelRunner()
+	<-syncDone
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutCtx)
 	checkAuditLog(shutCtx, auditLog)
+	if stateSync != nil {
+		if err := flushStateOnShutdown(stateSync, st); err != nil {
+			log.Printf("final state sync failed: %v", err)
+			_ = st.Close()
+			os.Exit(1)
+		}
+	}
 }
 
 // checkAuditLog verifies and seals the audit log. It runs at startup and shutdown, and the scheduler does

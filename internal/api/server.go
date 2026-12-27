@@ -47,6 +47,11 @@ const (
 //go:embed openapi.yaml
 var openAPISpec []byte
 
+// StateSyncReporter exposes read-only remote state synchronisation status for the health page.
+type StateSyncReporter interface {
+	StateSyncStatus() store.StateSyncStatus
+}
+
 // Dependencies bundles every domain engine wired into Numbat's HTTP API server.
 type Dependencies struct {
 	Store        *store.Store
@@ -70,6 +75,8 @@ type Dependencies struct {
 	ReuseFor time.Duration
 	// ProxyCount is how many reverse proxies stand between callers and the server.
 	ProxyCount int
+	// StateSync reports remote state sync status when running on an ephemeral container, or nil when disabled.
+	StateSync StateSyncReporter
 }
 
 // Server exposes Numbat's sovereign REST API, open agent wire protocol, and React SPA.

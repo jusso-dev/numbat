@@ -27,9 +27,13 @@ type healthCheck struct {
 func (s *Server) handleHealthChecks(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	checks := []healthCheck{}
-	for _, check := range []func(context.Context, time.Time) (healthCheck, error){
+	checkers := []func(context.Context, time.Time) (healthCheck, error){
 		s.checkAuditLog, s.checkSignIn, s.checkBackups, s.checkVulnerabilityData, s.checkAlerts, s.checkAgentFiles, s.checkMicrosoft365, s.checkWindows,
-	} {
+	}
+	if s.deps.StateSync != nil {
+		checkers = append(checkers, s.checkStateSync)
+	}
+	for _, check := range checkers {
 		c, err := check(r.Context(), now)
 		if err != nil {
 			c.Status, c.Detail, c.Action = "fail", "This could not be checked: "+err.Error()+".", "Check the server's log."
@@ -234,6 +238,40 @@ func (s *Server) checkWindows(ctx context.Context, _ time.Time) (healthCheck, er
 		c.Detail = "1 window limits when fixes run."
 	default:
 		c.Detail = fmt.Sprintf("%d windows limit when fixes run.", on)
+	}
+	return c, nil
+}
+
+func (s *Server) checkStateSync(_ context.Context, _ time.Time) (healthCheck, error) {
+	c := healthCheck{ID: "state-sync", Title: "Remote state", Status: "pass"}
+	st := s.deps.StateSync.StateSyncStatus()
+	switch {
+	case st.Fenced:
+		c.Status = "fail"
+		c.Detail = "The remote state store rejected this server because another instance holds a newer epoch."
+		c.Action = "Stop this instance and confirm only the newest instance is running with the current NUMBAT_STATE_EPOCH."
+	case st.ConsecutiveFailures >= 2:
+		c.Status = "fail"
+		c.Detail = fmt.Sprintf("The last %d state uploads failed: %s.", st.ConsecutiveFailures, cmp.Or(st.LastError, "check the server's log"))
+		c.Action = "Check connectivity to NUMBAT_STATE_URL and verify NUMBAT_STATE_TOKEN and the gateway logs."
+	case st.ConsecutiveFailures == 1:
+		c.Status = "warn"
+		c.Detail = fmt.Sprintf("The most recent state upload failed: %s.", cmp.Or(st.LastError, "check the server's log"))
+		c.Action = "Check the server's log if this continues on the next upload."
+	case st.LastSyncAt.IsZero():
+		c.Status = "warn"
+		if st.RestoredAtBoot {
+			c.Detail = "The database was restored at startup, and the first snapshot upload has not run yet."
+		} else {
+			c.Detail = "The first snapshot upload has not run yet."
+		}
+		c.Action = "The first upload runs automatically on the sync interval. Check the server's log if this does not clear."
+	default:
+		sizeText := fmt.Sprintf("%d bytes", st.LastSizeBytes)
+		if st.LastSizeBytes >= 1024 {
+			sizeText = fmt.Sprintf("%d KiB", (st.LastSizeBytes+1023)>>10)
+		}
+		c.Detail = fmt.Sprintf("Last synchronised on %s at %s (%s).", when.Day(st.LastSyncAt), when.Clock(st.LastSyncAt), sizeText)
 	}
 	return c, nil
 }
