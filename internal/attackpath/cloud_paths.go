@@ -341,6 +341,106 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-NETWORK-NO-NSG"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "network interface", "network interfaces")
+		score := 88
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure public network interface has no security group", "Azure public network interfaces have no security group")
+		entryID := "entry:cloud:azure-no-nsg"
+		vulnID := "vuln:cloud:az-network-no-nsg"
+		crownID := "crown:cloud:azure-no-nsg-vms"
+		nicStep := "One or more public network interfaces have no network security group on the interface or subnet."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			nicStep = fmt.Sprintf("%s %s a public IP with no network security group on the interface or subnet.", names, agree(n, "has", "have"))
+		case f.WrongTotal > 0:
+			nicStep = fmt.Sprintf("%s in Azure %s a public IP with no network security group.", names, agree(n, "has", "have"))
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-NO-NSG",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Virtual machines in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("%s %s exposed directly to the internet without a network security group.", names, agree(n, "is", "are")), svc),
+			BusinessRisk:    "Every listening port on the machine is reachable from the internet without firewall filtering.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Initial Access"},
+			MITRETechniques: []string{"T1595", "T1190"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "No network security group", Sublabel: cloudNames(f, 2, "interface", "interfaces"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Virtual machines in Azure", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Scan public interface directly", Evidence: f.Found, Exploitability: 0.94},
+				{From: vulnID, To: crownID, TechniqueID: "T1190", Label: "Exploit unfiltered listening service", Evidence: fmt.Sprintf("No NSG on %s", names), Exploitability: 0.89},
+			},
+			Steps: []string{
+				nicStep,
+				"An outsider scans every port on the public IP address without any network security group rules blocking them.",
+				"They target any exposed service or weak password to take over the virtual machine.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Attach a network security group to public Azure network interfaces", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"NETWORKINTERFACES\"\n| extend NIC = tostring(column_ifexists(\"Resource\", \"\")), Action = tostring(column_ifexists(\"OperationName\", \"\")), Caller = tostring(column_ifexists(\"callerIpAddress_s\", \"\"))\n| summarize Events=count(), Callers=dcount(Caller) by NIC, Action",
+		})
+	}
+
+	if f, ok := failed["AZ-AKS-API-ACCESS"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 80
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure AKS API server is open to the internet", "Azure AKS API servers are open to the internet")
+		entryID := "entry:cloud:azure-aks-api"
+		vulnID := "vuln:cloud:az-aks-api-access"
+		crownID := "crown:cloud:azure-aks-clusters"
+		aksStep := "One or more AKS clusters expose their Kubernetes API server to the internet without address restrictions."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			aksStep = fmt.Sprintf("The Kubernetes API server on %s is open to the internet without address restrictions.", names)
+		case f.WrongTotal > 0:
+			aksStep = fmt.Sprintf("%s in Azure %s a Kubernetes API server open to the internet.", names, agree(n, "exposes", "expose"))
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-API",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Kubernetes clusters in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("The Kubernetes API server on %s can be reached from any internet address.", names), svc),
+			BusinessRisk:    "Outsiders can probe Kubernetes authentication directly and exploit leaked credentials or cluster vulnerabilities.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Initial Access"},
+			MITRETechniques: []string{"T1595", "T1190"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Unrestricted API server", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Public AKS API server", Sublabel: cloudNames(f, 2, "cluster", "clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Kubernetes clusters in Azure", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Reach public Kubernetes API endpoint", Evidence: f.Found, Exploitability: 0.85},
+				{From: vulnID, To: crownID, TechniqueID: "T1190", Label: "Probe cluster API and credentials", Evidence: fmt.Sprintf("Unrestricted API server on %s", names), Exploitability: 0.80},
+			},
+			Steps: []string{
+				aksStep,
+				"Anyone on the internet can contact the Kubernetes API server directly.",
+				"A leaked kubeconfig, misconfigured role or API server flaw grants access to workloads and secrets inside the cluster.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Restrict Azure AKS API server access to private or trusted networks", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"MANAGEDCLUSTERS\" and Category =~ \"kube-apiserver\"\n| extend Caller = tostring(column_ifexists(\"sourceIPs_s\", \"\")), Log = tostring(column_ifexists(\"log_s\", \"\"))\n| summarize Calls=count() by Caller",
+		})
+	}
+
 	if f, ok := failed["AZ-DISK-PUBLIC"]; ok {
 		n := cloudCount(f)
 		names := cloudNames(f, 3, "managed disk", "managed disks")

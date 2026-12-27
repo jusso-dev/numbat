@@ -130,7 +130,8 @@ func entraAppConsentAndReg(f *facts) assessment {
 func entraGuestRestrictions(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-GUEST-ACCESS", label: "Guest access restrictions"},
-	}, "Microsoft Entra ID: guest accounts use the restricted guest role and invitations are limited to administrators and guest inviters, or turned off.")
+		{area: m365.AreaCrossTenant, checkID: "M365-ENTRA-CROSS-TENANT-B2B", label: "Default inbound cross-tenant B2B collaboration"},
+	}, "Microsoft Entra ID: guest accounts use the restricted guest role, invitations are limited to administrators and guest inviters or turned off, and default inbound B2B collaboration is blocked.")
 }
 
 func entraNoWeakMFAMethods(f *facts) assessment {
@@ -283,17 +284,17 @@ func checkAzureFindings(f *facts, ids []string, topic, passEvidence string) asse
 
 func azurePerimeterAndPublicData(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-DISK-PUBLIC"},
+		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC"},
 		"Azure perimeter and public data",
-		"Azure: no open remote access or database rules, anonymous storage access, anonymous container registry pulls, or public managed disks were found.",
+		"Azure: no open remote access or database rules, unprotected public interfaces, anonymous storage access, anonymous container registry pulls, open AKS API servers, or public managed disks were found.",
 	)
 }
 
 func cloudEncryptionInTransit(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-STORAGE-HTTPS", "AZ-STORAGE-TLS", "AZ-SQL-TLS", "AZ-WEB-HTTPS", "AZ-WEB-TLS", "AZ-WEB-FTPS"},
+		[]string{"AZ-STORAGE-HTTPS", "AZ-STORAGE-TLS", "AZ-SQL-TLS", "AZ-REDIS-SSL", "AZ-REDIS-TLS", "AZ-WEB-HTTPS", "AZ-WEB-TLS", "AZ-WEB-FTPS"},
 		"encryption in transit",
-		"Azure: storage accounts, SQL servers and web apps require encrypted HTTPS or FTPS connections with TLS 1.2 or newer.",
+		"Azure: storage accounts, SQL servers, Redis caches and web apps require encrypted HTTPS, FTPS or SSL connections with TLS 1.2 or newer.",
 	)
 }
 

@@ -65,8 +65,10 @@ func allEightCloudServices() []cloud.Service {
 		makeCloudService(cloud.Azure, "Azure",
 			failFinding("AZ-NETWORK-REMOTE", "A network security group lets the internet reach remote access", "Remove the rule or use Azure Bastion.", "nsg-vm-01"),
 			failFinding("AZ-NETWORK-DATABASE", "A network security group lets the internet reach databases or file shares", "Remove the rule or allow only private servers.", "nsg-db-01"),
+			failFinding("AZ-NETWORK-NO-NSG", "A public network interface has no network security group", "Attach a network security group.", "nic-open-01"),
 			failFinding("AZ-STORAGE-PUBLIC", "Storage accounts allow anonymous access", "Turn off Allow Blob anonymous access.", "acctpublic1", "acctpublic2"),
 			failFinding("AZ-REGISTRY-ANONYMOUS", "Anyone can download container images", "Turn off anonymous pull on the registry.", "acrpublic01"),
+			failFinding("AZ-AKS-API-ACCESS", "AKS API servers are open to the internet", "Restrict AKS API server access.", "aks-open-01"),
 			failFinding("AZ-DISK-PUBLIC", "Managed disks allow public network access", "Turn off public access on the disk.", "vm-data-01"),
 			failFinding("AZ-ACCESS-APPS", "An app is an owner of a subscription", "Give the app a smaller role.", "Production"),
 		),
@@ -210,8 +212,10 @@ func TestCloudAttackPathsDiscoverAllEightAndProveFixes(t *testing.T) {
 	want := map[string]string{
 		"AP-CLOUD-AZURE-NET-REMOTE":     "internet",
 		"AP-CLOUD-AZURE-NET-DB":         "internet",
+		"AP-CLOUD-AZURE-NO-NSG":         "internet",
 		"AP-CLOUD-AZURE-STORAGE-PUBLIC": "internet",
 		"AP-CLOUD-AZURE-ACR-PUBLIC":     "internet",
+		"AP-CLOUD-AZURE-AKS-API":        "internet",
 		"AP-CLOUD-AZURE-DISK-PUBLIC":    "internet",
 		"AP-CLOUD-AZURE-OWNER-APP":      "cloud_identity",
 		"AP-CLOUD-DEVOPS-PUBLIC":        "internet",
@@ -292,7 +296,7 @@ func TestCloudAttackPathsDiscoverAllEightAndProveFixes(t *testing.T) {
 
 func TestCloudNonFailStatusesAndDisconnectedServicesEmitNothing(t *testing.T) {
 	checkIDs := []string{
-		"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-DISK-PUBLIC", "AZ-ACCESS-APPS",
+		"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC", "AZ-ACCESS-APPS",
 		"DO-PROJECT-PUBLIC", "DO-REPO-REVIEW", "DO-REPO-RESET-VOTES", "DO-CONNECTION-OPEN", "DO-PIPELINE-FORKS", "DO-VARIABLES-SECRET",
 		"AT-JIRA-PROJECTS", "AT-CONFLUENCE-SPACES", "AT-JIRA-PEOPLE", "AT-JIRA-FILTERS", "AT-JIRA-DASHBOARDS", "AT-JIRA-WRITE",
 	}
@@ -508,6 +512,12 @@ func TestDemoEstateWithSampleCloudMaintainsSeverityInvariants(t *testing.T) {
 	}
 	if found["AP-CLOUD-AZURE-DISK-PUBLIC"] {
 		t.Errorf("sample Azure managed disks do not allow public access, so AP-CLOUD-AZURE-DISK-PUBLIC must not appear")
+	}
+	if found["AP-CLOUD-AZURE-NO-NSG"] {
+		t.Errorf("sample Azure public NIC sits behind a subnet NSG, so AP-CLOUD-AZURE-NO-NSG must not appear")
+	}
+	if found["AP-CLOUD-AZURE-AKS-API"] {
+		t.Errorf("sample Azure AKS cluster is private, so AP-CLOUD-AZURE-AKS-API must not appear")
 	}
 	if s := res.Summary; s.CriticalPaths*2 > s.TotalPaths || s.MediumPaths == 0 {
 		t.Errorf("severity distribution leaves too little room for critical paths: %+v", s)
