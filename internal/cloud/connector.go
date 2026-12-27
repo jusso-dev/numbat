@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -14,11 +16,38 @@ import (
 // ErrNotConnected means that nobody has connected any of these services.
 var ErrNotConnected = errors.New("no cloud service is connected. The guide to configuration says how")
 
+// Config says which services are connected.
+type Config struct {
+	Azure     AzureConfig
+	Atlassian AtlassianConfig
+}
+
+// source is a service that Numbat knows how to read.
+type source struct {
+	id, name  string
+	connected func(Config) bool
+	read      func(context.Context, *Connector) (*Snapshot, error)
+	sample    func(time.Time) *Snapshot
+}
+
+var sources = []source{
+	{Azure, "Azure", func(c Config) bool { return c.Azure.configured() }, func(ctx context.Context, c *Connector) (*Snapshot, error) {
+		ask, err := c.config.Azure.querier(ctx, c.client)
+		if err != nil {
+			return nil, err
+		}
+		return readAzure(ctx, ask, c.now())
+	}, sampleAzure},
+	{Atlassian, "Jira and Confluence", func(c Config) bool { return c.Atlassian.Site != "" }, func(ctx context.Context, c *Connector) (*Snapshot, error) {
+		return readAtlassian(ctx, c.client, c.config.Atlassian.Site, c.now())
+	}, sampleAtlassian},
+}
+
 // Connector reads the services that somebody has connected, and keeps what it found.
 type Connector struct {
 	store  *store.Store
 	client *http.Client
-	azure  AzureConfig
+	config Config
 	sample bool
 	now    func() time.Time
 
@@ -27,9 +56,10 @@ type Connector struct {
 	failed  map[string]string
 }
 
-// NewConnector connects Azure, if it has a sign-in.
-func NewConnector(st *store.Store, azure AzureConfig) *Connector {
-	return &Connector{store: st, azure: azure, client: &http.Client{Timeout: time.Minute}, now: time.Now, failed: map[string]string{}}
+// NewConnector connects the services that have been configured.
+func NewConnector(st *store.Store, config Config) *Connector {
+	client := &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &Connector{store: st, config: config, client: client, now: time.Now, failed: map[string]string{}}
 }
 
 // UseSample shows the sample organisation, and never connects to anything.
@@ -46,7 +76,9 @@ type Service struct {
 }
 
 // Live reports whether there is anything real to read.
-func (c *Connector) Live() bool { return !c.sample && c.azure.configured() }
+func (c *Connector) Live() bool {
+	return !c.sample && slices.ContainsFunc(sources, func(s source) bool { return s.connected(c.config) })
+}
 
 // Due reports whether a service was last read longer ago than this.
 func (c *Connector) Due(ctx context.Context, now time.Time, every time.Duration) bool {
@@ -64,54 +96,62 @@ func (c *Connector) Due(ctx context.Context, now time.Time, every time.Duration)
 
 // Services lists every service, with what was found the last time.
 func (c *Connector) Services(ctx context.Context) ([]Service, error) {
-	azure := Service{ID: Azure, Name: "Azure", Connected: c.sample || c.azure.configured()}
-	if c.sample {
-		azure.Snapshot = sampleAzure(c.now())
-		return []Service{azure}, nil
-	}
-	raw, err := c.store.CloudSnapshot(ctx, Azure)
-	if err != nil {
-		return nil, err
-	}
-	if raw != "" {
-		var snap Snapshot
-		if err := json.Unmarshal([]byte(raw), &snap); err != nil {
+	out := make([]Service, 0, len(sources))
+	for _, src := range sources {
+		s := Service{ID: src.id, Name: src.name, Connected: c.sample || src.connected(c.config)}
+		if c.sample {
+			s.Snapshot = src.sample(c.now())
+			out = append(out, s)
+			continue
+		}
+		raw, err := c.store.CloudSnapshot(ctx, src.id)
+		if err != nil {
 			return nil, err
 		}
-		azure.Snapshot = &snap
+		if raw != "" {
+			var snap Snapshot
+			if err := json.Unmarshal([]byte(raw), &snap); err != nil {
+				return nil, err
+			}
+			s.Snapshot = &snap
+		}
+		c.stateMu.Lock()
+		s.Problem = c.failed[src.id]
+		c.stateMu.Unlock()
+		out = append(out, s)
 	}
-	c.stateMu.Lock()
-	azure.Problem = c.failed[Azure]
-	c.stateMu.Unlock()
-	return []Service{azure}, nil
+	return out, nil
 }
 
-// Sync reads every connected service again. If that fails, what was found before is kept.
+// Sync reads every connected service again. If one fails, what was found in it before is kept, and the others are still read.
 func (c *Connector) Sync(ctx context.Context) error {
 	if c.sample {
 		return nil
 	}
-	if !c.azure.configured() {
+	if !c.Live() {
 		return ErrNotConnected
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	err := c.syncAzure(ctx)
-	c.stateMu.Lock()
-	defer c.stateMu.Unlock()
-	delete(c.failed, Azure)
-	if err != nil {
-		c.failed[Azure] = err.Error()
+	var failed []error
+	for _, src := range sources {
+		if !src.connected(c.config) {
+			continue
+		}
+		err := c.syncOne(ctx, src)
+		c.stateMu.Lock()
+		delete(c.failed, src.id)
+		if err != nil {
+			c.failed[src.id] = err.Error()
+			failed = append(failed, fmt.Errorf("%s: %w", src.name, err))
+		}
+		c.stateMu.Unlock()
 	}
-	return err
+	return errors.Join(failed...)
 }
 
-func (c *Connector) syncAzure(ctx context.Context) error {
-	ask, err := c.azure.querier(ctx, c.client)
-	if err != nil {
-		return err
-	}
-	snap, err := readAzure(ctx, ask, c.now())
+func (c *Connector) syncOne(ctx context.Context, src source) error {
+	snap, err := src.read(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -119,5 +159,5 @@ func (c *Connector) syncAzure(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.store.SaveCloudSnapshot(ctx, Azure, snap.SyncedAt, string(raw))
+	return c.store.SaveCloudSnapshot(ctx, src.id, snap.SyncedAt, string(raw))
 }

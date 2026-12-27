@@ -208,6 +208,10 @@ func main() {
 		ClientSecret: os.Getenv("NUMBAT_GRAPH_CLIENT_SECRET"),
 	})
 	m365Conn.SetDemoMode(*demoMode)
+	atlassian, err := cloud.ParseAtlassianSite(os.Getenv("NUMBAT_ATLASSIAN_SITE"))
+	if err != nil {
+		log.Fatalf("NUMBAT_ATLASSIAN_SITE: %v", err)
+	}
 	var azure cloud.AzureConfig
 	if envBool("NUMBAT_AZURE", false) {
 		azure = cloud.AzureConfig{TenantID: os.Getenv("NUMBAT_GRAPH_TENANT_ID"), ClientID: os.Getenv("NUMBAT_GRAPH_CLIENT_ID"), ClientSecret: os.Getenv("NUMBAT_GRAPH_CLIENT_SECRET")}
@@ -215,7 +219,7 @@ func main() {
 			log.Fatal("NUMBAT_AZURE needs the app registration for Microsoft 365 as well: NUMBAT_GRAPH_TENANT_ID, NUMBAT_GRAPH_CLIENT_ID and NUMBAT_GRAPH_CLIENT_SECRET")
 		}
 	}
-	cloudConn := cloud.NewConnector(st, azure)
+	cloudConn := cloud.NewConnector(st, cloud.Config{Azure: azure, Atlassian: atlassian})
 	if *demoMode {
 		cloudConn.UseSample()
 	}

@@ -55,3 +55,18 @@ func sampleAzure(now time.Time) *Snapshot {
 	}
 	return &Snapshot{Service: Azure, Mode: "sample", SyncedAt: now.UTC(), Scope: []string{"Development", "Production"}, Findings: d.findings(), Advice: d.advice()}
 }
+
+// sampleAtlassian is the Jira and Confluence of the sample organisation.
+func sampleAtlassian(now time.Time) *Snapshot {
+	const nothing = "Numbat asked without signing in, and got nothing."
+	may := func(c Check) Finding {
+		return Finding{Check: c, Status: Pass, Found: "Jira says that strangers may not.", Wrong: []Resource{}, Unsure: []Resource{}}
+	}
+	return &Snapshot{Service: Atlassian, Mode: "sample", SyncedAt: now.UTC(), Scope: []string{"southerncross.atlassian.example"}, Advice: []Advice{}, Findings: []Finding{
+		exposed(jiraProjects, nil, nil, 0, nothing),
+		exposed(jiraFilters, nil, []Resource{{ID: "10021", Name: "Open incidents, all teams", Note: "It belongs to Liam Callaghan"}}, 1, nothing),
+		exposed(jiraDashboards, nil, nil, 0, nothing),
+		may(jiraPeople), may(jiraWrite),
+		exposed(confluenceSpaces, nil, []Resource{{ID: "98311", Name: "IT operations runbooks", Where: "ITOPS"}, {ID: "98440", Name: "Grants program", Where: "GRANTS"}}, 2, nothing),
+	}}
+}

@@ -34,3 +34,19 @@ It also lists what Defender for Cloud itself recommends.
 - **Rules for the network are read in order.** Azure uses the first one that fits, so a rule that blocks can come before one that allows. A security group that nothing uses opens nothing.
 - **If Numbat cannot see a single subscription, it says so.** It does not show an empty list as good news.
 - Firewall rules inside SQL servers, and rules of Azure Firewall, are not read. A server that is shown as open to the internet can still have those in front of it.
+
+## Jira and Confluence
+
+Set `NUMBAT_ATLASSIAN_SITE` to the address of your site, such as `https://agency.atlassian.net`, and restart the server. Allow HTTPS to that address.
+
+There is no account and no token. Numbat asks **without signing in**, once a day, and reports what it gets, because anybody on the internet gets the same:
+
+- Projects, saved searches and dashboards in Jira
+- Whether strangers can look up your staff, create work items or add comments
+- Spaces in Confluence
+
+It only reads names. It does not open work items or pages.
+
+- **Jira says that it answers these questions without a sign-in**, so getting nothing means that nothing is open.
+- **Confluence does not say that.** A list of spaces is proof that they are public. If it asks for a sign-in, Numbat shows the result as not known, and tells you how to look yourself.
+- If your site only accepts some networks, strangers elsewhere may see less than Numbat does.

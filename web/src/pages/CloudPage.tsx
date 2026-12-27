@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useCapped } from '../components/capped'
 import { Loading } from '../components/Loading'
 import { PageActions } from '../components/PageActions'
@@ -10,6 +10,22 @@ import type { CloudFinding, CloudResource, CloudService, Principal } from '../li
 
 const RANK = { critical: 0, high: 1, medium: 2, low: 3 }
 const TONE = { critical: 'red', high: 'amber', medium: 'slate', low: 'slate' } as const
+const code = 'font-mono text-xs text-ink'
+/** What each service can be checked for, and how to begin. */
+const CONNECT: Record<string, ReactNode> = {
+  azure: (
+    <>
+      Numbat can look for open networks, public storage, too many owners and Defender plans that are off. It only reads. Give the app that you use for Microsoft 365 the Reader role in Azure, set{' '}
+      <code className={code}>NUMBAT_AZURE=true</code>, and restart the server.
+    </>
+  ),
+  atlassian: (
+    <>
+      Numbat can find what anybody on the internet can see in Jira and Confluence. It asks without signing in, so it needs no account. Set <code className={code}>NUMBAT_ATLASSIAN_SITE</code> to your
+      address, such as <code className={code}>https://agency.atlassian.net</code>, and restart the server.
+    </>
+  ),
+}
 const heading = 'text-base font-semibold text-ink'
 
 function Resources({ list, total, title }: { list: CloudResource[]; total: number; title: string }) {
@@ -78,7 +94,7 @@ function Results({ service }: { service: CloudService }) {
           {service.name}: {checked === 0 ? 'nothing could be checked' : failed.length === 0 ? `all ${checked} checks pass` : `${failed.length} of ${checked} checks need attention`}
         </h2>
         <p className="mt-0.5 text-ink-2">
-          {snap.scope.length > 3 ? plural(snap.scope.length, 'subscription') : snap.scope.join(', ')}. Read {formatShortDate(snap.synced_at)}.
+          {snap.scope.length > 3 ? `${snap.scope.slice(0, 3).join(', ')} and ${formatNumber(snap.scope.length - 3)} more` : snap.scope.join(', ')}. Read {formatShortDate(snap.synced_at)}.
         </p>
       </div>
       {failed.length > 0 && <Rows list={failed} />}
@@ -165,10 +181,7 @@ export function CloudPage({ principal }: { principal: Principal }) {
         {services.filter((s) => !s.connected).map((s) => (
           <section key={s.id} className="panel max-w-2xl p-5 text-sm">
             <h2 className={heading}>{s.name} is not connected</h2>
-            <p className="mt-2 text-ink-2">
-              Numbat can look for open networks, public storage, too many owners and Defender plans that are off. It only reads. Give the app that you use for Microsoft 365 the Reader role in
-              Azure, set <code className="font-mono text-xs text-ink">NUMBAT_AZURE=true</code>, and restart the server.
-            </p>
+            <p className="mt-2 text-ink-2">{CONNECT[s.id]}</p>
           </section>
         ))}
       </div>

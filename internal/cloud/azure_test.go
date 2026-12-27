@@ -224,11 +224,11 @@ func TestAFailedReadingKeepsTheLastOne(t *testing.T) {
 	}
 	defer st.Close()
 	f := newFakeAzure(t)
-	c := NewConnector(st, AzureConfig{TenantID: "t", ClientID: "c", ClientSecret: "right", AuthorityURL: f.URL, ManagementURL: f.URL})
+	c := NewConnector(st, Config{Azure: AzureConfig{TenantID: "t", ClientID: "c", ClientSecret: "right", AuthorityURL: f.URL, ManagementURL: f.URL}})
 	azure := func() Service {
 		t.Helper()
 		s, err := c.Services(context.Background())
-		if err != nil || len(s) != 1 {
+		if err != nil || len(s) != 2 || s[0].ID != Azure || s[1].Connected {
 			t.Fatalf("%v, %d services", err, len(s))
 		}
 		return s[0]
@@ -242,23 +242,23 @@ func TestAFailedReadingKeepsTheLastOne(t *testing.T) {
 	if s := azure(); s.Snapshot == nil || s.Problem != "" || c.Due(t.Context(), time.Now(), time.Hour) || !c.Due(t.Context(), time.Now().Add(2*time.Hour), time.Hour) {
 		t.Errorf("%+v", s)
 	}
-	c.azure.ClientSecret = "expired"
+	c.config.Azure.ClientSecret = "expired"
 	if err := c.Sync(t.Context()); err == nil {
 		t.Error("it said that it worked")
 	}
 	if s := azure(); s.Snapshot == nil || !strings.Contains(s.Problem, "sign-in") {
 		t.Errorf("%+v", s)
 	}
-	if err := NewConnector(st, AzureConfig{}).Sync(t.Context()); !errors.Is(err, ErrNotConnected) {
+	if err := NewConnector(st, Config{}).Sync(t.Context()); !errors.Is(err, ErrNotConnected) {
 		t.Error(err)
 	}
 }
 
 func TestTheSampleShowsEveryKindOfResult(t *testing.T) {
 	seen := map[string]int{}
-	for _, f := range sampleAzure(time.Now()).Findings {
+	for _, f := range append(sampleAzure(time.Now()).Findings, sampleAtlassian(time.Now()).Findings...) {
 		seen[f.Status]++
-		if f.Title == "" || f.Problem == "" || f.Why == "" || f.Fix == "" || !strings.HasPrefix(f.Learn, "https://learn.microsoft.com/") || !slices.Contains([]string{"critical", "high", "medium", "low"}, f.Severity) {
+		if f.Title == "" || f.Problem == "" || f.Why == "" || f.Fix == "" || !strings.HasPrefix(f.Learn, "https://learn.microsoft.com/") && !strings.HasPrefix(f.Learn, "https://support.atlassian.com/") || !slices.Contains([]string{"critical", "high", "medium", "low"}, f.Severity) {
 			t.Errorf("%s says too little: %+v", f.ID, f.Check)
 		}
 	}

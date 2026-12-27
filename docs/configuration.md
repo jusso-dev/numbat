@@ -54,6 +54,7 @@ Nothing is contacted unless you configure it. The one exception is a scan you st
 | `NUMBAT_CA_CERT` | | Extra certificate authority (PEM file) to trust for Entra ID sign-in and vulnerability data downloads |
 | `NUMBAT_GRAPH_TENANT_ID`, `NUMBAT_GRAPH_CLIENT_ID` | | App registration for Microsoft 365. See [permissions](azure-container-apps.md) |
 | `NUMBAT_GRAPH_CLIENT_SECRET` | | **Secret.** Client secret for Microsoft 365 |
+| `NUMBAT_ATLASSIAN_SITE` | | [Check what strangers can see in Jira and Confluence](cloud-settings.md#jira-and-confluence), such as `https://agency.atlassian.net`. No sign-in is needed |
 | `NUMBAT_AZURE` | `false` | [Check how Azure is set up](cloud-settings.md#azure), with the same app registration |
 | `NUMBAT_ENTRA_AUTHORITY_HOST` | `https://login.microsoftonline.com` | Change this for a national cloud |
 | `NUMBAT_ALERT_HMAC_SECRET` | | **Secret.** Signs outgoing webhooks, so the receiver can check they came from Numbat |
