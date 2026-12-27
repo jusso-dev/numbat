@@ -27,6 +27,10 @@ var azureAreas = []azureArea{
 	{"managed disks", "resources | where type =~ 'microsoft.compute/disks' | project " + thisResource + ", netPolicy = tostring(properties.networkAccessPolicy)"},
 	{"network security groups", "resources | where type =~ 'microsoft.network/networksecuritygroups' | project " + thisResource +
 		", rules = properties.securityRules, used = coalesce(array_length(properties.networkInterfaces), 0) + coalesce(array_length(properties.subnets), 0) > 0"},
+	{"network interfaces", "resources | where type =~ 'microsoft.network/networkinterfaces' | project " + thisResource +
+		", nsg = tostring(properties.networkSecurityGroup.id), ipConfigs = properties.ipConfigurations"},
+	{"virtual networks", "resources | where type =~ 'microsoft.network/virtualnetworks' | project " + thisResource +
+		", subnets = properties.subnets"},
 	{"key vaults", "resources | where type =~ 'microsoft.keyvault/vaults' | project " + thisResource +
 		", purge = properties.enablePurgeProtection, softDelete = properties.enableSoftDelete, rbac = properties.enableRbacAuthorization, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"SQL servers", "resources | where type =~ 'microsoft.sql/servers' | project " + thisResource +
@@ -35,8 +39,12 @@ var azureAreas = []azureArea{
 		", network = tostring(properties.network.publicNetworkAccess)"},
 	{"Cosmos DB accounts", "resources | where type =~ 'microsoft.documentdb/databaseaccounts' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableLocalAuth"},
+	{"Redis caches", "resources | where type =~ 'microsoft.cache/redis' | project " + thisResource +
+		", nonSSL = properties.enableNonSslPort, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
 		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled"},
+	{"AKS clusters", "resources | where type =~ 'microsoft.containerservice/managedclusters' | project " + thisResource +
+		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges"},
 	{"web apps", "resources | where type =~ 'microsoft.web/sites' | project " + thisResource +
 		", https = properties.httpsOnly, tls = tostring(properties.siteConfig.minTlsVersion), ftps = tostring(properties.siteConfig.ftpsState)"},
 	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
@@ -75,8 +83,14 @@ type azureRow struct {
 	Network          string `json:"network"`
 	Fallback         string `json:"fallback"`
 
-	Used  *bool       `json:"used"`
-	Rules []azureRule `json:"rules"`
+	Used           *bool            `json:"used"`
+	Rules          []azureRule      `json:"rules"`
+	NSG            string           `json:"nsg"`
+	IPConfigs      *[]azureIPConfig `json:"ipConfigs"`
+	Subnets        []azureSubnet    `json:"subnets"`
+	NonSSL         *bool            `json:"nonSSL"`
+	PrivateCluster *bool            `json:"privateCluster"`
+	AuthRanges     []string         `json:"authRanges"`
 
 	Role  string `json:"role"`
 	Scope string `json:"scope"`
@@ -91,6 +105,26 @@ type azureRow struct {
 	Title     string `json:"title"`
 	Severity  string `json:"severity"`
 	Resources int    `json:"resources"`
+}
+
+type azureIPConfig struct {
+	Properties struct {
+		Subnet struct {
+			ID string `json:"id"`
+		} `json:"subnet"`
+		PublicIPAddress struct {
+			ID string `json:"id"`
+		} `json:"publicIPAddress"`
+	} `json:"properties"`
+}
+
+type azureSubnet struct {
+	ID         string `json:"id"`
+	Properties struct {
+		NetworkSecurityGroup struct {
+			ID string `json:"id"`
+		} `json:"networkSecurityGroup"`
+	} `json:"properties"`
 }
 
 type azureRule struct {
@@ -289,9 +323,54 @@ func (d *azureData) findings() []Finding {
 			return wrong, d.at(r, strings.Join(ways, "; "))
 		})
 	}
+	subnetSeen := map[string]bool{}
+	subnetNSG := map[string]bool{}
+	for _, vnet := range d.rows["virtual networks"] {
+		for _, sub := range vnet.Subnets {
+			id := strings.ToLower(strings.TrimSpace(sub.ID))
+			if id == "" {
+				continue
+			}
+			subnetSeen[id] = true
+			if strings.TrimSpace(sub.Properties.NetworkSecurityGroup.ID) != "" {
+				subnetNSG[id] = true
+			}
+		}
+	}
 	out := []Finding{
 		groups(remoteAccess, remotePorts),
 		groups(databasePorts, dataPorts),
+		look(nicNoNSG, "network interface", "network interfaces", func(r azureRow) (verdict, Resource) {
+			if r.IPConfigs == nil {
+				return unsure, d.at(r, "IP configurations were not returned")
+			}
+			var publicSubs []string
+			for _, c := range *r.IPConfigs {
+				if strings.TrimSpace(c.Properties.PublicIPAddress.ID) != "" {
+					publicSubs = append(publicSubs, strings.ToLower(strings.TrimSpace(c.Properties.Subnet.ID)))
+				}
+			}
+			if len(publicSubs) == 0 || strings.TrimSpace(r.NSG) != "" {
+				return good, Resource{}
+			}
+			if d.failed["virtual networks"] != nil {
+				return unsure, d.at(r, "Subnets could not be read to check for a network security group")
+			}
+			unknown := false
+			for _, subID := range publicSubs {
+				if subID == "" || !subnetSeen[subID] {
+					unknown = true
+					continue
+				}
+				if !subnetNSG[subID] {
+					return wrong, d.at(r, "Public IP has no network security group on the interface or subnet")
+				}
+			}
+			if unknown {
+				return unsure, d.at(r, "Subnet could not be checked for a network security group")
+			}
+			return good, Resource{}
+		}),
 		// An older account can allow it and not say so. Microsoft's own script lists those with the open ones.
 		storage(storagePublic, func(r azureRow) (verdict, Resource) { return d.must(r.Public, false, unsure, r, "") }),
 		storage(storageHTTPS, func(r azureRow) (verdict, Resource) { return d.must(r.HTTPS, true, unsure, r, "") }),
@@ -328,8 +407,44 @@ func (d *azureData) findings() []Finding {
 		look(cosmosKeys, "Cosmos DB account", "Cosmos DB accounts", func(r azureRow) (verdict, Resource) {
 			return d.must(r.DisableLocalAuth, true, unsure, r, "Account master keys can still be used")
 		}),
+		look(redisSSL, "Redis cache", "Redis caches", func(r azureRow) (verdict, Resource) {
+			return d.must(r.NonSSL, false, unsure, r, "Unencrypted port 6379 is open")
+		}),
+		look(redisTLS, "Redis cache", "Redis caches", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1"}, r)
+		}),
+		look(redisNetwork, "Redis cache", "Redis caches", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
 		look(registryAnonymous, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Anonymous, false, unsure, r, "") }),
 		look(registryAdmin, "container registry", "container registries", func(r azureRow) (verdict, Resource) { return d.must(r.Admin, false, unsure, r, "") }),
+		look(aksRBAC, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			return d.must(r.RBAC, true, unsure, r, "Kubernetes RBAC is off")
+		}),
+		look(aksLocalAccounts, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local cluster admin accounts are still enabled")
+		}),
+		look(aksAPIAccess, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			if r.PrivateCluster != nil && *r.PrivateCluster {
+				return good, Resource{}
+			}
+			if len(r.AuthRanges) > 0 {
+				for _, raw := range r.AuthRanges {
+					s := strings.TrimSpace(raw)
+					if s == "0.0.0.0/0" || s == "::/0" {
+						return wrong, d.at(r, "Authorized IP ranges allow all internet addresses")
+					}
+					if p, err := netip.ParsePrefix(s); err == nil && p.Bits() == 0 {
+						return wrong, d.at(r, "Authorized IP ranges allow all internet addresses")
+					}
+				}
+				return good, Resource{}
+			}
+			if r.PrivateCluster != nil && !*r.PrivateCluster {
+				return wrong, d.at(r, "Public API server has no authorized IP ranges")
+			}
+			return unsure, d.at(r, "")
+		}),
 		look(webHTTPS, "web app", "web apps", func(r azureRow) (verdict, Resource) { return d.must(r.HTTPS, true, unsure, r, "") }),
 		look(webTLS, "web app", "web apps", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1"}, r)

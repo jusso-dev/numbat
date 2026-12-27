@@ -104,7 +104,7 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 	rule := func(access string, priority int, source, port, more string) string {
 		return fmt.Sprintf(`{"name":"r%d","properties":{"access":%q,"direction":"Inbound","protocol":"Tcp","priority":%d,"sourceAddressPrefix":%q,"destinationPortRange":%q%s}}`, priority, access, priority, source, port, more)
 	}
-	const storage, disks, groups, vaults, sql, ossdb, cosmos, registries, web = "microsoft.storage/storageaccounts", "microsoft.compute/disks", "microsoft.network/networksecuritygroups", "microsoft.keyvault/vaults", "microsoft.sql/servers", "microsoft.dbforpostgresql/flexibleservers", "microsoft.documentdb/databaseaccounts", "microsoft.containerregistry/registries", "microsoft.web/sites"
+	const storage, disks, groups, nics, vaults, sql, ossdb, cosmos, redis, registries, aks, web = "microsoft.storage/storageaccounts", "microsoft.compute/disks", "microsoft.network/networksecuritygroups", "microsoft.network/networkinterfaces", "microsoft.keyvault/vaults", "microsoft.sql/servers", "microsoft.dbforpostgresql/flexibleservers", "microsoft.documentdb/databaseaccounts", "microsoft.cache/redis", "microsoft.containerregistry/registries", "microsoft.containerservice/managedclusters", "microsoft.web/sites"
 	for name, c := range map[string]struct{ kind, row, check, want string }{
 		"anonymous access is allowed":            {storage, `,"public":true`, storagePublic.ID, Fail},
 		"it is not":                              {storage, `,"public":false`, storagePublic.ID, Pass},
@@ -173,6 +173,30 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 		"cosmos keys enabled fails":              {cosmos, `,"disableLocalAuth":false`, cosmosKeys.ID, Fail},
 		"cosmos keys null is unknown":            {cosmos, `,"disableLocalAuth":null`, cosmosKeys.ID, NotKnown},
 		"cosmos keys omitted is unknown":         {cosmos, ``, cosmosKeys.ID, NotKnown},
+		"redis ssl port closed passes":           {redis, `,"nonSSL":false`, redisSSL.ID, Pass},
+		"redis ssl port open fails":              {redis, `,"nonSSL":true`, redisSSL.ID, Fail},
+		"redis ssl port omitted is unknown":      {redis, ``, redisSSL.ID, NotKnown},
+		"redis TLS 1.2 passes":                   {redis, `,"tls":"1.2"`, redisTLS.ID, Pass},
+		"redis TLS 1.0 fails":                    {redis, `,"tls":"1.0"`, redisTLS.ID, Fail},
+		"redis TLS omitted is unknown":           {redis, ``, redisTLS.ID, NotKnown},
+		"redis network Disabled passes":          {redis, `,"network":"Disabled"`, redisNetwork.ID, Pass},
+		"redis network Enabled fails":            {redis, `,"network":"Enabled"`, redisNetwork.ID, Fail},
+		"redis network omitted is unknown":       {redis, ``, redisNetwork.ID, NotKnown},
+		"aks rbac enabled passes":                {aks, `,"rbac":true`, aksRBAC.ID, Pass},
+		"aks rbac disabled fails":                {aks, `,"rbac":false`, aksRBAC.ID, Fail},
+		"aks rbac omitted is unknown":            {aks, ``, aksRBAC.ID, NotKnown},
+		"aks local accounts disabled passes":     {aks, `,"disableLocalAuth":true`, aksLocalAccounts.ID, Pass},
+		"aks local accounts enabled fails":       {aks, `,"disableLocalAuth":false`, aksLocalAccounts.ID, Fail},
+		"aks local accounts omitted is unknown":  {aks, ``, aksLocalAccounts.ID, NotKnown},
+		"aks private cluster passes":             {aks, `,"privateCluster":true`, aksAPIAccess.ID, Pass},
+		"aks restricted ranges pass":             {aks, `,"privateCluster":false,"authRanges":["203.0.113.0/24"]`, aksAPIAccess.ID, Pass},
+		"aks open ranges fail":                   {aks, `,"privateCluster":false,"authRanges":["0.0.0.0/0"]`, aksAPIAccess.ID, Fail},
+		"aks public no ranges fails":             {aks, `,"privateCluster":false`, aksAPIAccess.ID, Fail},
+		"aks api access omitted is unknown":      {aks, ``, aksAPIAccess.ID, NotKnown},
+		"nic no public ip passes":                {nics, `,"ipConfigs":[{"properties":{"subnet":{"id":"/sub/s1"}}}]`, nicNoNSG.ID, Pass},
+		"nic with own nsg passes":                {nics, `,"nsg":"/nsg/1","ipConfigs":[{"properties":{"publicIPAddress":{"id":"/pip/1"},"subnet":{"id":"/sub/s1"}}}]`, nicNoNSG.ID, Pass},
+		"nic omitted ipConfigs is unknown":       {nics, ``, nicNoNSG.ID, NotKnown},
+		"nic public missing subnet is unknown":   {nics, `,"ipConfigs":[{"properties":{"publicIPAddress":{"id":"/pip/1"},"subnet":{"id":"/subscriptions/other/subnet/s1"}}}]`, nicNoNSG.ID, NotKnown},
 		"a vault without networks":               {vaults, `,"network":"","fallback":""`, vaultNetwork.ID, Fail},
 		"a vault with networks":                  {vaults, `,"network":"Enabled","fallback":"Deny"`, vaultNetwork.ID, Pass},
 		"SQL passwords":                          {sql, `,"entra":null`, sqlEntra.ID, Fail},
@@ -262,6 +286,8 @@ func TestWhatCannotBeReadIsNotGood(t *testing.T) {
 	f.fails["microsoft.storage/storageaccounts"] = http.StatusForbidden
 	f.fails["microsoft.dbforpostgresql/flexibleservers"] = http.StatusForbidden
 	f.fails["microsoft.documentdb/databaseaccounts"] = http.StatusForbidden
+	f.fails["microsoft.cache/redis"] = http.StatusForbidden
+	f.fails["microsoft.containerservice/managedclusters"] = http.StatusForbidden
 	f.rows["microsoft.web/sites"] = `{"name":"a","subscription":"s1","https":true}` + "\n" + `{"name":"b","subscription":"s1","https":false}`
 	f.rows["microsoft.security/pricings"] = `{"name":"AppServices","subscription":"s1","tier":"Free"}`
 	snap, err := f.read(t, "right")
@@ -271,13 +297,31 @@ func TestWhatCannotBeReadIsNotGood(t *testing.T) {
 	if got := result(t, snap, storagePublic.ID); got.Status != NotKnown || !strings.Contains(got.Found, "not allowed to read") || snap.Unread["storage accounts"] == "" {
 		t.Errorf("%+v, %v", got, snap.Unread)
 	}
-	for _, id := range []string{ossDBNetwork.ID, cosmosNetwork.ID, cosmosKeys.ID} {
+	for _, id := range []string{ossDBNetwork.ID, cosmosNetwork.ID, cosmosKeys.ID, redisSSL.ID, redisTLS.ID, redisNetwork.ID, aksRBAC.ID, aksLocalAccounts.ID, aksAPIAccess.ID} {
 		if got := result(t, snap, id); got.Status != NotKnown {
 			t.Errorf("%s on forbidden query: %+v", id, got)
 		}
 	}
 	delete(f.fails, "microsoft.dbforpostgresql/flexibleservers")
 	delete(f.fails, "microsoft.documentdb/databaseaccounts")
+	delete(f.fails, "microsoft.cache/redis")
+	delete(f.fails, "microsoft.containerservice/managedclusters")
+
+	// Public NIC subnet NSG correlation (protected vs unprotected vs unreadable VNets).
+	nicTest := newFakeAzure(t)
+	nicTest.rows["microsoft.network/virtualnetworks"] = `{"name":"vnet","subscription":"s1","subnets":[{"id":"/sub/protected","properties":{"networkSecurityGroup":{"id":"/nsg/1"}}},{"id":"/sub/open","properties":{}}]}`
+	nicTest.rows["microsoft.network/networkinterfaces"] = `{"name":"nic-ok","group":"rg","subscription":"s1","ipConfigs":[{"properties":{"publicIPAddress":{"id":"/pip/1"},"subnet":{"id":"/SUB/PROTECTED"}}}]}`
+	if s, err := nicTest.read(t, "right"); err != nil || result(t, s, nicNoNSG.ID).Status != Pass {
+		t.Errorf("protected subnet should pass: %v %+v", err, s)
+	}
+	nicTest.rows["microsoft.network/networkinterfaces"] = `{"name":"nic-bad","group":"rg","subscription":"s1","ipConfigs":[{"properties":{"publicIPAddress":{"id":"/pip/1"},"subnet":{"id":"/sub/open"}}}]}`
+	if s, err := nicTest.read(t, "right"); err != nil || result(t, s, nicNoNSG.ID).Status != Fail {
+		t.Errorf("unprotected subnet should fail: %v %+v", err, s)
+	}
+	nicTest.fails["microsoft.network/virtualnetworks"] = http.StatusForbidden
+	if s, err := nicTest.read(t, "right"); err != nil || result(t, s, nicNoNSG.ID).Status != NotKnown {
+		t.Errorf("forbidden vnets should be not_known: %v %+v", err, s)
+	}
 	if got := result(t, snap, webHTTPS.ID); got.LookedAt != 2 || got.WrongTotal != 1 {
 		t.Errorf("the second page is missing: %+v", got)
 	}

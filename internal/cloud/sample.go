@@ -12,6 +12,12 @@ func sampleAzure(now time.Time) *Snapshot {
 		r.Properties.Access, r.Properties.Direction, r.Properties.Protocol, r.Properties.Source, r.Properties.Port, r.Properties.Priority = access, "Inbound", "Tcp", source, port, priority
 		return r
 	}
+	subnetWeb := azureSubnet{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Network/virtualNetworks/vnet-prod/subnets/web"}
+	subnetWeb.Properties.NetworkSecurityGroup.ID = "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Network/networkSecurityGroups/nsg-web"
+	nicCfg := azureIPConfig{}
+	nicCfg.Properties.Subnet.ID = subnetWeb.ID
+	nicCfg.Properties.PublicIPAddress.ID = "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Network/publicIPAddresses/pip-portal-01"
+	nicList := []azureIPConfig{nicCfg}
 	d := &azureData{
 		subscriptions: map[string]string{prod: "Production", dev: "Development"}, failed: map[string]error{},
 		rows: map[string][]azureRow{
@@ -30,6 +36,12 @@ func sampleAzure(now time.Time) *Snapshot {
 				{Name: "nsg-dev-vm", Group: "rg-dev", Subscription: dev, Used: yes(true), Rules: []azureRule{rule("temp-rdp", "Allow", "*", "3389", 100), rule("sql-from-home", "Allow", "0.0.0.0/0", "1433", 110)}},
 				{Name: "nsg-old-test", Group: "rg-dev", Subscription: dev, Used: yes(false), Rules: []azureRule{rule("everything", "Allow", "*", "*", 100)}},
 			},
+			"virtual networks": {
+				{Name: "vnet-prod", Group: "rg-web", Subscription: prod, Subnets: []azureSubnet{subnetWeb}},
+			},
+			"network interfaces": {
+				{Name: "nic-vm-portal-01", Group: "rg-web", Subscription: prod, IPConfigs: &nicList},
+			},
 			"key vaults": {
 				{Name: "kv-sccs-prod", Group: "rg-shared", Subscription: prod, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled", Fallback: "Deny"},
 				{Name: "kv-sccs-dev", Group: "rg-dev", Subscription: dev, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled"},
@@ -38,7 +50,9 @@ func sampleAzure(now time.Time) *Snapshot {
 			"SQL servers":                  {{Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true), TLS: "1.2"}},
 			"PostgreSQL and MySQL servers": {{Name: "pg-analytics-prod", Group: "rg-data", Subscription: prod, Network: "Disabled"}},
 			"Cosmos DB accounts":           {{Name: "cosmos-citizen-events", Group: "rg-data", Subscription: prod, Network: "Disabled", DisableLocalAuth: yes(true)}},
+			"Redis caches":                 {{Name: "redis-portal-prod", Group: "rg-data", Subscription: prod, NonSSL: yes(false), TLS: "1.2", Network: "Disabled"}},
 			"container registries":         {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false)}},
+			"AKS clusters":                 {{Name: "aks-civic-prod", Group: "rg-shared", Subscription: prod, RBAC: yes(true), DisableLocalAuth: yes(true), PrivateCluster: yes(true)}},
 			"web apps": {
 				{Name: "citizen-portal", Group: "rg-web", Subscription: prod, HTTPS: yes(true), TLS: "1.2", FTPS: "Disabled"},
 				{Name: "forms-preview", Group: "rg-dev", Subscription: dev, HTTPS: yes(true), TLS: "1.2", FTPS: "FtpsOnly"},

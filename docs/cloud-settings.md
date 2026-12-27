@@ -17,12 +17,12 @@ Numbat checks:
 
 | Area | What should be true |
 | --- | --- |
-| Network | No network security group lets the internet reach remote access, databases or file shares |
+| Network | No network security group lets the internet reach remote access, databases or file shares, and public network interfaces sit behind a network security group |
 | Storage | No anonymous access, encrypted connections only with TLS 1.2 or newer, and access limited to the networks that need it. Nothing opens with a key |
 | Compute | Managed disks do not allow public network access |
 | Secrets | Deleted secrets can be recovered (soft delete and purge protection), key vaults use Azure RBAC, and they only answer the networks that need them |
-| Databases | SQL, PostgreSQL, MySQL and Cosmos DB servers have no public address, SQL servers require TLS 1.2 or newer and only accept sign-ins from Entra ID, and Cosmos DB accounts disable local master keys |
-| Containers | Images cannot be downloaded without signing in, and registries have no shared administrator |
+| Databases | SQL, PostgreSQL, MySQL and Cosmos DB servers have no public address, SQL servers require TLS 1.2 or newer and only accept sign-ins from Entra ID, Cosmos DB accounts disable local master keys, and Redis caches close port 6379, require TLS 1.2 or newer and have no public address |
+| Containers | Images cannot be downloaded without signing in, registries have no shared administrator, and AKS clusters enable RBAC, disable local admin accounts and keep the API server private or IP-restricted |
 | Web apps | Only encrypted connections with TLS 1.2 or newer, and no unencrypted FTP |
 | Access | No more than three owners for each subscription, and no app among them |
 | Defender for Cloud | The plan is on for the servers, storage, key vaults, SQL servers, web apps and containers that you run. Other plans are not checked |
@@ -33,7 +33,7 @@ It also lists what Defender for Cloud itself recommends.
 
 - **What does not say is not counted as good.** A storage account can have no value for anonymous access, and an older one may then allow it. [Microsoft's own script](https://learn.microsoft.com/azure/storage/blobs/anonymous-read-access-prevent) lists those with the open ones. Numbat shows them as not known, so that you look at them.
 - **Rules for the network are read in order.** Azure uses the first one that fits, so a rule that blocks can come before one that allows. It only counts if it blocks everybody, for everything behind the group. A security group that nothing uses opens nothing.
-- **Each network security group is judged by itself.** Something else can still stand in the way: a second group, a firewall, or a machine that has no public address. The other way around, Numbat does not look for machines without any security group, or for rules of Azure Firewall and Virtual Network Manager that let the internet in.
+- **Each network security group is judged by itself.** Something else can still stand in the way: a second group, a firewall, or a machine that has no public address. Numbat checks public network interfaces for a network security group on the interface or its subnet (reporting unreadable or cross-subscription subnets as not known), but does not read rules of Azure Firewall or Virtual Network Manager.
 - **A group of people counts as one owner.** Numbat cannot see who is in it, so it asks you to look. People who can become an owner through Privileged Identity Management, and are not one now, are not counted.
 - **If Numbat cannot see a single subscription, it says so.** It does not show an empty list as good news.
 - **Firewall rules inside SQL servers are not read.** A server with a public address can still have those in front of it.

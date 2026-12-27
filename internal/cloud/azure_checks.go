@@ -29,6 +29,9 @@ var (
 	databasePorts = Check{ID: "AZ-NETWORK-DATABASE", Service: Azure, Area: "Network", Severity: "high", Title: "No network security group lets the internet reach databases and file shares", Problem: "A network security group lets the internet reach databases or file shares",
 		Why: "They hold your data, and are not made to be reached by strangers.",
 		Fix: "Remove the rule, or allow only the servers that need it.", Learn: "https://learn.microsoft.com/azure/virtual-network/network-security-groups-overview"}
+	nicNoNSG = Check{ID: "AZ-NETWORK-NO-NSG", Service: Azure, Area: "Network", Severity: "high", Title: "Public network interfaces sit behind a network security group", Problem: "A public network interface has no network security group",
+		Why: "Without a network security group on the interface or its subnet, every open port on the machine can be reached from the internet.",
+		Fix: "Attach a network security group to the network interface or its subnet and allow only required traffic.", Learn: "https://learn.microsoft.com/azure/virtual-network/network-security-groups-overview"}
 
 	vaultPurge = Check{ID: "AZ-VAULT-PURGE", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Deleted secrets can always be brought back", Problem: "Deleted secrets can be lost for good",
 		Why: "Somebody who gets in can delete your keys for good, and with them everything that they encrypt.",
@@ -61,6 +64,15 @@ var (
 	cosmosKeys = Check{ID: "AZ-COSMOS-KEYS", Service: Azure, Area: "Databases", Severity: "medium", Title: "Cosmos DB accounts disable local master keys", Problem: "Cosmos DB accounts allow master key sign-in",
 		Why: "Account keys give broad access with no MFA and keep working until they are rotated.",
 		Fix: "Move applications to Entra ID roles, then set disableLocalAuth to true on the Cosmos DB account.", Learn: "https://learn.microsoft.com/azure/cosmos-db/how-to-setup-rbac"}
+	redisSSL = Check{ID: "AZ-REDIS-SSL", Service: Azure, Area: "Databases", Severity: "high", Title: "Redis caches close the unencrypted port", Problem: "Redis caches leave unencrypted port 6379 open",
+		Why: "Plain Redis connections send passwords and cached data without encryption.",
+		Fix: "In the Redis cache, under Advanced settings, turn off non-SSL port access (enableNonSslPort = false) so clients use TLS on port 6380.", Learn: "https://learn.microsoft.com/azure/azure-cache-for-redis/cache-configure#advanced-settings"}
+	redisTLS = Check{ID: "AZ-REDIS-TLS", Service: Azure, Area: "Databases", Severity: "medium", Title: "Redis caches require TLS 1.2 or newer", Problem: "Redis caches allow older TLS versions",
+		Why: "Older TLS versions have known weaknesses that expose traffic in transit.",
+		Fix: "In the Redis cache, under Advanced settings, set Minimum TLS version to 1.2.", Learn: "https://learn.microsoft.com/azure/azure-cache-for-redis/cache-remove-tls-10-11"}
+	redisNetwork = Check{ID: "AZ-REDIS-NETWORK", Service: Azure, Area: "Databases", Severity: "medium", Title: "Redis caches have no public address", Problem: "Redis caches allow public network access",
+		Why: "Any leaked access key reaches the cache from anywhere on the internet.",
+		Fix: "Use a private endpoint, then disable public network access on the Redis cache.", Learn: "https://learn.microsoft.com/azure/azure-cache-for-redis/cache-private-link"}
 
 	registryAnonymous = Check{ID: "AZ-REGISTRY-ANONYMOUS", Service: Azure, Area: "Containers", Severity: "high", Title: "Container images cannot be downloaded without signing in", Problem: "Anyone can download container images",
 		Why: "Anyone can download your images, with the code and sometimes the passwords in them.",
@@ -68,6 +80,15 @@ var (
 	registryAdmin = Check{ID: "AZ-REGISTRY-ADMIN", Service: Azure, Area: "Containers", Severity: "medium", Title: "Container registries have no shared administrator", Problem: "Container registries have a shared administrator",
 		Why: "Everybody shares one password, which can replace the images that you run.",
 		Fix: "Give each person or app its own role. Then turn off Admin user, under Access keys.", Learn: "https://learn.microsoft.com/azure/container-registry/container-registry-authentication#admin-account"}
+	aksRBAC = Check{ID: "AZ-AKS-RBAC", Service: Azure, Area: "Containers", Severity: "high", Title: "AKS clusters turn on Kubernetes RBAC", Problem: "AKS clusters have Kubernetes RBAC turned off",
+		Why: "Without role-based access control, access inside the cluster cannot be limited to the roles each team needs.",
+		Fix: "Recreate the cluster with Kubernetes RBAC enabled and assign least-privilege cluster roles.", Learn: "https://learn.microsoft.com/azure/aks/manage-azure-rbac"}
+	aksLocalAccounts = Check{ID: "AZ-AKS-LOCAL-ACCOUNTS", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters disable local admin accounts", Problem: "AKS clusters leave local cluster admin accounts enabled",
+		Why: "Static admin kubeconfigs bypass Entra ID sign-in, MFA and central offboarding.",
+		Fix: "Enable Entra ID integration on the cluster and set disableLocalAccounts to true.", Learn: "https://learn.microsoft.com/azure/aks/manage-local-accounts-managed-azure-ad"}
+	aksAPIAccess = Check{ID: "AZ-AKS-API-ACCESS", Service: Azure, Area: "Containers", Severity: "high", Title: "AKS API servers are private or IP-restricted", Problem: "AKS API servers are open to the internet",
+		Why: "An unrestricted Kubernetes API server lets anyone probe cluster authentication from anywhere.",
+		Fix: "Use a private AKS cluster, or limit apiServerAccessProfile.authorizedIPRanges to your trusted office or VPN addresses.", Learn: "https://learn.microsoft.com/azure/aks/api-server-authorized-ip-ranges"}
 
 	webHTTPS = Check{ID: "AZ-WEB-HTTPS", Service: Azure, Area: "Web apps", Severity: "medium", Title: "Web apps only accept encrypted connections", Problem: "Web apps accept connections without encryption",
 		Why: "Without encryption, anybody between the two ends can read passwords and take over sessions.",
