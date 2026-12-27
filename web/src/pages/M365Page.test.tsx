@@ -659,4 +659,50 @@ describe('M365Page', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
     expect(screen.getByText(/Grant Policy\.Read\.All for app management\./)).toBeInTheDocument()
   })
+
+  it('shows Device registration MFA required and Entra LAPS enabled', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, device_registration_policy: ok },
+      device_registration: { multi_factor_auth_configuration: 'required', local_admin_password_enabled: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /MFA required to join or register devices/ })).getByText('Required')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Microsoft Entra ID Windows LAPS/ })).getByText('Enabled')).not.toHaveClass('text-critical')
+  })
+
+  it('flags Device registration MFA not required and Entra LAPS disabled', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, device_registration_policy: ok },
+      device_registration: { multi_factor_auth_configuration: 'notRequired', local_admin_password_enabled: false },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /MFA required to join or register devices/ })).getByText('Not required')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Microsoft Entra ID Windows LAPS/ })).getByText('Disabled')).toHaveClass('text-critical')
+  })
+
+  it('shows Unrecognised and Not reported for unknown or missing device registration fields', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, device_registration_policy: ok },
+      device_registration: { multi_factor_auth_configuration: 'conditional' },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /MFA required to join or register devices/ })).getByText('Unrecognised (conditional)')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Microsoft Entra ID Windows LAPS/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
+
+  it('shows NotRead when device_registration_policy was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, device_registration_policy: { status: 'no_permission', detail: 'Grant Policy.Read.DeviceConfiguration.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByText(/Grant Policy\.Read\.DeviceConfiguration\./)).toBeInTheDocument()
+  })
 })

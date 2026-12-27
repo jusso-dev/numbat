@@ -53,8 +53,9 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"alertSummary":       alertSummary,
 	"entraPolicySummary":  entraPolicySummary,
 	"adminConsentSummary":  adminConsentSummary,
-	"appManagementSummary": appManagementSummary,
-	"crossTenantSummary":   crossTenantSummary,
+	"appManagementSummary":      appManagementSummary,
+	"deviceRegistrationSummary": deviceRegistrationSummary,
+	"crossTenantSummary":        crossTenantSummary,
 	"weakMethodSummary":  weakMethodSummary,
 	"sharePointSummary":  sharePointSummary,
 	"severity": func(s string) string {
@@ -218,6 +219,29 @@ func appManagementSummary(a m365.AppManagementSummary) string {
 		return "enabled, unrecognised settings"
 	}
 	return "enabled without secret restrictions"
+}
+
+func deviceRegistrationSummary(d m365.DeviceRegistrationSummary) string {
+	mfa := notReported
+	if v := strings.TrimSpace(d.MultiFactorAuthConfiguration); v != "" {
+		switch strings.ToLower(v) {
+		case "required":
+			mfa = "required"
+		case "notrequired":
+			mfa = "not required"
+		default:
+			mfa = "Unrecognised (" + v + ")"
+		}
+	}
+	laps := notReported
+	if d.LocalAdminPasswordEnabled != nil {
+		if *d.LocalAdminPasswordEnabled {
+			laps = "enabled"
+		} else {
+			laps = "disabled"
+		}
+	}
+	return fmt.Sprintf("MFA to join devices: %s. Entra LAPS: %s.", mfa, laps)
 }
 
 func weakMethodSummary(a m365.AuthMethodsSummary) string {

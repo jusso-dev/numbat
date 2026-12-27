@@ -746,6 +746,63 @@ func TestDefaultAppManagementPolicyChecks(t *testing.T) {
 	})
 }
 
+func TestDeviceRegistrationPolicyChecks(t *testing.T) {
+	const devRegPath = graph1 + "policies/deviceRegistrationPolicy"
+
+	t.Run("required MFA and LAPS enabled both pass", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			devRegPath: `{"multiFactorAuthConfiguration":"required","localAdminPassword":{"isEnabled":true}}`,
+		}, nil)
+		if !snap.Covers(AreaDeviceRegistration) {
+			t.Fatalf("expected %s ok, got %+v", AreaDeviceRegistration, snap.Coverage[AreaDeviceRegistration])
+		}
+		if f := finding(snap, "M365-ENTRA-DEVICE-JOIN-MFA"); f.Status != "pass" {
+			t.Errorf("join MFA: got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+		if f := finding(snap, "M365-ENTRA-LAPS"); f.Status != "pass" {
+			t.Errorf("LAPS: got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("notRequired MFA and LAPS disabled both fail", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			devRegPath: `{"multiFactorAuthConfiguration":"notRequired","localAdminPassword":{"isEnabled":false}}`,
+		}, nil)
+		if f := finding(snap, "M365-ENTRA-DEVICE-JOIN-MFA"); f.Status != "fail" {
+			t.Errorf("join MFA: got %s (%s), want fail", f.Status, f.CurrentValue)
+		}
+		if f := finding(snap, "M365-ENTRA-LAPS"); f.Status != "fail" {
+			t.Errorf("LAPS: got %s (%s), want fail", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("missing, null, and unrecognised values become not_assessed", func(t *testing.T) {
+		for name, body := range map[string]string{
+			"empty object":     `{}`,
+			"unrecognised MFA": `{"multiFactorAuthConfiguration":"conditional","localAdminPassword":null}`,
+		} {
+			snap := syncTenant(t, map[string]string{devRegPath: body}, nil)
+			for _, id := range []string{"M365-ENTRA-DEVICE-JOIN-MFA", "M365-ENTRA-LAPS"} {
+				if f := finding(snap, id); f.Status != "not_assessed" {
+					t.Errorf("%s / %s: got %s (%s), want not_assessed", name, id, f.Status, f.CurrentValue)
+				}
+			}
+		}
+	})
+
+	t.Run("403 reports no_permission and not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{devRegPath: ""}, nil)
+		if snap.Coverage[AreaDeviceRegistration].Status != AreaNoPermission {
+			t.Fatalf("expected no_permission, got %+v", snap.Coverage[AreaDeviceRegistration])
+		}
+		for _, id := range []string{"M365-ENTRA-DEVICE-JOIN-MFA", "M365-ENTRA-LAPS"} {
+			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.DeviceConfiguration") {
+				t.Errorf("%s: got %+v, want not_assessed citing Policy.Read.DeviceConfiguration", id, f)
+			}
+		}
+	})
+}
+
 func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 	demo := buildDemoSnapshot()
 	for _, area := range AllAreas {
@@ -758,6 +815,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-USER-CONSENT":     "fail",
 		"M365-ENTRA-ADMIN-CONSENT":    "pass",
 		"M365-ENTRA-APP-CRED-POLICY":  "pass",
+		"M365-ENTRA-DEVICE-JOIN-MFA":  "pass",
+		"M365-ENTRA-LAPS":             "pass",
 		"M365-ENTRA-GUEST-ACCESS":     "pass",
 		"M365-ENTRA-WEAK-MFA-METHODS": "fail",
 		"M365-DEFENDER-SENSORS":       "fail",
@@ -777,8 +836,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 14 || total != 24 {
-		t.Errorf("demo counts: got %d of %d failing, want 14 of 24", failed, total)
+	if failed != 14 || total != 26 {
+		t.Errorf("demo counts: got %d of %d failing, want 14 of 26", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)

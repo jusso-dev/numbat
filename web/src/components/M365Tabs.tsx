@@ -143,6 +143,21 @@ function renderAppManagementPolicy(am: M365Snapshot['app_management']): ReactNod
   return <span className={bad}>Enabled without secret restrictions</span>
 }
 
+function renderDeviceJoinMFA(raw: string | undefined): ReactNode {
+  const trimmed = raw?.trim()
+  if (!trimmed) return notReported
+  const lower = trimmed.toLowerCase()
+  if (lower === 'required') return 'Required'
+  if (lower === 'notrequired') return <span className={bad}>Not required</span>
+  return <span className={warn}>Unrecognised ({trimmed})</span>
+}
+
+function renderEntraLAPS(enabled: boolean | undefined): ReactNode {
+  if (enabled === true) return 'Enabled'
+  if (enabled === false) return <span className={bad}>Disabled</span>
+  return notReported
+}
+
 function renderCrossTenantAccess(ct: M365Snapshot['cross_tenant']): ReactNode {
   const access = ct?.b2b_inbound_users_access_type?.trim()
   const lower = access?.toLowerCase() ?? ''
@@ -382,6 +397,24 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">App credential policy</td>
                   <td data-label="Current state">{renderAppManagementPolicy(snap.app_management)}</td>
+                </tr>
+              </Table>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Device registration and LAPS</h4>
+            {!isCovered(snap.coverage, 'device_registration_policy') ? (
+              <NotRead coverage={snap.coverage} area="device_registration_policy" />
+            ) : (
+              <Table head={['Setting', 'Current state']}>
+                <tr>
+                  <td className="text-ink">MFA required to join or register devices</td>
+                  <td data-label="Current state">{renderDeviceJoinMFA(snap.device_registration?.multi_factor_auth_configuration)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Microsoft Entra ID Windows LAPS</td>
+                  <td data-label="Current state">{renderEntraLAPS(snap.device_registration?.local_admin_password_enabled)}</td>
                 </tr>
               </Table>
             )}

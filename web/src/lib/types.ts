@@ -544,6 +544,7 @@ export type M365Area =
   | 'entra_policies'
   | 'admin_consent_policy'
   | 'app_management_policy'
+  | 'device_registration_policy'
   | 'authentication_methods'
   | 'cross_tenant_access'
   | 'sharepoint_settings'
@@ -683,6 +684,10 @@ export interface M365Snapshot {
     max_password_lifetime_days?: number
     policy_unclear?: boolean
     unclear_reason?: string
+  }
+  device_registration?: {
+    multi_factor_auth_configuration?: string
+    local_admin_password_enabled?: boolean
   }
   auth_methods?: {
     configured_methods_found?: number

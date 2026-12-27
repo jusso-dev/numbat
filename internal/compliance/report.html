@@ -200,6 +200,7 @@
     <tr><td>Entra ID tenant policies</td><td>{{if .Covers "entra_policies"}}{{entraPolicySummary .EntraPolicy}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Admin consent workflow</td><td>{{if .Covers "admin_consent_policy"}}{{adminConsentSummary .AdminConsent}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>App credential policy</td><td>{{if .Covers "app_management_policy"}}{{appManagementSummary .AppManagement}}{{else}}Not checked{{end}}</td></tr>
+    <tr><td>Device registration and LAPS</td><td>{{if .Covers "device_registration_policy"}}{{deviceRegistrationSummary .DeviceRegistration}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Cross-tenant B2B access</td><td>{{if .Covers "cross_tenant_access"}}{{crossTenantSummary .CrossTenant}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Weak sign-in methods</td><td>{{if .Covers "authentication_methods"}}{{weakMethodSummary .AuthMethods}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>SharePoint and OneDrive</td><td>{{if .Covers "sharepoint_settings"}}{{sharePointSummary .SharePoint}}{{else}}Not checked{{end}}</td></tr>

@@ -515,6 +515,7 @@ func buildDemoSnapshot() *Snapshot {
 	appRegAllowed := false
 	adminConsentEnabled := true
 	appMgmtEnabled := true
+	deviceRegLAPS := true
 	smsAllUsers := true
 	voiceAllUsers := false
 	spoResharing := true
@@ -630,6 +631,10 @@ func buildDemoSnapshot() *Snapshot {
 			PasswordLifetimeCapped:  true,
 			MaxPasswordLifetime:     "P180D",
 			MaxPasswordLifetimeDays: 180,
+		},
+		DeviceRegistration: DeviceRegistrationSummary{
+			MultiFactorAuthConfiguration: "required",
+			LocalAdminPasswordEnabled:    &deviceRegLAPS,
 		},
 		AuthMethods: AuthMethodsSummary{
 			ConfiguredMethodsFound: 4,

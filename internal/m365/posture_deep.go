@@ -59,6 +59,12 @@ type AppManagementSummary struct {
 	UnclearReason           string `json:"unclear_reason,omitempty"`
 }
 
+// DeviceRegistrationSummary holds tenant-wide Entra ID device registration MFA and Windows LAPS settings.
+type DeviceRegistrationSummary struct {
+	MultiFactorAuthConfiguration string `json:"multi_factor_auth_configuration,omitempty"`
+	LocalAdminPasswordEnabled    *bool  `json:"local_admin_password_enabled,omitempty"`
+}
+
 // AuthMethodsSummary holds tenant-wide Entra ID authentication method policy findings.
 type AuthMethodsSummary struct {
 	ConfiguredMethodsFound int      `json:"configured_methods_found,omitempty"`
@@ -329,6 +335,26 @@ func (g graph) defaultAppManagementPolicy(ctx context.Context, snap *Snapshot) e
 		}
 	}
 	snap.AppManagement = sum
+	return nil
+}
+
+func (g graph) deviceRegistrationPolicy(ctx context.Context, snap *Snapshot) error {
+	var resp struct {
+		MultiFactorAuthConfiguration string `json:"multiFactorAuthConfiguration"`
+		LocalAdminPassword           *struct {
+			IsEnabled *bool `json:"isEnabled"`
+		} `json:"localAdminPassword"`
+	}
+	if err := g.get(ctx, "/v1.0/policies/deviceRegistrationPolicy", &resp); err != nil {
+		return err
+	}
+	sum := DeviceRegistrationSummary{
+		MultiFactorAuthConfiguration: strings.TrimSpace(resp.MultiFactorAuthConfiguration),
+	}
+	if resp.LocalAdminPassword != nil {
+		sum.LocalAdminPasswordEnabled = resp.LocalAdminPassword.IsEnabled
+	}
+	snap.DeviceRegistration = sum
 	return nil
 }
 
@@ -682,6 +708,60 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		findings = append(findings, appMgmt)
 	default:
 		addWithState(AreaAppManagement, "fail", "The tenant default app management policy is enabled, but does not block new client secrets or cap their lifetime.", appMgmt)
+	}
+
+	// 1f. Entra ID device registration MFA and Windows LAPS.
+	joinMFA := M365Finding{
+		CheckID:     "M365-ENTRA-DEVICE-JOIN-MFA",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Require MFA to register or join devices in Entra ID",
+		Remediation: "In Microsoft Entra admin centre, under Devices > Device settings, turn on Require Multifactor Authentication to register or join devices with Microsoft Entra.",
+		Frameworks:  []string{"Essential Eight: multi-factor authentication", "CIS M365 5.1.4.2"},
+	}
+	switch {
+	case s.Coverage[AreaDeviceRegistration].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaDeviceRegistration, joinMFA))
+	case strings.TrimSpace(s.DeviceRegistration.MultiFactorAuthConfiguration) == "":
+		joinMFA.Status = "not_assessed"
+		joinMFA.CurrentValue = "Microsoft Graph did not return multiFactorAuthConfiguration in the device registration policy."
+		joinMFA.Remediation = "Verify the app has Policy.Read.DeviceConfiguration with admin consent, then sync again."
+		findings = append(findings, joinMFA)
+	default:
+		val := strings.TrimSpace(s.DeviceRegistration.MultiFactorAuthConfiguration)
+		switch strings.ToLower(val) {
+		case "required":
+			addWithState(AreaDeviceRegistration, "pass", "MFA is required when registering or joining devices to Entra ID.", joinMFA)
+		case "notrequired":
+			addWithState(AreaDeviceRegistration, "fail", "Users can register or join devices to Entra ID without completing MFA.", joinMFA)
+		default:
+			joinMFA.Status = "not_assessed"
+			joinMFA.CurrentValue = fmt.Sprintf("Microsoft Graph returned an unrecognised multiFactorAuthConfiguration value (%s).", val)
+			joinMFA.Remediation = "Review device registration settings in Microsoft Entra admin centre, then sync again."
+			findings = append(findings, joinMFA)
+		}
+	}
+
+	entraLAPS := M365Finding{
+		CheckID:     "M365-ENTRA-LAPS",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Enable Microsoft Entra ID Windows LAPS",
+		Remediation: "In Microsoft Entra admin centre, under Devices > Device settings, turn on Enable Microsoft Entra Local Administrator Password Solution (LAPS).",
+		Frameworks:  []string{"Essential Eight: restrict administrative privileges", "CIS M365"},
+	}
+	switch {
+	case s.Coverage[AreaDeviceRegistration].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaDeviceRegistration, entraLAPS))
+	case s.DeviceRegistration.LocalAdminPasswordEnabled == nil:
+		entraLAPS.Status = "not_assessed"
+		entraLAPS.CurrentValue = "Microsoft Graph did not return localAdminPassword.isEnabled in the device registration policy."
+		entraLAPS.Remediation = "Verify the app has Policy.Read.DeviceConfiguration with admin consent, then sync again."
+		findings = append(findings, entraLAPS)
+	case *s.DeviceRegistration.LocalAdminPasswordEnabled:
+		addWithState(AreaDeviceRegistration, "pass", "Microsoft Entra ID Windows LAPS is enabled for the tenant.", entraLAPS)
+	default:
+		addWithState(AreaDeviceRegistration, "fail", "Microsoft Entra ID Windows LAPS is disabled for the tenant.", entraLAPS)
 	}
 
 	// 1c. Guest user directory role and invite restrictions.
