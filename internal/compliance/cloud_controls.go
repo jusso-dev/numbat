@@ -275,17 +275,17 @@ func checkAzureFindings(f *facts, ids []string, topic, passEvidence string) asse
 
 func azurePerimeterAndPublicData(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS"},
+		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-DISK-PUBLIC"},
 		"Azure perimeter and public data",
-		"Azure: no open remote access or database rules, anonymous storage access, or anonymous container registry pulls were found.",
+		"Azure: no open remote access or database rules, anonymous storage access, anonymous container registry pulls, or public managed disks were found.",
 	)
 }
 
 func cloudEncryptionInTransit(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-STORAGE-HTTPS", "AZ-WEB-HTTPS"},
+		[]string{"AZ-STORAGE-HTTPS", "AZ-STORAGE-TLS", "AZ-SQL-TLS", "AZ-WEB-HTTPS", "AZ-WEB-TLS", "AZ-WEB-FTPS"},
 		"encryption in transit",
-		"Azure: storage accounts and web apps require encrypted HTTPS connections.",
+		"Azure: storage accounts, SQL servers and web apps require encrypted HTTPS or FTPS connections with TLS 1.2 or newer.",
 	)
 }
 

@@ -341,6 +341,56 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-DISK-PUBLIC"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "managed disk", "managed disks")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure managed disk allows public network access", "Azure managed disks allow public network access")
+		entryID := "entry:cloud:azure-disk-public"
+		vulnID := "vuln:cloud:az-disk-public"
+		crownID := "crown:cloud:azure-disks"
+		diskStep := "Public network access is turned on for one or more Azure managed disks."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			diskStep = fmt.Sprintf("Public network access is turned on for %s.", names)
+		case f.WrongTotal > 0:
+			diskStep = fmt.Sprintf("Public network access is turned on for %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-DISK-PUBLIC",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Virtual machine disks in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Public network access is allowed on %s.", names), svc),
+			BusinessRisk:    "Anyone with a shared access link or disk permission can export a copy of the disk from anywhere on the internet.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Collection"},
+			MITRETechniques: []string{"T1595", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Public disk access", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Public network access on disk", Sublabel: cloudNames(f, 2, "disk", "disks"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Virtual machine disks in Azure", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Reach disk export endpoint over the internet", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Export virtual machine disk snapshot", Evidence: fmt.Sprintf("Public access enabled on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				diskStep,
+				"Anyone who obtains a shared access link or export permission can reach the disk directly from the internet.",
+				"They download a full copy of the virtual machine disk to inspect files, credentials and internal configuration offline.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Turn off public network access on Azure managed disks", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"DISKS\"\n| extend Disk = tostring(column_ifexists(\"Resource\", \"\")), Action = tostring(column_ifexists(\"OperationName\", \"\")), Result = tostring(column_ifexists(\"ResultType\", \"\")), Caller = tostring(column_ifexists(\"callerIpAddress_s\", \"\"))\n| summarize Calls=count(), Callers=dcount(Caller) by Disk, Action, Result",
+		})
+	}
+
 	if f, ok := failed["AZ-ACCESS-APPS"]; ok {
 		n := cloudCount(f)
 		subs := cloudNames(f, 3, "subscription", "subscriptions")
@@ -448,6 +498,7 @@ func discoverDevOpsPaths(svc cloud.Service, failed map[string]cloud.Finding) []D
 		step  string
 	}{
 		{"DO-REPO-REVIEW", "Require pull request reviews on default branches in Azure DevOps", "ISM-1508", "Changes to the default branch do not require another reviewer."},
+		{"DO-REPO-RESET-VOTES", "Reset Azure DevOps pull request votes on new commits", "ISM-1546", "A developer pushes unreviewed changes after an approval because pull request votes do not reset."},
 		{"DO-CONNECTION-OPEN", "Restrict Azure DevOps service connections to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline can use a shared service connection to cloud environments."},
 		{"DO-PIPELINE-FORKS", "Stop Azure DevOps builds of forks from receiving secrets", "ISM-1508", "Pull requests from forked repositories can access pipeline secrets."},
 		{"DO-VARIABLES-SECRET", "Rotate exposed passwords and lock them in Azure DevOps variable groups", "ISM-1508", "Variable groups store values that look like passwords in plain text."},

@@ -271,7 +271,7 @@ func otherFrameworks(f *facts) []FrameworkScore {
 				{"CIS-M365-5.1.6", "Restrict guest directory access and invitations", srcM365, entraGuestRestrictions},
 				{"CIS-M365-5.2.2.3", "Block legacy authentication", srcM365, legacyAuthBlocked},
 				{"CIS-M365-5.2.3", "Disable SMS and Voice MFA for all users", srcM365, entraNoWeakMFAMethods},
-				{"CIS-AZURE-1", "Restrict Azure remote access, database ports and anonymous data access", srcAzure, azurePerimeterAndPublicData},
+				{"CIS-AZURE-1", "Restrict Azure remote access, database ports, disks and anonymous data access", srcAzure, azurePerimeterAndPublicData},
 			})),
 		scoreFramework("iso-27001", "ISO/IEC 27001:2022", "ISO / IEC", "2022 Annex A",
 			"Technical evidence for the Annex A controls Numbat can check. Certification also needs policies, people and process.",

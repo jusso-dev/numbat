@@ -67,11 +67,13 @@ func allEightCloudServices() []cloud.Service {
 			failFinding("AZ-NETWORK-DATABASE", "A network security group lets the internet reach databases or file shares", "Remove the rule or allow only private servers.", "nsg-db-01"),
 			failFinding("AZ-STORAGE-PUBLIC", "Storage accounts allow anonymous access", "Turn off Allow Blob anonymous access.", "acctpublic1", "acctpublic2"),
 			failFinding("AZ-REGISTRY-ANONYMOUS", "Anyone can download container images", "Turn off anonymous pull on the registry.", "acrpublic01"),
+			failFinding("AZ-DISK-PUBLIC", "Managed disks allow public network access", "Turn off public access on the disk.", "vm-data-01"),
 			failFinding("AZ-ACCESS-APPS", "An app is an owner of a subscription", "Give the app a smaller role.", "Production"),
 		),
 		makeCloudService(cloud.DevOps, "Azure DevOps",
 			failFinding("DO-PROJECT-PUBLIC", "Anyone can read a project", "Change project visibility to private.", "Open data"),
 			failFinding("DO-REPO-REVIEW", "The main branch can be changed without a reviewer", "Require at least one reviewer on the default branch.", "infra-repo"),
+			failFinding("DO-REPO-RESET-VOTES", "Pull request approvals do not reset when new commits are pushed", "Reset reviewer votes when new changes are pushed.", "datasets"),
 			failFinding("DO-CONNECTION-OPEN", "Any pipeline can use a service connection", "Restrict service connection permissions.", "Prod connection"),
 			failFinding("DO-PIPELINE-FORKS", "Builds of forks can get your secrets", "Block secrets for fork builds.", "Open data"),
 			failFinding("DO-VARIABLES-SECRET", "A variable group shows what looks like a password", "Rotate the password and lock the variable.", "release-vars"),
@@ -210,6 +212,7 @@ func TestCloudAttackPathsDiscoverAllEightAndProveFixes(t *testing.T) {
 		"AP-CLOUD-AZURE-NET-DB":         "internet",
 		"AP-CLOUD-AZURE-STORAGE-PUBLIC": "internet",
 		"AP-CLOUD-AZURE-ACR-PUBLIC":     "internet",
+		"AP-CLOUD-AZURE-DISK-PUBLIC":    "internet",
 		"AP-CLOUD-AZURE-OWNER-APP":      "cloud_identity",
 		"AP-CLOUD-DEVOPS-PUBLIC":        "internet",
 		"AP-CLOUD-DEVOPS-PIPELINE":      "internet", // DO-PIPELINE-FORKS fails here
@@ -265,8 +268,8 @@ func TestCloudAttackPathsDiscoverAllEightAndProveFixes(t *testing.T) {
 		}
 	}
 
-	if len(byID["AP-CLOUD-DEVOPS-PIPELINE"].NeedsAll) != 4 {
-		t.Errorf("expected 4 NeedsAll fixes on AP-CLOUD-DEVOPS-PIPELINE, got %v", byID["AP-CLOUD-DEVOPS-PIPELINE"].NeedsAll)
+	if len(byID["AP-CLOUD-DEVOPS-PIPELINE"].NeedsAll) != 5 {
+		t.Errorf("expected 5 NeedsAll fixes on AP-CLOUD-DEVOPS-PIPELINE, got %v", byID["AP-CLOUD-DEVOPS-PIPELINE"].NeedsAll)
 	}
 	if len(byID["AP-CLOUD-ATLASSIAN-PUBLIC"].NeedsAll) != 6 {
 		t.Errorf("expected 6 NeedsAll fixes on AP-CLOUD-ATLASSIAN-PUBLIC, got %v", byID["AP-CLOUD-ATLASSIAN-PUBLIC"].NeedsAll)
@@ -289,8 +292,8 @@ func TestCloudAttackPathsDiscoverAllEightAndProveFixes(t *testing.T) {
 
 func TestCloudNonFailStatusesAndDisconnectedServicesEmitNothing(t *testing.T) {
 	checkIDs := []string{
-		"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-ACCESS-APPS",
-		"DO-PROJECT-PUBLIC", "DO-REPO-REVIEW", "DO-CONNECTION-OPEN", "DO-PIPELINE-FORKS", "DO-VARIABLES-SECRET",
+		"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-DISK-PUBLIC", "AZ-ACCESS-APPS",
+		"DO-PROJECT-PUBLIC", "DO-REPO-REVIEW", "DO-REPO-RESET-VOTES", "DO-CONNECTION-OPEN", "DO-PIPELINE-FORKS", "DO-VARIABLES-SECRET",
 		"AT-JIRA-PROJECTS", "AT-CONFLUENCE-SPACES", "AT-JIRA-PEOPLE", "AT-JIRA-FILTERS", "AT-JIRA-DASHBOARDS", "AT-JIRA-WRITE",
 	}
 	for _, status := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
@@ -503,7 +506,58 @@ func TestDemoEstateWithSampleCloudMaintainsSeverityInvariants(t *testing.T) {
 	if found["AP-CLOUD-AZURE-ACR-PUBLIC"] {
 		t.Errorf("sample Azure container registry does not allow anonymous pull, so AP-CLOUD-AZURE-ACR-PUBLIC must not appear")
 	}
+	if found["AP-CLOUD-AZURE-DISK-PUBLIC"] {
+		t.Errorf("sample Azure managed disks do not allow public access, so AP-CLOUD-AZURE-DISK-PUBLIC must not appear")
+	}
 	if s := res.Summary; s.CriticalPaths*2 > s.TotalPaths || s.MediumPaths == 0 {
 		t.Errorf("severity distribution leaves too little room for critical paths: %+v", s)
 	}
+}
+
+func TestCloudDiskPublicAndResetVotesVariants(t *testing.T) {
+	// Empty Wrong list on AZ-DISK-PUBLIC produces clean wording without awkward placeholders.
+	emptyDisk := Analyze(Input{Cloud: []cloud.Service{
+		makeCloudService(cloud.Azure, "Azure",
+			cloud.Finding{Check: cloud.Check{ID: "AZ-DISK-PUBLIC", Problem: "Managed disks allow public network access", Fix: "Turn off public access."}, Status: cloud.Fail, Found: "Public disk."},
+		),
+	}})
+	if len(emptyDisk.Paths) != 1 || emptyDisk.Paths[0].ID != "AP-CLOUD-AZURE-DISK-PUBLIC" {
+		t.Fatalf("expected AP-CLOUD-AZURE-DISK-PUBLIC, got %+v", emptyDisk.Paths)
+	}
+	if dp := emptyDisk.Paths[0]; dp.Severity != "high" || !dp.BreakTheChain[0].Breaks || dp.Steps[0] != "Public network access is turned on for one or more Azure managed disks." {
+		t.Fatalf("unexpected AP-CLOUD-AZURE-DISK-PUBLIC: %+v", dp)
+	}
+	assertCloudPathInvariants(t, emptyDisk)
+
+	// Standalone DO-REPO-RESET-VOTES emits AP-CLOUD-DEVOPS-PIPELINE with Breaks=true.
+	resetOnly := Analyze(Input{Cloud: []cloud.Service{
+		makeCloudService(cloud.DevOps, "Azure DevOps",
+			failFinding("DO-REPO-RESET-VOTES", "Pull request approvals do not reset when new commits are pushed", "Reset votes on new pushes.", "datasets"),
+		),
+	}})
+	if len(resetOnly.Paths) != 1 || resetOnly.Paths[0].ID != "AP-CLOUD-DEVOPS-PIPELINE" || !resetOnly.Paths[0].BreakTheChain[0].Breaks {
+		t.Fatalf("unexpected standalone DO-REPO-RESET-VOTES path: %+v", resetOnly.Paths)
+	}
+	assertCloudPathInvariants(t, resetOnly)
+
+	// Compound DO-REPO-RESET-VOTES + DO-REPO-REVIEW requires both fixes.
+	compoundIn := Input{Cloud: []cloud.Service{
+		makeCloudService(cloud.DevOps, "Azure DevOps",
+			failFinding("DO-REPO-REVIEW", "The main branch can be changed without a reviewer", "Require at least one reviewer.", "infra-repo"),
+			failFinding("DO-REPO-RESET-VOTES", "Pull request approvals do not reset when new commits are pushed", "Reset votes on new pushes.", "datasets"),
+		),
+	}}
+	compound := Analyze(compoundIn)
+	if len(compound.Paths) != 1 || len(compound.Paths[0].NeedsAll) != 2 {
+		t.Fatalf("expected 2 NeedsAll fixes, got %+v", compound.Paths)
+	}
+	pol := NormalizePolicy(nil)
+	cp := compound.Paths[0]
+	if !withFixes(compoundIn, pol, cp.BreakTheChain[0].change)[cp.ID] || !withFixes(compoundIn, pol, cp.BreakTheChain[1].change)[cp.ID] {
+		t.Errorf("single fix unexpectedly broke compound path: %+v", cp)
+	}
+	if withFixes(compoundIn, pol, cp.BreakTheChain[0].change, cp.BreakTheChain[1].change)[cp.ID] {
+		t.Errorf("both fixes failed to break compound path: %+v", cp)
+	}
+	assertCloudPathInvariants(t, compound)
 }

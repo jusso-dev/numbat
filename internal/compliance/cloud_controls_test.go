@@ -191,6 +191,7 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 		testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Pass),
 		testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Pass),
 		testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Pass),
+		testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Pass),
 	}
 	cases := []struct {
 		name     string
@@ -200,38 +201,57 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 		{name: "empty cloud list", services: nil, want: StatusNotAssessed},
 		{name: "azure disconnected with snapshot", services: []cloud.Service{testAzureService(false, "", allPass...)}, want: StatusNotAssessed},
 		{name: "azure connected with nil snapshot", services: []cloud.Service{testAzureService(true, "token expired")}, want: StatusNotAssessed},
-		{name: "missing one finding", services: []cloud.Service{testAzureService(true, "", allPass[:3]...)}, want: StatusNotAssessed},
+		{name: "missing disk finding", services: []cloud.Service{testAzureService(true, "", allPass[:4]...)}, want: StatusNotAssessed},
+		{name: "disk not_assessed when others pass", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Pass),
+			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Pass),
+			testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Pass),
+			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Pass),
+			testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.NotKnown),
+		)}, want: StatusNotAssessed},
 		{name: "one not_assessed when others pass", services: []cloud.Service{testAzureService(true, "",
 			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Pass),
 			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Pass),
 			testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.NotKnown),
 			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Pass),
+			testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Pass),
 		)}, want: StatusNotAssessed},
+		{name: "disk fails others pass", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Pass),
+			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Pass),
+			testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Pass),
+			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Pass),
+			testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Fail),
+		)}, want: StatusFail},
 		{name: "one fails others pass", services: []cloud.Service{testAzureService(true, "",
 			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Pass),
 			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Fail),
 			testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Pass),
 			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Pass),
+			testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Pass),
 		)}, want: StatusFail},
 		{name: "one fails one not_assessed", services: []cloud.Service{testAzureService(true, "",
 			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Fail),
 			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.NotKnown),
 			testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Pass),
 			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Pass),
+			testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Pass),
 		)}, want: StatusFail},
 		{name: "all not_applicable", services: []cloud.Service{testAzureService(true, "",
 			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Nothing),
 			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Nothing),
 			testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Nothing),
 			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Nothing),
+			testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Nothing),
 		)}, want: StatusNotAssessed},
-		{name: "one pass three not_applicable", services: []cloud.Service{testAzureService(true, "",
+		{name: "one pass four not_applicable", services: []cloud.Service{testAzureService(true, "",
 			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Pass),
 			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Nothing),
 			testCloudFinding("AZ-STORAGE-PUBLIC", "high", cloud.Nothing),
 			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Nothing),
+			testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Nothing),
 		)}, want: StatusPass},
-		{name: "all four pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
+		{name: "all five pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -244,6 +264,14 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 }
 
 func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
+	allPass := []cloud.Finding{
+		testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
+		testCloudFinding("AZ-STORAGE-TLS", "medium", cloud.Pass),
+		testCloudFinding("AZ-SQL-TLS", "medium", cloud.Pass),
+		testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Pass),
+		testCloudFinding("AZ-WEB-TLS", "medium", cloud.Pass),
+		testCloudFinding("AZ-WEB-FTPS", "medium", cloud.Pass),
+	}
 	cases := []struct {
 		name     string
 		services []cloud.Service
@@ -251,29 +279,48 @@ func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
 	}{
 		{name: "not connected", services: nil, want: StatusNotAssessed},
 		{name: "nil snapshot", services: []cloud.Service{testAzureService(true, "")}, want: StatusNotAssessed},
-		{name: "missing web https", services: []cloud.Service{testAzureService(true, "",
-			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
-		)}, want: StatusNotAssessed},
+		{name: "missing web ftps", services: []cloud.Service{testAzureService(true, "", allPass[:5]...)}, want: StatusNotAssessed},
 		{name: "one not_assessed", services: []cloud.Service{testAzureService(true, "",
 			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
-			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.NotKnown),
-		)}, want: StatusNotAssessed},
-		{name: "both not_applicable", services: []cloud.Service{testAzureService(true, "",
-			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Nothing),
-			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Nothing),
-		)}, want: StatusNotAssessed},
-		{name: "one fail", services: []cloud.Service{testAzureService(true, "",
-			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
-			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Fail),
-		)}, want: StatusFail},
-		{name: "one pass one not_applicable", services: []cloud.Service{testAzureService(true, "",
-			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
-			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Nothing),
-		)}, want: StatusPass},
-		{name: "both pass", services: []cloud.Service{testAzureService(true, "",
-			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
+			testCloudFinding("AZ-STORAGE-TLS", "medium", cloud.Pass),
+			testCloudFinding("AZ-SQL-TLS", "medium", cloud.Pass),
 			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Pass),
+			testCloudFinding("AZ-WEB-TLS", "medium", cloud.NotKnown),
+			testCloudFinding("AZ-WEB-FTPS", "medium", cloud.Pass),
+		)}, want: StatusNotAssessed},
+		{name: "all not_applicable", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Nothing),
+			testCloudFinding("AZ-STORAGE-TLS", "medium", cloud.Nothing),
+			testCloudFinding("AZ-SQL-TLS", "medium", cloud.Nothing),
+			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Nothing),
+			testCloudFinding("AZ-WEB-TLS", "medium", cloud.Nothing),
+			testCloudFinding("AZ-WEB-FTPS", "medium", cloud.Nothing),
+		)}, want: StatusNotAssessed},
+		{name: "storage tls fails", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
+			testCloudFinding("AZ-STORAGE-TLS", "medium", cloud.Fail),
+			testCloudFinding("AZ-SQL-TLS", "medium", cloud.Pass),
+			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Pass),
+			testCloudFinding("AZ-WEB-TLS", "medium", cloud.Pass),
+			testCloudFinding("AZ-WEB-FTPS", "medium", cloud.Pass),
+		)}, want: StatusFail},
+		{name: "web ftps fails", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
+			testCloudFinding("AZ-STORAGE-TLS", "medium", cloud.Pass),
+			testCloudFinding("AZ-SQL-TLS", "medium", cloud.Pass),
+			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Pass),
+			testCloudFinding("AZ-WEB-TLS", "medium", cloud.Pass),
+			testCloudFinding("AZ-WEB-FTPS", "medium", cloud.Fail),
+		)}, want: StatusFail},
+		{name: "some pass some not_applicable", services: []cloud.Service{testAzureService(true, "",
+			testCloudFinding("AZ-STORAGE-HTTPS", "medium", cloud.Pass),
+			testCloudFinding("AZ-STORAGE-TLS", "medium", cloud.Pass),
+			testCloudFinding("AZ-SQL-TLS", "medium", cloud.Nothing),
+			testCloudFinding("AZ-WEB-HTTPS", "medium", cloud.Nothing),
+			testCloudFinding("AZ-WEB-TLS", "medium", cloud.Nothing),
+			testCloudFinding("AZ-WEB-FTPS", "medium", cloud.Nothing),
 		)}, want: StatusPass},
+		{name: "all six pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -282,6 +329,24 @@ func TestCloudEncryptionInTransitFailClosed(t *testing.T) {
 				t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
 			}
 		})
+	}
+}
+
+func TestSampleAzureTLSFailsEncryptionInTransit(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	c := cloud.NewConnector(st, cloud.Config{})
+	c.UseSample()
+	services, err := c.Connected(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cloudEncryptionInTransit(&facts{cloud: services})
+	if got.Status != StatusFail || !strings.Contains(got.Evidence, "sccsbackup2019") {
+		t.Fatalf("expected sample sccsbackup2019 TLS1_0 to fail PR.DS-02, got status=%q evidence=%q", got.Status, got.Evidence)
 	}
 }
 
