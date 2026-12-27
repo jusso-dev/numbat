@@ -60,6 +60,12 @@ var (
 	vaultNetwork = Check{ID: "AZ-VAULT-NETWORK", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Key vaults only answer the networks that need them", Problem: "Key vaults answer every network",
 		Why: "A stolen sign-in then works on your secrets from anywhere in the world.",
 		Fix: "In the key vault, under Networking, choose selected networks or private endpoints.", Learn: "https://learn.microsoft.com/azure/key-vault/general/network-security"}
+	appConfigAuth = Check{ID: "AZ-APPCONFIG-AUTH", Service: Azure, Area: "Secrets", Severity: "medium", Title: "App Configuration stores disable local access keys", Problem: "App Configuration stores allow local access key authentication",
+		Why: "Shared access keys bypass Entra ID sign-in, MFA and central role reviews until rotated.",
+		Fix: "Move applications to Entra ID roles or managed identities, then set disableLocalAuth to true on the App Configuration store.", Learn: "https://learn.microsoft.com/azure/azure-app-configuration/concept-enable-rbac"}
+	appConfigNetwork = Check{ID: "AZ-APPCONFIG-NETWORK", Service: Azure, Area: "Secrets", Severity: "medium", Title: "App Configuration stores have no public address", Problem: "App Configuration stores allow public network access",
+		Why: "Public endpoints expose application configuration data to anyone holding a leaked key or token.",
+		Fix: "Use private endpoints on the App Configuration store, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/azure-app-configuration/concept-private-endpoint"}
 
 	backupSoftDelete = Check{ID: "AZ-BACKUP-SOFTDELETE", Service: Azure, Area: "Backups", Severity: "high", Title: "Recovery Services vaults keep soft delete turned on", Problem: "Recovery Services vaults have soft delete turned off",
 		Why: "If soft delete is off, an attacker with vault access can delete recovery points straight away and block ransomware recovery.",
@@ -80,6 +86,9 @@ var (
 	ossDBNetwork = Check{ID: "AZ-OSSDB-NETWORK", Service: Azure, Area: "Databases", Severity: "medium", Title: "PostgreSQL and MySQL servers have no public address", Problem: "PostgreSQL or MySQL servers allow public network access",
 		Why: "Only firewall rules stand between the internet and your database.",
 		Fix: "Use private access or a private endpoint, then turn off public network access under Networking.", Learn: "https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-networking-private"}
+	pgEntraOnly = Check{ID: "AZ-PG-ENTRA-ONLY", Service: Azure, Area: "Databases", Severity: "medium", Title: "PostgreSQL flexible servers only accept sign-ins from Entra ID", Problem: "PostgreSQL flexible servers allow password authentication",
+		Why: "Local database passwords have no MFA and keep working until someone rotates them.",
+		Fix: "Turn on Microsoft Entra authentication and turn off password authentication in authConfig on the PostgreSQL flexible server.", Learn: "https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-azure-ad-authentication"}
 	cosmosNetwork = Check{ID: "AZ-COSMOS-NETWORK", Service: Azure, Area: "Databases", Severity: "medium", Title: "Cosmos DB accounts have no public address", Problem: "Cosmos DB accounts allow public network access",
 		Why: "Any leaked key or broad firewall rule exposes the database from anywhere on the internet.",
 		Fix: "In the Cosmos DB account, under Networking, disable public access or place it behind a network security perimeter with private endpoints.", Learn: "https://learn.microsoft.com/azure/cosmos-db/how-to-configure-private-endpoints"}
@@ -154,6 +163,12 @@ var (
 	aiNetwork = Check{ID: "AZ-AI-NETWORK", Service: Azure, Area: "AI services", Severity: "medium", Title: "AI services accounts only answer the networks that need them", Problem: "AI services accounts allow unrestricted public network access",
 		Why: "Any leaked key or broad access rule lets callers reach AI models and data from anywhere on the internet.",
 		Fix: "In the AI services account, under Networking, choose selected networks or private endpoints.", Learn: "https://learn.microsoft.com/azure/ai-services/cognitive-services-virtual-networks"}
+	searchAuth = Check{ID: "AZ-SEARCH-AUTH", Service: Azure, Area: "AI services", Severity: "medium", Title: "AI Search services disable local API keys", Problem: "AI Search services allow local API key authentication",
+		Why: "Admin and query API keys bypass Entra ID sign-in, MFA and central role reviews until rotated.",
+		Fix: "Move callers to Entra ID roles or managed identities, then set disableLocalAuth to true on the AI Search service.", Learn: "https://learn.microsoft.com/azure/search/search-security-enable-roles"}
+	searchNetwork = Check{ID: "AZ-SEARCH-NETWORK", Service: Azure, Area: "AI services", Severity: "medium", Title: "AI Search services have no public address", Problem: "AI Search services allow public network access",
+		Why: "Public endpoints expose search indexes and data to anyone holding a leaked key or token.",
+		Fix: "Use private endpoints on the AI Search service, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/search/service-create-private-endpoint"}
 
 	fewOwners = Check{ID: "AZ-ACCESS-OWNERS", Service: Azure, Area: "Access", Severity: "high", Title: "No more than three owners for each subscription", Problem: "Subscriptions have more than three owners",
 		Why: "An owner can delete everything and let others in. Each one is another account to phish.",

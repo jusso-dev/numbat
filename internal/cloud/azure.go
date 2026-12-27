@@ -43,7 +43,7 @@ var azureAreas = []azureArea{
 	{"SQL servers", "resources | where type =~ 'microsoft.sql/servers' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
 	{"PostgreSQL and MySQL servers", "resources | where type in~ ('microsoft.dbforpostgresql/flexibleservers', 'microsoft.dbformysql/flexibleservers') | project " + thisResource +
-		", network = tostring(properties.network.publicNetworkAccess)"},
+		", resourceType = tolower(type), network = tostring(properties.network.publicNetworkAccess), pgEntraAuth = tostring(properties.authConfig.activeDirectoryAuth), pgPasswordAuth = tostring(properties.authConfig.passwordAuth)"},
 	{"Cosmos DB accounts", "resources | where type =~ 'microsoft.documentdb/databaseaccounts' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableLocalAuth"},
 	{"Redis caches", "resources | where type =~ 'microsoft.cache/redis' | project " + thisResource +
@@ -62,6 +62,10 @@ var azureAreas = []azureArea{
 		", disableLocalAuth = properties.disableLocalAuth, publicAccess = properties.publicNetworkAccess"},
 	{"AI services", "resources | where type =~ 'microsoft.cognitiveservices/accounts' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+	{"AI Search services", "resources | where type =~ 'microsoft.search/searchservices' | project " + thisResource +
+		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
+	{"App Configuration stores", "resources | where type =~ 'microsoft.appconfiguration/configurationstores' | project " + thisResource +
+		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
 	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
 		" | where role in ('" + ownerRole + "', '" + accessAdminRole + "') | project id, name, role, scope = tolower(tostring(properties.scope)), who = tostring(properties.principalId), kind = tostring(properties.principalType)"},
 	{"Defender plans", "securityresources | where type =~ 'microsoft.security/pricings' | project id, name, subscription = subscriptionId, tier = tostring(properties.pricingTier)"},
@@ -102,6 +106,9 @@ type azureRow struct {
 	NetPolicy        string `json:"netPolicy"`
 	Network          string `json:"network"`
 	Fallback         string `json:"fallback"`
+	ResourceType     string `json:"resourceType"`
+	PGEntraAuth      string `json:"pgEntraAuth"`
+	PGPasswordAuth   string `json:"pgPasswordAuth"`
 
 	HostEncryption    *bool            `json:"hostEncryption"`
 	SecurityType      string           `json:"securityType"`
@@ -388,6 +395,12 @@ func (d *azureData) findings() []Finding {
 			wafPolicies[id] = p
 		}
 	}
+	var pgRows []azureRow
+	for _, r := range d.rows["PostgreSQL and MySQL servers"] {
+		if strings.EqualFold(r.ResourceType, "microsoft.dbforpostgresql/flexibleservers") {
+			pgRows = append(pgRows, r)
+		}
+	}
 	out := []Finding{
 		groups(remoteAccess, remotePorts),
 		groups(databasePorts, dataPorts),
@@ -554,6 +567,20 @@ func (d *azureData) findings() []Finding {
 		look(ossDBNetwork, "PostgreSQL or MySQL server", "PostgreSQL and MySQL servers", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
+		judge(pgEntraOnly, "PostgreSQL flexible server", "PostgreSQL and MySQL servers", pgRows, d.failed["PostgreSQL and MySQL servers"], func(r azureRow) (verdict, Resource) {
+			entra := strings.TrimSpace(r.PGEntraAuth)
+			pwd := strings.TrimSpace(r.PGPasswordAuth)
+			switch {
+			case strings.EqualFold(pwd, "Enabled"):
+				return wrong, d.at(r, "Password authentication is enabled")
+			case strings.EqualFold(entra, "Disabled"):
+				return wrong, d.at(r, "Microsoft Entra authentication is disabled")
+			case strings.EqualFold(entra, "Enabled") && strings.EqualFold(pwd, "Disabled"):
+				return good, Resource{}
+			default:
+				return unsure, d.at(r, strings.TrimSpace(entra+" "+pwd))
+			}
+		}),
 		look(cosmosNetwork, "Cosmos DB account", "Cosmos DB accounts", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled", "SecuredByPerimeter"}, []string{"Enabled"}, r)
 		}),
@@ -659,6 +686,18 @@ func (d *azureData) findings() []Finding {
 			return d.must(r.DisableLocalAuth, true, unsure, r, "Local API key authentication is enabled")
 		}),
 		look(aiNetwork, "AI services account", "AI services", d.networkOpen),
+		look(searchAuth, "AI Search service", "AI Search services", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local API key authentication is enabled")
+		}),
+		look(searchNetwork, "AI Search service", "AI Search services", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(appConfigAuth, "App Configuration store", "App Configuration stores", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local access key authentication is enabled")
+		}),
+		look(appConfigNetwork, "App Configuration store", "App Configuration stores", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
 	}
 	return append(out, d.access()...)
 }

@@ -699,3 +699,66 @@ func TestAzureBackupAIAndAppGatewayChecks(t *testing.T) {
 		}
 	})
 }
+
+func TestAzureSearchAppConfigAndPGEntraChecks(t *testing.T) {
+	t.Run("PostgreSQL flexible servers enforce Entra-only auth and ignore MySQL", func(t *testing.T) {
+		f := newFakeAzure(t)
+		f.rows["microsoft.dbforpostgresql/flexibleservers"] = strings.Join([]string{
+			`{"name":"pg-entra-ok","subscription":"s1","resourceType":"microsoft.dbforpostgresql/flexibleservers","network":"Disabled","pgEntraAuth":"Enabled","pgPasswordAuth":"Disabled"}`,
+			`{"name":"pg-pwd-on","subscription":"s1","resourceType":"microsoft.dbforpostgresql/flexibleservers","network":"Disabled","pgEntraAuth":"Enabled","pgPasswordAuth":"Enabled"}`,
+			`{"name":"pg-entra-off","subscription":"s1","resourceType":"microsoft.dbforpostgresql/flexibleservers","network":"Disabled","pgEntraAuth":"Disabled","pgPasswordAuth":"Disabled"}`,
+			`{"name":"pg-blank","subscription":"s1","resourceType":"microsoft.dbforpostgresql/flexibleservers","network":"Disabled"}`,
+			`{"name":"pg-unknown","subscription":"s1","resourceType":"microsoft.dbforpostgresql/flexibleservers","network":"Disabled","pgEntraAuth":"Future","pgPasswordAuth":"Disabled"}`,
+			`{"name":"mysql-ignored","subscription":"s1","resourceType":"microsoft.dbformysql/flexibleservers","network":"Disabled","pgPasswordAuth":"Enabled"}`,
+		}, ",")
+		snap, err := f.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := result(t, snap, pgEntraOnly.ID)
+		if got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 2 {
+			t.Fatalf("unexpected pgEntraOnly: %+v", got)
+		}
+
+		fMySQLOnly := newFakeAzure(t)
+		fMySQLOnly.rows["microsoft.dbforpostgresql/flexibleservers"] = `{"name":"mysql-only","subscription":"s1","resourceType":"microsoft.dbformysql/flexibleservers","network":"Disabled"}`
+		snapMySQL, err := fMySQLOnly.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := result(t, snapMySQL, pgEntraOnly.ID); got.Status != Nothing {
+			t.Fatalf("expected Nothing when only MySQL exists, got %+v", got)
+		}
+	})
+
+	t.Run("AI Search and App Configuration auth and network fail closed", func(t *testing.T) {
+		f := newFakeAzure(t)
+		f.rows["microsoft.search/searchservices"] = strings.Join([]string{
+			`{"name":"srch-ok","subscription":"s1","disableLocalAuth":true,"network":"Disabled"}`,
+			`{"name":"srch-bad","subscription":"s1","disableLocalAuth":false,"network":"Enabled"}`,
+			`{"name":"srch-blank","subscription":"s1","network":"Custom"}`,
+		}, ",")
+		f.rows["microsoft.appconfiguration/configurationstores"] = strings.Join([]string{
+			`{"name":"cfg-ok","subscription":"s1","disableLocalAuth":true,"network":"Disabled"}`,
+			`{"name":"cfg-bad","subscription":"s1","disableLocalAuth":false,"network":"Enabled"}`,
+			`{"name":"cfg-blank","subscription":"s1"}`,
+		}, ",")
+		snap, err := f.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			id, wrongName, unsureName string
+		}{
+			{searchAuth.ID, "srch-bad", "srch-blank"},
+			{searchNetwork.ID, "srch-bad", "srch-blank"},
+			{appConfigAuth.ID, "cfg-bad", "cfg-blank"},
+			{appConfigNetwork.ID, "cfg-bad", "cfg-blank"},
+		} {
+			got := result(t, snap, tc.id)
+			if got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != tc.wrongName || got.UnsureTotal != 1 || got.Unsure[0].Name != tc.unsureName {
+				t.Errorf("%s: unexpected finding %+v", tc.id, got)
+			}
+		}
+	})
+}
