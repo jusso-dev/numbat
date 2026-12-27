@@ -434,3 +434,62 @@ func TestConditionalAccessRiskPolicies(t *testing.T) {
 		})
 	}
 }
+
+func TestConditionalAccessAdminSessionAndSecurityInfoReg(t *testing.T) {
+	adminRoles := `"` + strings.Join(minimumRoles, `","`) + `"`
+	adminPolicy := func(name, state, clients, session string) string {
+		return `{"displayName":"` + name + `","state":"` + state + `","conditions":{"clientAppTypes":[` + clients + `],"applications":{"includeApplications":["All"]},"users":{"includeRoles":[` + adminRoles + `]}},"sessionControls":{` + session + `}}`
+	}
+	sessionCases := []struct {
+		name     string
+		routes   map[string]string
+		want     string
+		contains string
+	}{
+		{"4h and never persistent", map[string]string{caPath: policies(adminPolicy("S", "enabled", `"all"`, `"signInFrequency":{"isEnabled":true,"type":"hours","value":4},"persistentBrowser":{"isEnabled":true,"mode":"never"}`))}, "pass", ""},
+		{"everyTime and never persistent", map[string]string{caPath: policies(adminPolicy("S", "enabled", `"all"`, `"signInFrequency":{"isEnabled":true,"frequencyInterval":"everyTime"},"persistentBrowser":{"isEnabled":true,"mode":"never"}`))}, "pass", ""},
+		{"split policies", map[string]string{caPath: policies(
+			adminPolicy("Freq", "enabled", `"all"`, `"signInFrequency":{"isEnabled":true,"type":"days","value":1}`),
+			adminPolicy("Browser", "enabled", `"browser"`, `"persistentBrowser":{"isEnabled":true,"mode":"never"}`),
+		)}, "pass", ""},
+		{"7 day frequency fails", map[string]string{caPath: policies(adminPolicy("S", "enabled", `"all"`, `"signInFrequency":{"isEnabled":true,"type":"days","value":7},"persistentBrowser":{"isEnabled":true,"mode":"never"}`))}, "fail", "No policy"},
+		{"missing persistent browser fails", map[string]string{caPath: policies(adminPolicy("S", "enabled", `"all"`, `"signInFrequency":{"isEnabled":true,"type":"hours","value":4}`))}, "fail", "No policy"},
+		{"persistent browser always fails", map[string]string{caPath: policies(adminPolicy("S", "enabled", `"all"`, `"signInFrequency":{"isEnabled":true,"type":"hours","value":4},"persistentBrowser":{"isEnabled":true,"mode":"always"}`))}, "fail", "No policy"},
+		{"report-only fails with report note", map[string]string{caPath: policies(adminPolicy("S", "enabledForReportingButNotEnforced", `"all"`, `"signInFrequency":{"isEnabled":true,"type":"hours","value":4},"persistentBrowser":{"isEnabled":true,"mode":"never"}`))}, "fail", "only reports"},
+		{"security defaults fail", map[string]string{graph1 + "policies/identitySecurityDefaultsEnforcementPolicy": `{"isEnabled":true}`}, "fail", "No policy"},
+	}
+	for _, tc := range sessionCases {
+		t.Run("adminSession/"+tc.name, func(t *testing.T) {
+			snap := syncTenant(t, tc.routes, nil)
+			f := finding(snap, "M365-CA-ADMIN-SESSION")
+			if f.Status != tc.want || (tc.contains != "" && !strings.Contains(f.CurrentValue, tc.contains)) {
+				t.Errorf("%s: got %s (%s), want %s containing %q", tc.name, f.Status, f.CurrentValue, tc.want, tc.contains)
+			}
+		})
+	}
+
+	regPolicy := func(name, state, apps, controls string) string {
+		return `{"displayName":"` + name + `","state":"` + state + `","conditions":{"clientAppTypes":["all"],"applications":{` + apps + `},"users":{"includeUsers":["All"],"excludeUsers":["GuestsOrExternalUsers"]}},"grantControls":{"operator":"OR","builtInControls":[` + controls + `]}}`
+	}
+	regCases := []struct {
+		name     string
+		routes   map[string]string
+		want     string
+		contains string
+	}{
+		{"mfa excluding guests passes", map[string]string{caPath: policies(regPolicy("Reg", "enabled", `"includeUserActions":["urn:user:registersecurityinfo"]`, `"mfa"`))}, "pass", ""},
+		{"compliantDevice excluding guests passes", map[string]string{caPath: policies(regPolicy("Reg", "enabled", `"includeUserActions":["urn:user:registersecurityinfo"]`, `"compliantDevice"`))}, "pass", ""},
+		{"missing includeUserActions fails", map[string]string{caPath: policies(regPolicy("Reg", "enabled", `"includeApplications":["All"]`, `"mfa"`))}, "fail", "No policy"},
+		{"report-only fails with report note", map[string]string{caPath: policies(regPolicy("Reg", "enabledForReportingButNotEnforced", `"includeUserActions":["urn:user:registersecurityinfo"]`, `"mfa"`))}, "fail", "only reports"},
+		{"security defaults fail", map[string]string{graph1 + "policies/identitySecurityDefaultsEnforcementPolicy": `{"isEnabled":true}`}, "fail", "No policy"},
+	}
+	for _, tc := range regCases {
+		t.Run("regSecurityInfo/"+tc.name, func(t *testing.T) {
+			snap := syncTenant(t, tc.routes, nil)
+			f := finding(snap, "M365-CA-REG-SECURITY-INFO")
+			if f.Status != tc.want || (tc.contains != "" && !strings.Contains(f.CurrentValue, tc.contains)) {
+				t.Errorf("%s: got %s (%s), want %s containing %q", tc.name, f.Status, f.CurrentValue, tc.want, tc.contains)
+			}
+		})
+	}
+}

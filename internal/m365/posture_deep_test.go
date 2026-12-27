@@ -937,8 +937,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 16 || total != 52 {
-		t.Errorf("demo counts: got %d of %d failing, want 16 of 52", failed, total)
+	if failed != 18 || total != 54 {
+		t.Errorf("demo counts: got %d of %d failing, want 18 of 54", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)

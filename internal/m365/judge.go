@@ -10,7 +10,7 @@ import (
 
 // JudgingRules goes up when Conditional Access or MFA is judged differently. What an earlier version concluded is then not
 // shown, and the tenant is read again.
-const JudgingRules = 5
+const JudgingRules = 6
 
 // Reach is how far a requirement goes when it is not for everyone.
 type Reach struct {
@@ -93,9 +93,10 @@ type caPolicy struct {
 	Conditions  struct {
 		ClientAppTypes []string `json:"clientAppTypes"`
 		Applications   struct {
-			Include []string  `json:"includeApplications"`
-			Exclude []string  `json:"excludeApplications"`
-			Filter  *caFilter `json:"applicationFilter"`
+			Include            []string  `json:"includeApplications"`
+			Exclude            []string  `json:"excludeApplications"`
+			IncludeUserActions []string  `json:"includeUserActions"`
+			Filter             *caFilter `json:"applicationFilter"`
 		} `json:"applications"`
 		Users struct {
 			Include       []string  `json:"includeUsers"`
@@ -137,6 +138,18 @@ type caPolicy struct {
 			Combinations []string `json:"allowedCombinations"`
 		} `json:"authenticationStrength"`
 	} `json:"grantControls"`
+	SessionControls *struct {
+		SignInFrequency *struct {
+			IsEnabled         bool   `json:"isEnabled"`
+			Type              string `json:"type"` // hours, days
+			Value             int    `json:"value"`
+			FrequencyInterval string `json:"frequencyInterval"` // timeBased, everyTime
+		} `json:"signInFrequency"`
+		PersistentBrowser *struct {
+			IsEnabled bool   `json:"isEnabled"`
+			Mode      string `json:"mode"` // always, never
+		} `json:"persistentBrowser"`
+	} `json:"sessionControls"`
 	// preview is set when only the beta version of Microsoft Graph has the policy, because it uses something new. Then there
 	// may be conditions in it that Numbat does not know.
 	preview bool
@@ -235,6 +248,33 @@ func (p *caPolicy) coversOffice() bool {
 		return false
 	}
 	return has(apps, "All") || has(apps, "Office365") || (has(apps, exchangeAppID) && has(apps, sharePointAppID))
+}
+
+func (p *caPolicy) coversSecurityInfoReg() bool {
+	return has(p.Conditions.Applications.IncludeUserActions, "urn:user:registersecurityinfo")
+}
+
+func (p *caPolicy) limitsSignInFrequency() bool {
+	if p.SessionControls == nil || p.SessionControls.SignInFrequency == nil {
+		return false
+	}
+	sf := p.SessionControls.SignInFrequency
+	if !sf.IsEnabled {
+		return false
+	}
+	if strings.EqualFold(sf.FrequencyInterval, "everyTime") {
+		return true
+	}
+	return (strings.EqualFold(sf.Type, "hours") && sf.Value > 0 && sf.Value <= 24) ||
+		(strings.EqualFold(sf.Type, "days") && sf.Value == 1)
+}
+
+func (p *caPolicy) blocksPersistentBrowser() bool {
+	if p.SessionControls == nil || p.SessionControls.PersistentBrowser == nil {
+		return false
+	}
+	pb := p.SessionControls.PersistentBrowser
+	return pb.IsEnabled && strings.EqualFold(pb.Mode, "never")
 }
 
 // special means the policy is only for unusual sign-ins, such as risky ones, so it says nothing about the others.
@@ -361,15 +401,19 @@ func (t *tenantPolicies) peopleLeftOut(p *caPolicy) []string {
 
 // requirement is what a tenant should ask for, and of whom.
 type requirement struct {
-	met        func(*caPolicy) bool // the policy asks for it
-	admins     bool                 // it is for administrators, and not for everyone
-	office     bool                 // it is for email and files, and not for every app
-	signInRisk bool                 // it targets high-risk sign-ins
-	userRisk   bool                 // it targets high-risk users
-	clients    []string             // the kinds of app that it is for
+	met             func(*caPolicy) bool // the policy asks for it
+	admins          bool                 // it is for administrators, and not for everyone
+	office          bool                 // it is for email and files, and not for every app
+	regSecurityInfo bool                 // it targets security info registration
+	signInRisk      bool                 // it targets high-risk sign-ins
+	userRisk        bool                 // it targets high-risk users
+	clients         []string             // the kinds of app that it is for
 }
 
 func (r *requirement) apps(p *caPolicy) bool {
+	if r.regSecurityInfo {
+		return p.coversSecurityInfoReg()
+	}
 	if r.office {
 		return p.coversOffice()
 	}
@@ -445,12 +489,12 @@ func (t *tenantPolicies) holes(p *caPolicy, r *requirement) []hole {
 			return countOf(len(left), "group", "groups") + " that Numbat cannot read", true
 		}})
 	}
-	if kinds := p.guestsLeftOut(); len(kinds) > 0 {
+	if kinds := p.guestsLeftOut(); !r.regSecurityInfo && len(kinds) > 0 {
 		out = append(out, hole{"guest", kinds, guestsInWords})
 	}
 
 	// Which apps get past. If it is about email and files, a policy that leaves those out is not here at all.
-	if apps := c.Applications.Exclude; len(apps) > 0 && !r.office {
+	if apps := c.Applications.Exclude; len(apps) > 0 && !r.office && !r.regSecurityInfo {
 		out = append(out, hole{"app", apps, func(left []string) (string, bool) { return countOf(len(left), "app", "apps"), true }})
 	}
 	if f := c.Applications.Filter; f != nil {
@@ -674,6 +718,22 @@ func (t *tenantPolicies) judgeAll(ca *ConditionalAccessSummary) {
 		return p.blocks() || (p.requires("passwordChange") && p.requires(anyMFA, strongMFA))
 	}
 	ca.UserRisk, ca.UserRiskEnforced = ask(requirement{met: riskUser, clients: modernClients, userRisk: true})
+
+	freqReach, freqOK := ask(requirement{met: (*caPolicy).limitsSignInFrequency, admins: true, clients: modernClients})
+	browserReach, browserOK := ask(requirement{met: (*caPolicy).blocksPersistentBrowser, admins: true, clients: []string{"browser"}})
+	switch {
+	case freqOK && browserOK:
+		ca.AdminSession, ca.AdminSessionEnforced = Reach{Policy: cmp.Or(freqReach.Policy, browserReach.Policy)}, true
+	case !freqOK:
+		ca.AdminSession, ca.AdminSessionEnforced = freqReach, false
+	default:
+		ca.AdminSession, ca.AdminSessionEnforced = browserReach, false
+	}
+
+	protectsReg := func(p *caPolicy) bool {
+		return p.requires("block", anyMFA, strongMFA, "compliantDevice", "domainJoinedDevice")
+	}
+	ca.RegSecurityInfo, ca.RegSecurityInfoEnforced = ask(requirement{met: protectsReg, clients: modernClients, regSecurityInfo: true})
 }
 
 // AndList joins words the way people do, such as "guests, 2 apps and trusted locations".

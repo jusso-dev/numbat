@@ -107,9 +107,9 @@ func BuildConditionalAccessTemplates(snap *Snapshot) []ConditionalAccessTemplate
 	adminStatus, adminName := detected(ca.PhishingResistantAdmins, ca.AdminMFA)
 	deviceStatus, deviceName := detected(ca.CompliantDeviceEnforced, ca.ManagedDevice)
 	riskStatus, riskName := detected(ca.SignInRiskEnforced, ca.SignInRisk)
-	infoStatus, infoName := similar("security info")
+	infoStatus, infoName := detected(ca.RegSecurityInfoEnforced, ca.RegSecurityInfo)
 	tokenStatus, tokenName := similar("token protection")
-	againStatus, againName := similar("sign-in frequency")
+	againStatus, againName := detected(ca.AdminSessionEnforced, ca.AdminSession)
 
 	const breakGlassPlaceholder = "<BREAK_GLASS_EXCLUSION_GROUP_OBJECT_ID>"
 	const graphEndpoint = "POST https://graph.microsoft.com/v1.0/identity/conditionalAccess/policies"

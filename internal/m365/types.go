@@ -362,6 +362,8 @@ type ConditionalAccessSummary struct {
 	CompliantDeviceEnforced bool `json:"compliant_device_enforced"`
 	SignInRiskEnforced      bool `json:"sign_in_risk_enforced"`
 	UserRiskEnforced        bool `json:"user_risk_enforced"`
+	AdminSessionEnforced    bool `json:"admin_session_enforced"`
+	RegSecurityInfoEnforced bool `json:"reg_security_info_enforced"`
 	// CompliantDevicePartly is set when a policy requires a managed device, but only for some people or systems.
 	CompliantDevicePartly bool `json:"compliant_device_partly,omitempty"`
 	// ExclusionsUnread is set when a policy leaves out a group whose members could not be read. The emergency accounts
@@ -371,13 +373,15 @@ type ConditionalAccessSummary struct {
 	// for MFA, but asks other people only when Microsoft thinks it is necessary.
 	SecurityDefaults bool `json:"security_defaults,omitempty"`
 	// What gets past each requirement that is not met for everyone.
-	EveryoneMFA   Reach      `json:"everyone_mfa"`
-	AdminMFA      Reach      `json:"admin_mfa"` // MFA that resists phishing
-	LegacyAuth    Reach      `json:"legacy_auth"`
-	ManagedDevice Reach      `json:"managed_device"`
-	SignInRisk    Reach      `json:"sign_in_risk"`
-	UserRisk      Reach      `json:"user_risk"`
-	Policies      []CAPolicy `json:"policies"`
+	EveryoneMFA     Reach      `json:"everyone_mfa"`
+	AdminMFA        Reach      `json:"admin_mfa"` // MFA that resists phishing
+	LegacyAuth      Reach      `json:"legacy_auth"`
+	ManagedDevice   Reach      `json:"managed_device"`
+	SignInRisk      Reach      `json:"sign_in_risk"`
+	UserRisk        Reach      `json:"user_risk"`
+	AdminSession    Reach      `json:"admin_session"`
+	RegSecurityInfo Reach      `json:"reg_security_info"`
+	Policies        []CAPolicy `json:"policies"`
 }
 
 type CAPolicy struct {

@@ -452,6 +452,20 @@ func evaluateM365Findings(s *Snapshot) []M365Finding {
 		Frameworks:  []string{"CIS M365 5.2.2.7"},
 	})
 
+	policy(ca.AdminSessionEnforced, ca.AdminSession, "enforces it", "Administrators must sign in again within 24 hours and cannot keep persistent browser sessions.", "No policy enforces both administrator sign-in frequency (24 hours or less) and non-persistent browser sessions.", M365Finding{
+		CheckID: "M365-CA-ADMIN-SESSION", Domain: "Entra ID", Severity: "medium",
+		Title:       "Limit administrator session length and disable persistent browser sessions",
+		Remediation: "Add a Conditional Access policy for administrator roles across all apps with Sign-in frequency set to 4 hours (at most 24 hours) and Persistent browser session set to Never persistent. Leave out only your emergency accounts.",
+		Frameworks:  []string{"CIS M365 5.2.2.8"},
+	})
+
+	policy(ca.RegSecurityInfoEnforced, ca.RegSecurityInfo, "protects it", "Protected for everyone registering security info.", "No policy protects security info registration.", M365Finding{
+		CheckID: "M365-CA-REG-SECURITY-INFO", Domain: "Entra ID", Severity: "medium",
+		Title:       "Protect security info registration with MFA or a managed device",
+		Remediation: "Add a Conditional Access policy targeting the Register security information user action that requires MFA or a compliant device. Leave out only your emergency accounts and guests.",
+		Frameworks:  []string{"CIS M365 5.2.2.10", "ISM-1872"},
+	})
+
 	rules := "Every managed device does."
 	if s.Intune.NonCompliantCount > 0 || s.Intune.TotalDevices == 0 {
 		rules = fmt.Sprintf("%d of %d managed devices do not.", s.Intune.NonCompliantCount, s.Intune.TotalDevices)
