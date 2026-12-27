@@ -351,6 +351,15 @@ var (
 	mapsAuth = Check{ID: "AZ-MAPS-AUTH", Service: Azure, Area: "Data", Severity: "medium", Title: "Azure Maps accounts disable local key authentication", Problem: "Azure Maps accounts allow shared key or SAS authentication",
 		Why: "Static subscription keys and SAS tokens bypass Entra ID authentication and central access reviews.",
 		Fix: "Move applications to Microsoft Entra ID authentication, then set disableLocalAuth to true on the Azure Maps account.", Learn: "https://learn.microsoft.com/azure/azure-maps/azure-maps-authentication"}
+	storageSFTP = Check{ID: "AZ-STORAGE-SFTP", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts disable SFTP and local user accounts", Problem: "Storage accounts allow SFTP or local user sign-in",
+		Why: "Storage SFTP and local users authenticate with static passwords or SSH keys outside Microsoft Entra ID and Conditional Access.",
+		Fix: "In the storage account, under Settings, SFTP, turn off SFTP and local users, and use Microsoft Entra ID with SAS-free access instead.", Learn: "https://learn.microsoft.com/azure/storage/blobs/secure-file-transfer-protocol-support"}
+	pgMySQLBackup = Check{ID: "AZ-PGMYSQL-BACKUP", Service: Azure, Area: "Backups", Severity: "medium", Title: "PostgreSQL and MySQL servers retain backups for at least 14 days", Problem: "PostgreSQL or MySQL servers keep backups for fewer than 14 days",
+		Why: "Short backup retention leaves too little time to spot silent corruption or ransomware before clean recovery points expire.",
+		Fix: "In the PostgreSQL or MySQL flexible server, under Settings, Backup and restore, increase backup retention to at least 14 days.", Learn: "https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-backup-restore"}
+	registryExport = Check{ID: "AZ-REGISTRY-EXPORT", Service: Azure, Area: "Containers", Severity: "medium", Title: "Container registries disable image export policy", Problem: "Container registries allow image export",
+		Why: "Leaving exportPolicy enabled allows an attacker with registry access to export private images and embedded configuration outside your network boundary.",
+		Fix: "On Premium container registries, disable the export policy (exportPolicy.status = disabled) alongside disabling public network access.", Learn: "https://learn.microsoft.com/azure/container-registry/data-loss-prevention"}
 
 	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps, API Management and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",

@@ -178,6 +178,18 @@ func entraJoinLocalAdmin(f *facts) assessment {
 	}, "Microsoft Entra ID: standard users are not automatically added as local administrators when joining devices to Entra ID.")
 }
 
+func entraJoinScope(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaDeviceRegistration, checkID: "M365-ENTRA-JOIN-SCOPE", label: "Users allowed to join devices to Entra ID"},
+	}, "Microsoft Entra ID: Entra ID device join is restricted to selected users or groups, or disabled.")
+}
+
+func entraDeviceQuota(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaDeviceRegistration, checkID: "M365-ENTRA-DEVICE-QUOTA", label: "Maximum number of Entra ID devices per user"},
+	}, "Microsoft Entra ID: each user is limited to 20 or fewer registered or joined devices.")
+}
+
 func intuneNoJailbroken(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaIntune, checkID: "M365-INTUNE-JAILBROKEN", label: "Intune jailbroken or rooted mobile devices"},

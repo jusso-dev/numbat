@@ -1474,3 +1474,57 @@ func TestDefenderPlanCoversAPIManagement(t *testing.T) {
 		t.Fatalf("expected Api Free without APIM to pass AZ-DEFENDER-PLANS, got %+v", got)
 	}
 }
+
+func TestAzureStorageSFTPDBBackupAndRegistryExportChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.storage/storageaccounts"] = strings.Join([]string{
+		`{"name":"st-no-hns","group":"rg1","subscription":"s1","hnsEnabled":false}`,
+		`{"name":"st-off","group":"rg1","subscription":"s1","hnsEnabled":true,"sftpEnabled":false,"localUserEnabled":false}`,
+		`{"name":"st-sftp","group":"rg1","subscription":"s1","hnsEnabled":true,"sftpEnabled":true,"localUserEnabled":false}`,
+		`{"name":"st-local","group":"rg1","subscription":"s1","hnsEnabled":true,"sftpEnabled":false,"localUserEnabled":true}`,
+		`{"name":"st-hns-blank","group":"rg1","subscription":"s1","hnsEnabled":true}`,
+		`{"name":"st-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.dbforpostgresql/flexibleservers"] = strings.Join([]string{
+		`{"name":"pg-good","group":"rg1","subscription":"s1","resourceType":"microsoft.dbforpostgresql/flexibleservers","backupRetentionDays":14}`,
+		`{"name":"pg-short","group":"rg1","subscription":"s1","resourceType":"microsoft.dbforpostgresql/flexibleservers","backupRetentionDays":7}`,
+		`{"name":"pg-missing","group":"rg1","subscription":"s1","resourceType":"microsoft.dbforpostgresql/flexibleservers"}`,
+	}, ",")
+	f.rows["microsoft.containerregistry/registries"] = strings.Join([]string{
+		`{"name":"acr-disabled","group":"rg1","subscription":"s1","exportPolicy":"disabled"}`,
+		`{"name":"acr-enabled","group":"rg1","subscription":"s1","exportPolicy":"enabled"}`,
+		`{"name":"acr-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, storageSFTP.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 2 {
+		t.Errorf("%s: unexpected finding %+v", storageSFTP.ID, got)
+	}
+	if got := result(t, snap, pgMySQLBackup.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "pg-short" || got.UnsureTotal != 1 || got.Unsure[0].Name != "pg-missing" {
+		t.Errorf("%s: unexpected finding %+v", pgMySQLBackup.ID, got)
+	}
+	if got := result(t, snap, registryExport.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "acr-enabled" || got.UnsureTotal != 1 || got.Unsure[0].Name != "acr-blank" {
+		t.Errorf("%s: unexpected finding %+v", registryExport.ID, got)
+	}
+
+	f.fails["microsoft.storage/storageaccounts"] = http.StatusForbidden
+	f.fails["microsoft.dbforpostgresql/flexibleservers"] = http.StatusForbidden
+	f.fails["microsoft.containerregistry/registries"] = http.StatusForbidden
+	snap, err = f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{storageSFTP.ID, pgMySQLBackup.ID, registryExport.ID} {
+		if got := result(t, snap, id); got.Status != NotKnown {
+			t.Errorf("%s on 403: got %s, want not_known", id, got.Status)
+		}
+	}
+	for _, area := range []string{"storage accounts", "PostgreSQL and MySQL servers", "container registries"} {
+		if snap.Unread[area] == "" {
+			t.Errorf("expected snap.Unread[%q] on 403", area)
+		}
+	}
+}

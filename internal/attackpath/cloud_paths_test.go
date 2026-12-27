@@ -994,3 +994,51 @@ func TestDevOpsVariableGroupAndEnvironmentAttackPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestDevOpsConnectionChecksAndQueueOpenAttackPaths(t *testing.T) {
+	checkIDs := []string{"DO-CONNECTION-CHECKS", "DO-QUEUE-OPEN"}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, id := range checkIDs {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: id}, Status: st})
+		}
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.DevOps, "Azure DevOps", findings...)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.DevOps, Name: "Azure DevOps", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.DevOps, Findings: []cloud.Finding{
+			failFinding("DO-CONNECTION-CHECKS", "A service connection has no approval, branch or template check", "Add an enabled approval check.", "Production subscription"),
+			failFinding("DO-QUEUE-OPEN", "Any pipeline can run on a self-hosted agent pool", "Restrict agent pool permissions.", "Internal network agents"),
+		}},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected DevOps, got %+v", disconnected.Paths)
+	}
+	for _, tc := range []struct {
+		id      string
+		problem string
+		fix     string
+		target  string
+	}{
+		{"DO-CONNECTION-CHECKS", "A service connection has no approval, branch or template check", "Add an enabled approval check.", "Production subscription"},
+		{"DO-QUEUE-OPEN", "Any pipeline can run on a self-hosted agent pool", "Restrict agent pool permissions.", "Internal network agents"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.DevOps, "Azure DevOps", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, "AP-CLOUD-DEVOPS-PIPELINE")
+			if p.EntryVector != "cloud_identity" {
+				t.Fatalf("%s: got entry=%q, want cloud_identity", tc.id, p.EntryVector)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", tc.id, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", tc.id, sim.After.TotalPaths)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+}

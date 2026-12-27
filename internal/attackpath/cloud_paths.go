@@ -1206,6 +1206,8 @@ func discoverDevOpsPaths(svc cloud.Service, failed map[string]cloud.Finding) []D
 		{"DO-VARIABLES-OPEN", "Restrict Azure DevOps variable groups to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline in the project can read secrets and variables from an unrestricted variable group."},
 		{"DO-ENV-OPEN", "Restrict Azure DevOps deployment environments to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline in the project can deploy directly to an unrestricted environment."},
 		{"DO-ENV-CHECKS", "Add an approval, branch control or required template check to Azure DevOps environments", "ISM-1546", "Deployment environments accept releases with no approval, branch control or required template check."},
+		{"DO-CONNECTION-CHECKS", "Add an approval, branch control or required template check to Azure DevOps service connections", "ISM-1546", "Service connections to cloud environments accept pipeline runs with no approval, branch control or required template check."},
+		{"DO-QUEUE-OPEN", "Restrict self-hosted Azure DevOps agent pools to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline in the project can execute code on a self-hosted agent pool inside your network."},
 	}
 	var actions []RemediationAction
 	var activeFindings []cloud.Finding

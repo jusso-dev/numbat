@@ -23,10 +23,10 @@ func sampleAzure(now time.Time) *Snapshot {
 		subscriptions: map[string]string{prod: "Production", dev: "Development"}, failed: map[string]error{},
 		rows: map[string][]azureRow{
 			"storage accounts": {
-				{Name: "sccspublicforms", Group: "rg-web", Subscription: prod, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
-				{Name: "sccsrecords", Group: "rg-records", Subscription: prod, Public: yes(false), HTTPS: yes(true), Keys: yes(false), CrossTenant: yes(false), OAuthDefault: yes(true), TLS: "TLS1_2", Network: "Enabled", Fallback: "Deny"},
-				{Name: "sccsbackup2019", Group: "rg-backup", Subscription: prod, HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), TLS: "TLS1_0", Network: "Enabled", Fallback: "Allow"},
-				{Name: "devscratch01", Group: "rg-dev", Subscription: dev, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
+				{Name: "sccspublicforms", Group: "rg-web", Subscription: prod, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
+				{Name: "sccsrecords", Group: "rg-records", Subscription: prod, Public: yes(false), HTTPS: yes(true), Keys: yes(false), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), TLS: "TLS1_2", Network: "Enabled", Fallback: "Deny"},
+				{Name: "sccsbackup2019", Group: "rg-backup", Subscription: prod, HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), TLS: "TLS1_0", Network: "Enabled", Fallback: "Allow"},
+				{Name: "devscratch01", Group: "rg-dev", Subscription: dev, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
 			},
 			"managed disks": {
 				{Name: "vm-portal-01-osdisk", Group: "rg-web", Subscription: prod, NetPolicy: "DenyAll"},
@@ -84,7 +84,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			"virtual machine scale sets":   {{Name: "vmss-portal-web", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true)}},
 			"SQL servers":                  {{Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true), TLS: "1.2"}},
 			"SQL Managed Instances":        {{Name: "sqlmi-civic-core", Group: "rg-data", Subscription: prod, PublicDataEndpoint: yes(false), Entra: yes(true), TLS: "1.2"}},
-			"PostgreSQL and MySQL servers": {{Name: "pg-analytics-prod", Group: "rg-data", Subscription: prod, ResourceType: "microsoft.dbforpostgresql/flexibleservers", Network: "Disabled", PGEntraAuth: "Enabled", PGPasswordAuth: "Disabled"}},
+			"PostgreSQL and MySQL servers": {{Name: "pg-analytics-prod", Group: "rg-data", Subscription: prod, ResourceType: "microsoft.dbforpostgresql/flexibleservers", Network: "Disabled", PGEntraAuth: "Enabled", PGPasswordAuth: "Disabled", BackupRetentionDays: intPtr(14)}},
 			"Cosmos DB accounts":           {{Name: "cosmos-citizen-events", Group: "rg-data", Subscription: prod, Network: "Disabled", DisableLocalAuth: yes(true), TLS: "Tls12", DisableMetaWrite: yes(true)}},
 			"Redis caches":                 {{Name: "redis-portal-prod", Group: "rg-data", Subscription: prod, NonSSL: yes(false), TLS: "1.2", Network: "Disabled"}},
 			"Redis Enterprise clusters":    {{Name: "redise-civic-session", Group: "rg-data", Subscription: prod, TLS: "1.2", Network: "Disabled"}},
@@ -93,7 +93,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Service Bus and Event Hubs":   {{Name: "sb-civic-prod", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), TLS: "1.2", Network: "Disabled"}},
 			"Event Grid":                   {{Name: "egt-civic-events", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"Event Grid namespaces":        {{Name: "egns-civic-events", Group: "rg-shared", Subscription: prod, Network: "Disabled"}},
-			"container registries":         {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false), Network: "Disabled"}},
+			"container registries":         {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false), Network: "Disabled", ExportPolicy: "disabled"}},
 			"AKS clusters":                 {{Name: "aks-civic-prod", Group: "rg-shared", Subscription: prod, RBAC: yes(true), DisableLocalAuth: yes(true), PrivateCluster: yes(true), NetPolicy: "cilium", AzurePolicy: yes(true)}},
 			"Container Apps":               {{Name: "ca-citizen-api", Group: "rg-web", Subscription: prod, HasIngress: yes(true), AllowInsecure: yes(false)}},
 			"Container Apps environments":  {{Name: "cae-civic-prod", Group: "rg-web", Subscription: prod, Network: "Disabled"}},

@@ -22,7 +22,7 @@ const thisResource = "id, name, group = resourceGroup, subscription = subscripti
 
 var azureAreas = []azureArea{
 	{"storage accounts", "resources | where type =~ 'microsoft.storage/storageaccounts' | project " + thisResource +
-		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, crossTenant = properties.allowCrossTenantReplication, oauthDefault = properties.defaultToOAuthAuthentication, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, crossTenant = properties.allowCrossTenantReplication, oauthDefault = properties.defaultToOAuthAuthentication, hnsEnabled = properties.isHnsEnabled, sftpEnabled = properties.isSftpEnabled, localUserEnabled = properties.isLocalUserEnabled, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"virtual machines", "resources | where type =~ 'microsoft.compute/virtualmachines' | project " + thisResource +
 		", hostEncryption = properties.securityProfile.encryptionAtHost, securityType = tostring(properties.securityProfile.securityType), secureBoot = properties.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.securityProfile.uefiSettings.vTpmEnabled"},
 	{"virtual machine scale sets", "resources | where type =~ 'microsoft.compute/virtualmachinescalesets' | project " + thisResource +
@@ -57,7 +57,7 @@ var azureAreas = []azureArea{
 	{"SQL Managed Instances", "resources | where type =~ 'microsoft.sql/managedinstances' | project " + thisResource +
 		", publicDataEndpoint = properties.publicDataEndpointEnabled, entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
 	{"PostgreSQL and MySQL servers", "resources | where type in~ ('microsoft.dbforpostgresql/flexibleservers', 'microsoft.dbformysql/flexibleservers') | project " + thisResource +
-		", resourceType = tolower(type), network = tostring(properties.network.publicNetworkAccess), pgEntraAuth = tostring(properties.authConfig.activeDirectoryAuth), pgPasswordAuth = tostring(properties.authConfig.passwordAuth)"},
+		", resourceType = tolower(type), network = tostring(properties.network.publicNetworkAccess), pgEntraAuth = tostring(properties.authConfig.activeDirectoryAuth), pgPasswordAuth = tostring(properties.authConfig.passwordAuth), backupRetentionDays = toint(properties.backup.backupRetentionDays)"},
 	{"Cosmos DB accounts", "resources | where type =~ 'microsoft.documentdb/databaseaccounts' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minimalTlsVersion), disableMetaWrite = properties.disableKeyBasedMetadataWriteAccess"},
 	{"Redis caches", "resources | where type =~ 'microsoft.cache/redis' | project " + thisResource +
@@ -75,7 +75,7 @@ var azureAreas = []azureArea{
 	{"Event Grid namespaces", "resources | where type =~ 'microsoft.eventgrid/namespaces' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess)"},
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
-		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess)"},
+		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess), exportPolicy = tostring(properties.policies.exportPolicy.status)"},
 	{"AKS clusters", "resources | where type =~ 'microsoft.containerservice/managedclusters' | project " + thisResource +
 		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges, netPolicy = tostring(properties.networkProfile.networkPolicy), azurePolicy = properties.addonProfiles.azurepolicy.enabled"},
 	{"Container Apps", "resources | where type =~ 'microsoft.app/containerapps' | project " + thisResource +
@@ -148,42 +148,47 @@ type azureRow struct {
 	Group        string `json:"group"`
 	Subscription string `json:"subscription"`
 
-	Public             *bool    `json:"public"`
-	HTTPS              *bool    `json:"https"`
-	Keys               *bool    `json:"keys"`
-	CrossTenant        *bool    `json:"crossTenant"`
-	OAuthDefault       *bool    `json:"oauthDefault"`
-	Purge              *bool    `json:"purge"`
-	SoftDelete         *bool    `json:"softDelete"`
-	RBAC               *bool    `json:"rbac"`
-	Entra              *bool    `json:"entra"`
-	PublicDataEndpoint *bool    `json:"publicDataEndpoint"`
-	APIKey             string   `json:"apiKey"`
-	EntraOnly          *bool    `json:"entraOnly"`
-	AuthModes          []string `json:"authModes"`
-	RetentionDays      *int     `json:"retentionDays"`
-	NoPublicIP         *bool    `json:"noPublicIP"`
-	DiskEncryption     *bool    `json:"diskEncryption"`
-	DisableLocalAuth   *bool    `json:"disableLocalAuth"`
-	DisableMetaWrite   *bool    `json:"disableMetaWrite"`
-	AzurePolicy        *bool    `json:"azurePolicy"`
-	Anonymous          *bool    `json:"anonymous"`
-	Admin              *bool    `json:"admin"`
-	HasIngress         *bool    `json:"hasIngress"`
-	AllowInsecure      *bool    `json:"allowInsecure"`
-	RemoteDebug        *bool    `json:"remoteDebug"`
-	PublicAccess       *bool    `json:"publicAccess"`
-	TLS                string   `json:"tls"`
-	ScmTLS             string   `json:"scmTls"`
-	FTPS               string   `json:"ftps"`
-	NetPolicy          string   `json:"netPolicy"`
-	Network            string   `json:"network"`
-	QueryNetwork       string   `json:"queryNetwork"`
-	ManagedNetwork     string   `json:"managedNetwork"`
-	Fallback           string   `json:"fallback"`
-	ResourceType       string   `json:"resourceType"`
-	PGEntraAuth        string   `json:"pgEntraAuth"`
-	PGPasswordAuth     string   `json:"pgPasswordAuth"`
+	Public              *bool    `json:"public"`
+	HTTPS               *bool    `json:"https"`
+	Keys                *bool    `json:"keys"`
+	CrossTenant         *bool    `json:"crossTenant"`
+	OAuthDefault        *bool    `json:"oauthDefault"`
+	HNSEnabled          *bool    `json:"hnsEnabled"`
+	SFTPEnabled         *bool    `json:"sftpEnabled"`
+	LocalUserEnabled    *bool    `json:"localUserEnabled"`
+	BackupRetentionDays *int     `json:"backupRetentionDays"`
+	ExportPolicy        string   `json:"exportPolicy"`
+	Purge               *bool    `json:"purge"`
+	SoftDelete          *bool    `json:"softDelete"`
+	RBAC                *bool    `json:"rbac"`
+	Entra               *bool    `json:"entra"`
+	PublicDataEndpoint  *bool    `json:"publicDataEndpoint"`
+	APIKey              string   `json:"apiKey"`
+	EntraOnly           *bool    `json:"entraOnly"`
+	AuthModes           []string `json:"authModes"`
+	RetentionDays       *int     `json:"retentionDays"`
+	NoPublicIP          *bool    `json:"noPublicIP"`
+	DiskEncryption      *bool    `json:"diskEncryption"`
+	DisableLocalAuth    *bool    `json:"disableLocalAuth"`
+	DisableMetaWrite    *bool    `json:"disableMetaWrite"`
+	AzurePolicy         *bool    `json:"azurePolicy"`
+	Anonymous           *bool    `json:"anonymous"`
+	Admin               *bool    `json:"admin"`
+	HasIngress          *bool    `json:"hasIngress"`
+	AllowInsecure       *bool    `json:"allowInsecure"`
+	RemoteDebug         *bool    `json:"remoteDebug"`
+	PublicAccess        *bool    `json:"publicAccess"`
+	TLS                 string   `json:"tls"`
+	ScmTLS              string   `json:"scmTls"`
+	FTPS                string   `json:"ftps"`
+	NetPolicy           string   `json:"netPolicy"`
+	Network             string   `json:"network"`
+	QueryNetwork        string   `json:"queryNetwork"`
+	ManagedNetwork      string   `json:"managedNetwork"`
+	Fallback            string   `json:"fallback"`
+	ResourceType        string   `json:"resourceType"`
+	PGEntraAuth         string   `json:"pgEntraAuth"`
+	PGPasswordAuth      string   `json:"pgPasswordAuth"`
 
 	HostEncryption    *bool             `json:"hostEncryption"`
 	SecurityType      string            `json:"securityType"`
@@ -1001,6 +1006,36 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(staticWebNetwork, "Static Web App", "Static Web Apps", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		storage(storageSFTP, func(r azureRow) (verdict, Resource) {
+			sftpOn := r.SFTPEnabled != nil && *r.SFTPEnabled
+			localOn := r.LocalUserEnabled != nil && *r.LocalUserEnabled
+			switch {
+			case sftpOn && localOn:
+				return wrong, d.at(r, "SFTP and local users are enabled")
+			case sftpOn:
+				return wrong, d.at(r, "SFTP is enabled")
+			case localOn:
+				return wrong, d.at(r, "Local users are enabled")
+			case r.SFTPEnabled != nil && !*r.SFTPEnabled && r.LocalUserEnabled != nil && !*r.LocalUserEnabled:
+				return good, Resource{}
+			case r.HNSEnabled != nil && !*r.HNSEnabled:
+				return good, Resource{}
+			default:
+				return unsure, d.at(r, "")
+			}
+		}),
+		look(pgMySQLBackup, "PostgreSQL or MySQL server", "PostgreSQL and MySQL servers", func(r azureRow) (verdict, Resource) {
+			if r.BackupRetentionDays == nil || *r.BackupRetentionDays <= 0 {
+				return unsure, d.at(r, "")
+			}
+			if *r.BackupRetentionDays < 14 {
+				return wrong, d.at(r, fmt.Sprintf("Backup retention is %s (minimum 14 days)", count(*r.BackupRetentionDays, "day", "days")))
+			}
+			return good, Resource{}
+		}),
+		look(registryExport, "container registry", "container registries", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.ExportPolicy, []string{"disabled"}, []string{"enabled"}, r)
 		}),
 	}
 	return append(out, d.access()...)
