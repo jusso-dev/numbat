@@ -108,6 +108,10 @@ var azureAreas = []azureArea{
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
 	{"Relay namespaces", "resources | where type =~ 'microsoft.relay/namespaces' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess)"},
+	{"Communication Services", "resources | where type =~ 'microsoft.communication/communicationservices' | project " + thisResource +
+		", disableLocalAuth = properties.disableLocalAuth"},
+	{"Azure Maps accounts", "resources | where type =~ 'microsoft.maps/accounts' | project " + thisResource +
+		", disableLocalAuth = properties.disableLocalAuth"},
 	{"Batch accounts", "resources | where type =~ 'microsoft.batch/batchaccounts' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), authModes = properties.allowedAuthenticationModes"},
 	{"Log Analytics workspaces", "resources | where type =~ 'microsoft.operationalinsights/workspaces' | project " + thisResource +
@@ -375,7 +379,7 @@ var (
 		{"CosmosDbs", "Cosmos DB", []string{"Cosmos DB accounts"}},
 		{"AppServices", "web apps", []string{"web apps"}},
 		{"Containers", "containers", []string{"container registries", "AKS clusters"}},
-		{"VirtualMachines", "servers", []string{"virtual machines"}},
+		{"VirtualMachines", "servers", []string{"virtual machines", "virtual machine scale sets"}},
 	}
 )
 
@@ -988,6 +992,12 @@ func (d *azureData) findings() []Finding {
 		look(eventGridNSNetwork, "Event Grid namespace", "Event Grid namespaces", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled", "SecuredByPerimeter"}, []string{"Enabled"}, r)
 		}),
+		look(acsAuth, "Communication Services resource", "Communication Services", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local key authentication is enabled")
+		}),
+		look(mapsAuth, "Azure Maps account", "Azure Maps accounts", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local key authentication is enabled")
+		}),
 		look(staticWebNetwork, "Static Web App", "Static Web Apps", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
@@ -1151,6 +1161,22 @@ func (d *azureData) access() []Finding {
 				return wrong, at
 			case tier == "":
 				at.Note = "Defender for Resource Manager pricing tier was not reported"
+				return unsure, at
+			default:
+				at.Note = "Unrecognised tier: " + tier
+				return unsure, at
+			}
+		}),
+		judge(defenderCSPM, "subscription", "subscriptions", ids, d.failed["Defender plans"], func(id string) (verdict, Resource) {
+			at := Resource{ID: "/subscriptions/" + id, Name: d.subscriptions[id]}
+			switch tier := strings.TrimSpace(plans[id+"|cloudposture"]); {
+			case strings.EqualFold(tier, "Standard"):
+				return good, at
+			case strings.EqualFold(tier, "Free"):
+				at.Note = "Defender Cloud Security Posture Management is on the Free tier"
+				return wrong, at
+			case tier == "":
+				at.Note = "Defender Cloud Security Posture Management pricing tier was not reported"
 				return unsure, at
 			default:
 				at.Note = "Unrecognised tier: " + tier

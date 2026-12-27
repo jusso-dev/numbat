@@ -113,6 +113,8 @@ func sampleAzure(now time.Time) *Snapshot {
 			"SignalR services":            {{Name: "sigr-civic-live", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"Web PubSub services":         {{Name: "wps-civic-notify", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"Relay namespaces":            {{Name: "relay-civic-hybrid", Group: "rg-shared", Subscription: prod, Network: "Disabled"}},
+			"Communication Services":      {{Name: "acs-civic-notify", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true)}},
+			"Azure Maps accounts":         {{Name: "maps-civic-geo", Group: "rg-data", Subscription: prod, DisableLocalAuth: yes(true)}},
 			"Batch accounts":              {{Name: "batchcivicjobs", Group: "rg-shared", Subscription: prod, Network: "Disabled", AuthModes: []string{"AAD"}}},
 			"Log Analytics workspaces":    {{Name: "law-civic-prod", Group: "rg-ops", Subscription: prod, RetentionDays: intPtr(180), DisableLocalAuth: yes(true)}},
 			"Application Insights":        {{Name: "appi-civic-portal", Group: "rg-ops", Subscription: prod, DisableLocalAuth: yes(true), QueryNetwork: "Disabled"}},
@@ -129,8 +131,8 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Defender plans": {
 				{Subscription: prod, Name: "StorageAccounts", Tier: "Standard"}, {Subscription: prod, Name: "KeyVaults", Tier: "Standard"}, {Subscription: prod, Name: "SqlServers", Tier: "Free"},
 				{Subscription: prod, Name: "OpenSourceRelationalDatabases", Tier: "Standard"}, {Subscription: prod, Name: "CosmosDbs", Tier: "Standard"},
-				{Subscription: prod, Name: "AppServices", Tier: "Free"}, {Subscription: prod, Name: "Containers", Tier: "Standard"}, {Subscription: prod, Name: "VirtualMachines", Tier: "Standard"}, {Subscription: prod, Name: "Arm", Tier: "Standard"},
-				{Subscription: dev, Name: "StorageAccounts", Tier: "Free"}, {Subscription: dev, Name: "KeyVaults", Tier: "Free"}, {Subscription: dev, Name: "AppServices", Tier: "Free"}, {Subscription: dev, Name: "Arm", Tier: "Standard"},
+				{Subscription: prod, Name: "AppServices", Tier: "Free"}, {Subscription: prod, Name: "Containers", Tier: "Standard"}, {Subscription: prod, Name: "VirtualMachines", Tier: "Standard"}, {Subscription: prod, Name: "Arm", Tier: "Standard"}, {Subscription: prod, Name: "CloudPosture", Tier: "Standard"},
+				{Subscription: dev, Name: "StorageAccounts", Tier: "Free"}, {Subscription: dev, Name: "KeyVaults", Tier: "Free"}, {Subscription: dev, Name: "AppServices", Tier: "Free"}, {Subscription: dev, Name: "Arm", Tier: "Standard"}, {Subscription: dev, Name: "CloudPosture", Tier: "Standard"},
 			},
 			"recommendations": {
 				{Title: "Machines should have vulnerability findings resolved", Severity: "high", Resources: 2},

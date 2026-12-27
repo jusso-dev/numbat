@@ -345,6 +345,12 @@ var (
 	aksAzurePolicy = Check{ID: "AZ-AKS-AZURE-POLICY", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters enable the Azure Policy add-on", Problem: "AKS clusters do not run the Azure Policy add-on",
 		Why: "Without the Azure Policy add-on, workloads that run as privileged containers or break cluster security guardrails are not audited or blocked at admission.",
 		Fix: "Enable the Azure Policy add-on (addonProfiles.azurepolicy.enabled set to true) on the AKS cluster.", Learn: "https://learn.microsoft.com/azure/governance/policy/concepts/policy-for-kubernetes"}
+	acsAuth = Check{ID: "AZ-ACS-AUTH", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Azure Communication Services disable local key authentication", Problem: "Azure Communication Services allow local key authentication",
+		Why: "Connection strings and access keys bypass Entra ID sign-in, MFA and central role reviews until rotated.",
+		Fix: "Migrate callers to managed identities or Entra ID roles, then set disableLocalAuth to true on the Communication Services resource.", Learn: "https://learn.microsoft.com/azure/communication-services/concepts/authentication"}
+	mapsAuth = Check{ID: "AZ-MAPS-AUTH", Service: Azure, Area: "Data", Severity: "medium", Title: "Azure Maps accounts disable local key authentication", Problem: "Azure Maps accounts allow shared key or SAS authentication",
+		Why: "Static subscription keys and SAS tokens bypass Entra ID authentication and central access reviews.",
+		Fix: "Move applications to Microsoft Entra ID authentication, then set disableLocalAuth to true on the Azure Maps account.", Learn: "https://learn.microsoft.com/azure/azure-maps/azure-maps-authentication"}
 
 	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",
@@ -352,4 +358,7 @@ var (
 	defenderARM = Check{ID: "AZ-DEFENDER-ARM", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Resource Manager is enabled on every subscription", Problem: "Defender for Resource Manager is turned off",
 		Why: "Without Defender for Resource Manager, suspicious control-plane actions such as mass role grants or resource deletion do not raise alerts.",
 		Fix: "In Defender for Cloud, under Environment settings, turn on Defender for Resource Manager for each subscription.", Learn: "https://learn.microsoft.com/azure/defender-for-cloud/defender-for-resource-manager-introduction"}
+	defenderCSPM = Check{ID: "AZ-DEFENDER-CSPM", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender Cloud Security Posture Management is enabled on every subscription", Problem: "Defender Cloud Security Posture Management is on the Free tier",
+		Why: "Without the Standard CloudPosture plan, Defender for Cloud does not provide attack-path analysis, agentless scanning or data-aware posture alerts across the subscription.",
+		Fix: "In Defender for Cloud, under Environment settings, turn on Defender CSPM (CloudPosture) for each subscription.", Learn: "https://learn.microsoft.com/azure/defender-for-cloud/concept-cloud-security-posture-management"}
 )

@@ -1360,3 +1360,60 @@ func TestAzureCosmosAndAKSHardeningChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureACSMapDefenderCSPMAndVMSSPlanChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.resources/subscriptions"] = `{"subscription":"s1","name":"Prod"},{"subscription":"s2","name":"Dev"},{"subscription":"s3","name":"Sandbox"}`
+	f.rows["microsoft.communication/communicationservices"] = strings.Join([]string{
+		`{"name":"acs-good","group":"rg1","subscription":"s1","disableLocalAuth":true}`,
+		`{"name":"acs-bad","group":"rg1","subscription":"s1","disableLocalAuth":false}`,
+		`{"name":"acs-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.maps/accounts"] = strings.Join([]string{
+		`{"name":"maps-good","group":"rg1","subscription":"s1","disableLocalAuth":true}`,
+		`{"name":"maps-bad","group":"rg1","subscription":"s1","disableLocalAuth":false}`,
+		`{"name":"maps-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	// Subscription s1 has only a VMSS (no standalone VM), so Free VirtualMachines must fail AZ-DEFENDER-PLANS.
+	f.rows["microsoft.compute/virtualmachinescalesets"] = `{"name":"vmss-only","group":"rg1","subscription":"s1","hostEncryption":true,"securityType":"TrustedLaunch","secureBoot":true,"vTpm":true}`
+	f.rows["microsoft.security/pricings"] = strings.Join([]string{
+		`{"subscription":"s1","name":"CloudPosture","tier":"Standard"}`,
+		`{"subscription":"s1","name":"VirtualMachines","tier":"Free"}`,
+		`{"subscription":"s2","name":"CloudPosture","tier":"Free"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, acsAuth.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "acs-bad" || got.UnsureTotal != 1 || got.Unsure[0].Name != "acs-blank" {
+		t.Errorf("%s: unexpected finding %+v", acsAuth.ID, got)
+	}
+	if got := result(t, snap, mapsAuth.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "maps-bad" || got.UnsureTotal != 1 || got.Unsure[0].Name != "maps-blank" {
+		t.Errorf("%s: unexpected finding %+v", mapsAuth.ID, got)
+	}
+	if got := result(t, snap, defenderCSPM.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "Dev" || got.UnsureTotal != 1 || got.Unsure[0].Name != "Sandbox" {
+		t.Errorf("%s: unexpected finding %+v", defenderCSPM.ID, got)
+	}
+	if got := result(t, snap, defenderPlans.ID); got.Status != Fail || got.WrongTotal != 1 || !strings.Contains(got.Wrong[0].Note, "servers") {
+		t.Errorf("%s with VMSS only: unexpected finding %+v", defenderPlans.ID, got)
+	}
+
+	f.fails["microsoft.communication/communicationservices"] = http.StatusForbidden
+	f.fails["microsoft.maps/accounts"] = http.StatusForbidden
+	f.fails["microsoft.security/pricings"] = http.StatusForbidden
+	snap, err = f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{acsAuth.ID, mapsAuth.ID, defenderCSPM.ID} {
+		if got := result(t, snap, id); got.Status != NotKnown {
+			t.Errorf("%s on 403: got %s, want not_known", id, got.Status)
+		}
+	}
+	for _, area := range []string{"Communication Services", "Azure Maps accounts", "Defender plans"} {
+		if snap.Unread[area] == "" {
+			t.Errorf("expected snap.Unread[%q] to be recorded on 403", area)
+		}
+	}
+}
