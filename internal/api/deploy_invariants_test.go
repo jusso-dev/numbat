@@ -132,11 +132,63 @@ func TestSovereignDeploymentSecurityInvariants(t *testing.T) {
 	for _, docPath := range []string{
 		"README.md",
 		"docs/architecture-and-trust.md",
+		"docs/cloudflare.md",
 		"docs/intune-deployment.md",
 		"docs/operations-and-monitoring.md",
 		"docs/security-and-cryptography.md",
 	} {
 		mustContain(docPath, "Numbat")
+	}
+	mustContain("deploy/cloudflare/cloudflare.config.ts",
+		`schedulingPolicy: "durable-object"`,
+		`NUMBAT_DEMO_MODE: bindings.text("false")`,
+		`NUMBAT_COOKIE_SECURE: bindings.text("true")`,
+		`NUMBAT_PROXY_COUNT: bindings.text("1")`,
+		`bindings.r2({ name: "numbat-state" })`,
+		"bindings.secret()",
+	)
+	mustContain("deploy/cloudflare/src/index.ts",
+		`out.NUMBAT_DEMO_MODE = "false"`,
+		`out.NUMBAT_COOKIE_SECURE = "true"`,
+		`out.NUMBAT_PROXY_COUNT = "1"`,
+		"interceptOutboundHttp",
+		"CF-Connecting-IP",
+		"X-Numbat-Epoch",
+	)
+	mustContain("docker-compose.cloudflare.yml",
+		`NUMBAT_PROXY_COUNT: "1"`,
+		"read_only: true",
+		"no-new-privileges:true",
+		"CLOUDFLARE_TUNNEL_TOKEN",
+		"http://numbat-server:8480",
+	)
+	mustContain("docs/cloudflare.md",
+		"NUMBAT_SESSION_SECRET",
+		"Cloudflare Access",
+		"/api/v1/agent/*",
+		"/downloads/*",
+		"/api/v1/health",
+	)
+	// Guard Cloudflare deployment manifests and docs against hardcoded secrets or legacy Wrangler configs.
+	for _, legacy := range []string{"deploy/cloudflare/wrangler.jsonc", "deploy/cloudflare/wrangler.json", "deploy/cloudflare/wrangler.toml"} {
+		if _, err := os.Stat(filepath.Join(root, legacy)); err == nil {
+			t.Errorf("%s must not exist; use deploy/cloudflare/cloudflare.config.ts", legacy)
+		}
+	}
+	hardcodedSecretRe := regexp.MustCompile(`(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|(NUMBAT_SESSION_SECRET|NUMBAT_ENTRA_CLIENT_SECRET|NUMBAT_GRAPH_CLIENT_SECRET|NUMBAT_ALERT_HMAC_SECRET|NUMBAT_NVD_API_KEY|TUNNEL_TOKEN)\s*[:=]\s*["'][^"$][^"']{8,})`)
+	for _, relPath := range []string{
+		"deploy/cloudflare/cloudflare.config.ts",
+		"deploy/cloudflare/src/index.ts",
+		"docker-compose.cloudflare.yml",
+		"docs/cloudflare.md",
+	} {
+		raw, err := os.ReadFile(filepath.Join(root, relPath))
+		if err != nil {
+			t.Fatalf("read %s: %v", relPath, err)
+		}
+		if hardcodedSecretRe.Match(raw) {
+			t.Errorf("%s appears to contain a hardcoded secret or token", relPath)
+		}
 	}
 }
 

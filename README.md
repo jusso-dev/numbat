@@ -52,7 +52,7 @@ Demo mode has no passwords. Numbat will not start in demo mode on a database tha
 
 ## Run it for real
 
-1. Register an app in Entra ID and deploy the server: [Azure guide](docs/azure-container-apps.md), or `docker compose up --build` with the [required settings](docs/configuration.md#required).
+1. Register an app in Entra ID and deploy the server: [Azure guide](docs/azure-container-apps.md), [Cloudflare guide](docs/cloudflare.md), or `docker compose up --build` with the [required settings](docs/configuration.md#required).
 2. Choose how to keep vulnerability data current: [vulnerability data](docs/vulnerability-data.md).
 3. Roll out the agent: [Intune guide](docs/intune-deployment.md).
 
@@ -90,6 +90,7 @@ The same tool can fail a build pipeline on new attack paths. See `numbat-scanner
 - [Cloud settings](docs/cloud-settings.md)
 - [Compliance](docs/compliance.md)
 - [Deploying to Azure](docs/azure-container-apps.md)
+- [Deploying to Cloudflare](docs/cloudflare.md)
 - [Deploying the agent with Intune](docs/intune-deployment.md)
 - [Operations and recovery](docs/operations-and-monitoring.md)
 

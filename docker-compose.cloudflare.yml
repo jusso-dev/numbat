@@ -1,0 +1,29 @@
+# Overlay for publishing a self-hosted Numbat server over Cloudflare Tunnel.
+# Usage:
+#   CLOUDFLARE_TUNNEL_TOKEN=... docker compose -f docker-compose.yml -f docker-compose.cloudflare.yml up --build
+#
+# In the Cloudflare Zero Trust dashboard, configure your tunnel's public hostname
+# to forward traffic to the internal origin:
+#   http://numbat-server:8480
+#
+# Keep the host port binding on 127.0.0.1:8480:8480 (from docker-compose.yml) so
+# numbat-server is never exposed directly to the public internet.
+services:
+  numbat-server:
+    environment:
+      # Cloudflare Tunnel is the single reverse proxy in front of numbat-server.
+      NUMBAT_PROXY_COUNT: "1"
+
+  cloudflared:
+    # Pin to a verified release tag from https://hub.docker.com/r/cloudflare/cloudflared/tags
+    image: cloudflare/cloudflared:2026.2.0
+    container_name: numbat-cloudflared
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN}"
+    depends_on:
+      - numbat-server
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

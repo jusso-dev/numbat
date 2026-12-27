@@ -17,3 +17,7 @@ coverage.out
 web/dist/
 web/playwright-report/
 web/test-results/
+deploy/cloudflare/node_modules/
+deploy/cloudflare/dist/
+deploy/cloudflare/.dev.vars
+deploy/cloudflare/.wrangler/

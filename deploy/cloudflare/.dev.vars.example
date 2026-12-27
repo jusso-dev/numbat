@@ -1,0 +1,19 @@
+# Copy to .dev.vars for local development, or upload to production via:
+#   cf deploy --secrets-file .dev.vars
+# Never commit .dev.vars or any real secret values.
+
+# Required: at least 32 random characters (openssl rand -base64 48).
+# Keep an offline copy. Restoring an R2 database snapshot requires the same secret.
+NUMBAT_SESSION_SECRET=replace-with-openssl-rand-base64-48
+
+# Required for Microsoft Entra ID sign-in.
+NUMBAT_ENTRA_CLIENT_SECRET=replace-with-entra-client-secret
+
+# Optional: Microsoft Graph / Azure / Azure DevOps client secret.
+NUMBAT_GRAPH_CLIENT_SECRET=
+
+# Optional: HMAC-SHA256 signing key for outgoing webhook alerts.
+NUMBAT_ALERT_HMAC_SECRET=
+
+# Optional: NVD API key for faster daily vulnerability data downloads.
+NUMBAT_NVD_API_KEY=

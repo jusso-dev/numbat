@@ -60,6 +60,18 @@ Nothing is contacted unless you configure it. The one exception is a scan you st
 | `NUMBAT_ENTRA_AUTHORITY_HOST` | `https://login.microsoftonline.com` | Change this for a national cloud |
 | `NUMBAT_ALERT_HMAC_SECRET` | | **Secret.** Signs outgoing webhooks, so the receiver can check they came from Numbat |
 
+## Ephemeral container state sync
+
+These settings are optional. Leave `NUMBAT_STATE_URL` unset when running with a persistent local disk, NFS share, or Docker volume. See [Deploying to Cloudflare](cloudflare.md) for how Cloudflare Containers uses them with R2.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NUMBAT_STATE_URL` | | Endpoint used to restore the database at startup and upload atomic SQLite snapshots, such as `http://numbat-state.internal/db`. Plain `http://` is allowed only for `.internal`, `localhost`, `127.0.0.1`, or `::1` unless `NUMBAT_STATE_ALLOW_HTTP=true` |
+| `NUMBAT_STATE_TOKEN` | | **Secret.** Bearer token sent as `Authorization: Bearer <token>` to the state gateway. Never logged |
+| `NUMBAT_STATE_EPOCH` | | Optional monotonic fencing value sent as `X-Numbat-Epoch` so a stale container receives `409 Conflict` and shuts down instead of overwriting newer state |
+| `NUMBAT_STATE_SYNC_INTERVAL` | `30s` | How often changed databases are snapshotted and uploaded (minimum `5s`) |
+| `NUMBAT_STATE_ALLOW_HTTP` | `false` | Allows plain `http://` state endpoints outside `.internal` and loopback hosts. Leave off in production |
+
 ## Lowering the guard
 
 These exist for testing and unusual sites. Leave them off in production.
