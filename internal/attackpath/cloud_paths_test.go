@@ -1,0 +1,417 @@
+package attackpath
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jusso-dev/numbat/internal/cloud"
+	"github.com/jusso-dev/numbat/internal/kqlcheck"
+	"github.com/jusso-dev/numbat/internal/mitre"
+	"github.com/jusso-dev/numbat/internal/store"
+)
+
+func sampleCloudServices(t *testing.T) []cloud.Service {
+	t.Helper()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	c := cloud.NewConnector(st, cloud.Config{})
+	c.UseSample()
+	services, err := c.Connected(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return services
+}
+
+func makeCloudService(id, name string, findings ...cloud.Finding) cloud.Service {
+	return cloud.Service{
+		ID:        id,
+		Name:      name,
+		Connected: true,
+		Snapshot: &cloud.Snapshot{
+			Service:  id,
+			Target:   name + " test target",
+			Mode:     "live",
+			Scope:    []string{name + " scope"},
+			Findings: findings,
+		},
+	}
+}
+
+func failFinding(id, problem, fix string, names ...string) cloud.Finding {
+	wrong := make([]cloud.Resource, 0, len(names))
+	for i, name := range names {
+		wrong = append(wrong, cloud.Resource{ID: id + "-" + name, Name: name, Where: "sub-1", Note: problem})
+		if i >= 10 {
+			break
+		}
+	}
+	return cloud.Finding{
+		Check:      cloud.Check{ID: id, Problem: problem, Fix: fix, Severity: "high"},
+		Status:     cloud.Fail,
+		Found:      "Test finding failed.",
+		Wrong:      wrong,
+		WrongTotal: len(wrong),
+	}
+}
+
+func allEightCloudServices() []cloud.Service {
+	return []cloud.Service{
+		makeCloudService(cloud.Azure, "Azure",
+			failFinding("AZ-NETWORK-REMOTE", "A network security group lets the internet reach remote access", "Remove the rule or use Azure Bastion.", "nsg-vm-01"),
+			failFinding("AZ-NETWORK-DATABASE", "A network security group lets the internet reach databases or file shares", "Remove the rule or allow only private servers.", "nsg-db-01"),
+			failFinding("AZ-STORAGE-PUBLIC", "Storage accounts allow anonymous access", "Turn off Allow Blob anonymous access.", "acctpublic1", "acctpublic2"),
+			failFinding("AZ-REGISTRY-ANONYMOUS", "Anyone can download container images", "Turn off anonymous pull on the registry.", "acrpublic01"),
+			failFinding("AZ-ACCESS-APPS", "An app is an owner of a subscription", "Give the app a smaller role.", "Production"),
+		),
+		makeCloudService(cloud.DevOps, "Azure DevOps",
+			failFinding("DO-PROJECT-PUBLIC", "Anyone can read a project", "Change project visibility to private.", "Open data"),
+			failFinding("DO-REPO-REVIEW", "The main branch can be changed without a reviewer", "Require at least one reviewer on the default branch.", "infra-repo"),
+			failFinding("DO-CONNECTION-OPEN", "Any pipeline can use a service connection", "Restrict service connection permissions.", "Prod connection"),
+			failFinding("DO-PIPELINE-FORKS", "Builds of forks can get your secrets", "Block secrets for fork builds.", "Open data"),
+			failFinding("DO-VARIABLES-SECRET", "A variable group shows what looks like a password", "Rotate the password and lock the variable.", "release-vars"),
+		),
+		makeCloudService(cloud.Atlassian, "Jira and Confluence",
+			failFinding("AT-JIRA-PROJECTS", "Anyone can read Jira projects", "Remove Public from Browse projects.", "HELP"),
+			failFinding("AT-CONFLUENCE-SPACES", "Anyone can read Confluence spaces", "Turn off anonymous access on each space.", "ITOPS"),
+			failFinding("AT-JIRA-PEOPLE", "Anyone can look up your staff in Jira", "Remove Public from Browse users and groups.", "Public"),
+			failFinding("AT-JIRA-FILTERS", "Anyone can see saved searches in Jira", "Restrict filter sharing.", "All incidents"),
+			failFinding("AT-JIRA-DASHBOARDS", "Anyone can open dashboards in Jira", "Restrict dashboard sharing.", "Ops board"),
+			failFinding("AT-JIRA-WRITE", "Anyone can write in Jira", "Remove Public from Create work items.", "Public"),
+		),
+	}
+}
+
+func assertCloudPathInvariants(t *testing.T, res *AnalysisResult) {
+	t.Helper()
+	for _, p := range res.Paths {
+		if !strings.HasPrefix(p.ID, "AP-CLOUD-") {
+			continue
+		}
+		if len(p.Title) > 120 || strings.HasSuffix(p.Title, ".") {
+			t.Errorf("%s title too long or ends in full stop: %q", p.ID, p.Title)
+		}
+		for _, text := range []struct {
+			where, val string
+			sentence   bool
+		}{
+			{"title", p.Title, false},
+			{"likelihood", p.Likelihood, true},
+			{"business_risk", p.BusinessRisk, true},
+			{"crown_jewel", p.CrownJewel, false},
+		} {
+			if found := jargon.FindString(text.val); found != "" {
+				t.Errorf("%s %s has %q: %s", p.ID, text.where, found, text.val)
+			}
+			if found := oldWords.FindString(text.val); found != "" {
+				t.Errorf("%s %s has forbidden word %q: %s", p.ID, text.where, found, text.val)
+			}
+			if text.sentence && (text.val == "" || !strings.HasSuffix(text.val, ".")) {
+				t.Errorf("%s %s is not a sentence: %q", p.ID, text.where, text.val)
+			}
+		}
+		for _, step := range p.Steps {
+			if found := jargon.FindString(step); found != "" {
+				t.Errorf("%s step has %q: %s", p.ID, found, step)
+			}
+			if found := oldWords.FindString(step); found != "" {
+				t.Errorf("%s step has forbidden word %q: %s", p.ID, found, step)
+			}
+			if step == "" || !strings.HasSuffix(step, ".") {
+				t.Errorf("%s step is not a sentence: %q", p.ID, step)
+			}
+		}
+		for _, n := range p.Nodes {
+			if found := jargon.FindString(n.Label + " / " + n.Sublabel); found != "" {
+				t.Errorf("%s node has %q: %s / %s", p.ID, found, n.Label, n.Sublabel)
+			}
+			if found := oldWords.FindString(n.Label + " / " + n.Sublabel); found != "" {
+				t.Errorf("%s node has forbidden word %q: %s / %s", p.ID, found, n.Label, n.Sublabel)
+			}
+		}
+		for _, a := range p.BreakTheChain {
+			if found := jargon.FindString(a.Title); found != "" {
+				t.Errorf("%s fix title has %q: %s", p.ID, found, a.Title)
+			}
+			if found := jargon.FindString(a.Summary); found != "" {
+				t.Errorf("%s fix summary has %q: %s", p.ID, found, a.Summary)
+			}
+			if found := oldWords.FindString(a.Title + " " + a.Summary); found != "" {
+				t.Errorf("%s fix has forbidden word %q", p.ID, found)
+			}
+			if a.Summary == "" || !strings.HasSuffix(a.Summary, ".") {
+				t.Errorf("%s fix summary is not a sentence: %q", p.ID, a.Summary)
+			}
+			if a.AutoHealReady || a.CommandPreview != "" {
+				t.Errorf("%s cloud fix must not claim Auto-Heal command readiness: %+v", p.ID, a)
+			}
+		}
+
+		wantSev := "medium"
+		switch {
+		case p.RiskScore >= 85:
+			wantSev = "critical"
+		case p.RiskScore >= 65:
+			wantSev = "high"
+		}
+		if p.Severity != wantSev {
+			t.Errorf("%s score %d has severity %s, want %s", p.ID, p.RiskScore, p.Severity, wantSev)
+		}
+		if p.Severity == "critical" && !slices.Contains([]string{"internet", "email", "cloud_identity", "webapp"}, p.EntryVector) {
+			t.Errorf("%s critical path has internal entry vector %s", p.ID, p.EntryVector)
+		}
+
+		for _, problem := range kqlcheck.Problems(p.DefenderKQL) {
+			t.Errorf("%s KQL problem: %s\n%s", p.ID, problem, p.DefenderKQL)
+		}
+
+		tactics := map[string]bool{}
+		for _, tid := range p.MITRETechniques {
+			tech, ok := mitre.Techniques[tid]
+			if !ok {
+				t.Errorf("%s unknown MITRE technique %s", p.ID, tid)
+			}
+			for _, tac := range tech.Tactics {
+				tactics[tac] = true
+			}
+		}
+		for _, e := range p.Edges {
+			if e.TechniqueID != "" && e.TechniqueName == "" {
+				t.Errorf("%s edge missing TechniqueName for %s", p.ID, e.TechniqueID)
+			}
+			for _, tac := range mitre.Techniques[e.TechniqueID].Tactics {
+				tactics[tac] = true
+			}
+		}
+		for _, tac := range p.MITRETactics {
+			if !tactics[tac] {
+				t.Errorf("%s lists tactic %q not covered by techniques %v", p.ID, tac, p.MITRETechniques)
+			}
+		}
+
+		if doc := RenderRunbook("Example Agency", &p, nil); doc != "" {
+			inPlainWords(t, p.ID+" runbook", doc)
+		}
+	}
+}
+
+func TestCloudAttackPathsDiscoverAllEightAndProveFixes(t *testing.T) {
+	services := allEightCloudServices()
+	in := Input{Cloud: services}
+	res := Analyze(in)
+
+	want := map[string]string{
+		"AP-CLOUD-AZURE-NET-REMOTE":     "internet",
+		"AP-CLOUD-AZURE-NET-DB":         "internet",
+		"AP-CLOUD-AZURE-STORAGE-PUBLIC": "internet",
+		"AP-CLOUD-AZURE-ACR-PUBLIC":     "internet",
+		"AP-CLOUD-AZURE-OWNER-APP":      "cloud_identity",
+		"AP-CLOUD-DEVOPS-PUBLIC":        "internet",
+		"AP-CLOUD-DEVOPS-PIPELINE":      "internet", // DO-PIPELINE-FORKS fails here
+		"AP-CLOUD-ATLASSIAN-PUBLIC":     "internet",
+	}
+	if len(res.Paths) != len(want) {
+		t.Fatalf("got %d paths, want %d", len(res.Paths), len(want))
+	}
+	if got := strings.Join(res.Summary.LookedAt, ", "); got != "Azure, Azure DevOps, Jira and Confluence" {
+		t.Fatalf("unexpected LookedAt: %s", got)
+	}
+
+	pol := NormalizePolicy(nil)
+	byID := map[string]DiscoveredPath{}
+	for _, p := range res.Paths {
+		byID[p.ID] = p
+		if wantVec, ok := want[p.ID]; !ok || p.EntryVector != wantVec {
+			t.Errorf("unexpected path %s with entry_vector=%s (want %s)", p.ID, p.EntryVector, wantVec)
+		}
+		var all []change
+		changesByID := map[string]change{}
+		for _, act := range p.BreakTheChain {
+			if act.change == nil {
+				t.Fatalf("%s fix %s has nil change", p.ID, act.ID)
+			}
+			all = append(all, act.change)
+			changesByID[act.ID] = act.change
+			if gone := !withFixes(in, pol, act.change)[p.ID]; gone != act.Breaks {
+				t.Errorf("%s fix %s Breaks=%v, rerun gone=%v", p.ID, act.ID, act.Breaks, gone)
+			}
+		}
+		if withFixes(in, pol, all...)[p.ID] {
+			t.Errorf("%s remains after applying all fixes", p.ID)
+		}
+		if len(p.ChokePointIDs) == 0 {
+			if len(p.NeedsAll) < 2 {
+				t.Fatalf("%s has no single breaking fix and NeedsAll=%v", p.ID, p.NeedsAll)
+			}
+			for i := range p.NeedsAll {
+				var rest []change
+				for j, id := range p.NeedsAll {
+					if i != j {
+						rest = append(rest, changesByID[id])
+					}
+				}
+				if !withFixes(in, pol, rest...)[p.ID] {
+					t.Errorf("%s does not actually require %s", p.ID, p.NeedsAll[i])
+				}
+			}
+			if sim := Simulate(res, p.NeedsAll); sim.PathsBrokenCount != 1 {
+				t.Errorf("%s Simulate(NeedsAll) broke %d paths, want 1", p.ID, sim.PathsBrokenCount)
+			}
+		}
+	}
+
+	if len(byID["AP-CLOUD-DEVOPS-PIPELINE"].NeedsAll) != 4 {
+		t.Errorf("expected 4 NeedsAll fixes on AP-CLOUD-DEVOPS-PIPELINE, got %v", byID["AP-CLOUD-DEVOPS-PIPELINE"].NeedsAll)
+	}
+	if len(byID["AP-CLOUD-ATLASSIAN-PUBLIC"].NeedsAll) != 6 {
+		t.Errorf("expected 6 NeedsAll fixes on AP-CLOUD-ATLASSIAN-PUBLIC, got %v", byID["AP-CLOUD-ATLASSIAN-PUBLIC"].NeedsAll)
+	}
+
+	assertCloudPathInvariants(t, res)
+
+	// Confirm none of the caller's snapshots, findings, or resources were mutated.
+	for _, svc := range services {
+		for _, f := range svc.Snapshot.Findings {
+			if f.Status != cloud.Fail {
+				t.Errorf("input mutated: %s status became %s", f.ID, f.Status)
+			}
+			if len(f.Wrong) == 0 || f.WrongTotal == 0 {
+				t.Errorf("input mutated: %s Wrong cleared", f.ID)
+			}
+		}
+	}
+}
+
+func TestCloudNonFailStatusesAndDisconnectedServicesEmitNothing(t *testing.T) {
+	checkIDs := []string{
+		"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-ACCESS-APPS",
+		"DO-PROJECT-PUBLIC", "DO-REPO-REVIEW", "DO-CONNECTION-OPEN", "DO-PIPELINE-FORKS", "DO-VARIABLES-SECRET",
+		"AT-JIRA-PROJECTS", "AT-CONFLUENCE-SPACES", "AT-JIRA-PEOPLE", "AT-JIRA-FILTERS", "AT-JIRA-DASHBOARDS", "AT-JIRA-WRITE",
+	}
+	for _, status := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var az, devops, atl []cloud.Finding
+		for _, id := range checkIDs {
+			f := cloud.Finding{Check: cloud.Check{ID: id, Problem: "Example problem", Fix: "Example fix."}, Status: status}
+			switch {
+			case strings.HasPrefix(id, "AZ-"):
+				az = append(az, f)
+			case strings.HasPrefix(id, "DO-"):
+				devops = append(devops, f)
+			default:
+				atl = append(atl, f)
+			}
+		}
+		res := Analyze(Input{Cloud: []cloud.Service{
+			makeCloudService(cloud.Azure, "Azure", az...),
+			makeCloudService(cloud.DevOps, "Azure DevOps", devops...),
+			makeCloudService(cloud.Atlassian, "Jira and Confluence", atl...),
+		}})
+		if len(res.Paths) != 0 {
+			t.Errorf("status %s emitted %d paths: %+v", status, len(res.Paths), res.Paths)
+		}
+	}
+
+	disconnected := allEightCloudServices()
+	for i := range disconnected {
+		disconnected[i].Connected = false
+	}
+	if res := Analyze(Input{Cloud: disconnected}); len(res.Paths) != 0 || len(res.Summary.LookedAt) != 0 {
+		t.Errorf("disconnected services emitted %d paths and LookedAt=%v", len(res.Paths), res.Summary.LookedAt)
+	}
+
+	nilSnaps := []cloud.Service{{ID: cloud.Azure, Name: "Azure", Connected: true, Snapshot: nil}}
+	if res := Analyze(Input{Cloud: nilSnaps}); len(res.Paths) != 0 || len(res.Summary.LookedAt) != 0 {
+		t.Errorf("nil snapshot emitted %d paths and LookedAt=%v", len(res.Paths), res.Summary.LookedAt)
+	}
+}
+
+func TestCloudDevOpsAndAtlassianVariants(t *testing.T) {
+	// Single DevOps finding (DO-REPO-REVIEW only) uses cloud_identity and high severity, and Breaks=true.
+	single := Analyze(Input{Cloud: []cloud.Service{
+		makeCloudService(cloud.DevOps, "Azure DevOps",
+			failFinding("DO-REPO-REVIEW", "The main branch can be changed without a reviewer", "Require at least one reviewer.", "api-repo"),
+		),
+	}})
+	if len(single.Paths) != 1 {
+		t.Fatalf("got %d paths, want 1", len(single.Paths))
+	}
+	p := single.Paths[0]
+	if p.ID != "AP-CLOUD-DEVOPS-PIPELINE" || p.EntryVector != "cloud_identity" || p.Severity != "high" || !p.BreakTheChain[0].Breaks {
+		t.Fatalf("unexpected single DevOps path: %+v", p)
+	}
+	assertCloudPathInvariants(t, single)
+
+	// Atlassian with only Jira filters exposed is high, not critical, and does not claim Confluence is exposed.
+	filtersOnly := Analyze(Input{Cloud: []cloud.Service{
+		makeCloudService(cloud.Atlassian, "Jira and Confluence",
+			failFinding("AT-JIRA-FILTERS", "Anyone can see saved searches in Jira", "Restrict filter sharing.", "Open incidents"),
+		),
+	}})
+	if len(filtersOnly.Paths) != 1 {
+		t.Fatalf("got %d paths, want 1", len(filtersOnly.Paths))
+	}
+	fp := filtersOnly.Paths[0]
+	if fp.ID != "AP-CLOUD-ATLASSIAN-PUBLIC" || fp.Severity != "high" || strings.Contains(fp.Title, "Confluence") || !fp.BreakTheChain[0].Breaks {
+		t.Fatalf("unexpected filters-only Atlassian path: %+v", fp)
+	}
+	assertCloudPathInvariants(t, filtersOnly)
+
+	// Problem flag appends stale-reading notice.
+	staleSvc := makeCloudService(cloud.Azure, "Azure",
+		failFinding("AZ-STORAGE-PUBLIC", "Storage accounts allow anonymous access", "Turn off anonymous access.", "acct1"),
+	)
+	staleSvc.Problem = "timeout"
+	staleRes := Analyze(Input{Cloud: []cloud.Service{staleSvc}})
+	if len(staleRes.Paths) != 1 || !strings.Contains(staleRes.Paths[0].Likelihood, "last successful reading") {
+		t.Fatalf("expected stale reading note, got %+v", staleRes.Paths)
+	}
+	assertCloudPathInvariants(t, staleRes)
+
+	// Empty Wrong list on a Fail finding still produces valid plain English without double spaces or errors.
+	emptyWrong := Analyze(Input{Cloud: []cloud.Service{
+		makeCloudService(cloud.Azure, "Azure",
+			cloud.Finding{Check: cloud.Check{ID: "AZ-ACCESS-APPS", Problem: "An app is an owner", Fix: "Give the app a smaller role."}, Status: cloud.Fail, Found: "1 subscription."},
+		),
+	}})
+	if len(emptyWrong.Paths) != 1 {
+		t.Fatalf("got %d paths, want 1", len(emptyWrong.Paths))
+	}
+	assertCloudPathInvariants(t, emptyWrong)
+}
+
+func TestDemoEstateWithSampleCloudMaintainsSeverityInvariants(t *testing.T) {
+	in := sampleInput(t)
+	in.Cloud = sampleCloudServices(t)
+	res := Analyze(in)
+
+	assertCloudPathInvariants(t, res)
+
+	found := map[string]bool{}
+	for _, p := range res.Paths {
+		found[p.ID] = true
+	}
+	for _, id := range []string{
+		"AP-CLOUD-AZURE-NET-REMOTE",
+		"AP-CLOUD-AZURE-NET-DB",
+		"AP-CLOUD-AZURE-STORAGE-PUBLIC",
+		"AP-CLOUD-AZURE-OWNER-APP",
+		"AP-CLOUD-DEVOPS-PUBLIC",
+		"AP-CLOUD-DEVOPS-PIPELINE",
+		"AP-CLOUD-ATLASSIAN-PUBLIC",
+	} {
+		if !found[id] {
+			t.Errorf("expected %s on demo estate with sample cloud", id)
+		}
+	}
+	if found["AP-CLOUD-AZURE-ACR-PUBLIC"] {
+		t.Errorf("sample Azure container registry does not allow anonymous pull, so AP-CLOUD-AZURE-ACR-PUBLIC must not appear")
+	}
+	if s := res.Summary; s.CriticalPaths*2 > s.TotalPaths || s.MediumPaths == 0 {
+		t.Errorf("severity distribution leaves too little room for critical paths: %+v", s)
+	}
+}

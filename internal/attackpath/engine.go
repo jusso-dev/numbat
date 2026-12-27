@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jusso-dev/numbat/internal/cloud"
 	"github.com/jusso-dev/numbat/internal/feeds"
 	"github.com/jusso-dev/numbat/internal/m365"
 	"github.com/jusso-dev/numbat/internal/store"
@@ -146,6 +147,11 @@ func (in *Input) lookedAt() []string {
 	if in.M365.Covers(m365.AreaConditionalAccess) || in.M365.Covers(m365.AreaPrivilegedRoles) || in.M365.Covers(m365.AreaMFA) {
 		out = append(out, "Microsoft 365")
 	}
+	for _, svc := range in.Cloud {
+		if svc.Connected && svc.Snapshot != nil {
+			out = append(out, firstNonEmpty(svc.Name, svc.Snapshot.Service, svc.ID))
+		}
+	}
 	if len(in.Scans) > 0 {
 		out = append(out, countOf(len(in.Scans), "scan", "scans"))
 	}
@@ -181,6 +187,7 @@ type Input struct {
 	Findings          []store.VulnFinding
 	Scans             []store.ScanRun
 	M365              *m365.Snapshot
+	Cloud             []cloud.Service
 	SuppressedPathIDs []string
 	Policy            *Policy
 
@@ -2239,6 +2246,8 @@ func discover(in Input, pol Policy) []DiscoveredPath {
 			})
 		}
 	}
+
+	paths = append(paths, discoverCloudPaths(in)...)
 
 	return paths
 }

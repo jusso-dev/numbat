@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jusso-dev/numbat/internal/cloud"
 	"github.com/jusso-dev/numbat/internal/m365"
 	"github.com/jusso-dev/numbat/internal/store"
 	"github.com/jusso-dev/numbat/internal/when"
@@ -147,6 +148,33 @@ func tenant(edit func(s *m365.Snapshot)) change {
 			s := *m.M365
 			edit(&s)
 			m.M365 = &s
+		}
+		return nil
+	}
+}
+
+// cloudFixed marks one cloud setting finding as passing on a deep copy of the snapshot so input state is never mutated.
+func cloudFixed(service, findingID string) change {
+	return func(m *Input) []string {
+		if len(m.Cloud) == 0 {
+			return nil
+		}
+		m.Cloud = slices.Clone(m.Cloud)
+		for i := range m.Cloud {
+			svc := &m.Cloud[i]
+			if svc.Snapshot == nil || firstNonEmpty(svc.ID, svc.Snapshot.Service) != service {
+				continue
+			}
+			snap := *svc.Snapshot
+			snap.Findings = slices.Clone(snap.Findings)
+			for j := range snap.Findings {
+				if snap.Findings[j].ID == findingID {
+					snap.Findings[j].Status = cloud.Pass
+					snap.Findings[j].Wrong = []cloud.Resource{}
+					snap.Findings[j].WrongTotal = 0
+				}
+			}
+			svc.Snapshot = &snap
 		}
 		return nil
 	}

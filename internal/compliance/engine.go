@@ -116,6 +116,10 @@ func (e *Engine) evaluate(ctx context.Context) (*PostureSummary, *attackpath.Ana
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	cloudServices, err := e.cloud.Connected(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	auditVerify, err := e.audit.Status(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -153,6 +157,7 @@ func (e *Engine) evaluate(ctx context.Context) (*PostureSummary, *attackpath.Ana
 		Findings:          vulns,
 		Scans:             scans,
 		M365:              m365Snap,
+		Cloud:             cloudServices,
 		SuppressedPathIDs: activeSuppressed,
 		Policy:            &pol,
 	})
@@ -204,6 +209,10 @@ func (e *Engine) EvaluateAttackPaths(ctx context.Context) (*attackpath.AnalysisR
 	if err != nil {
 		return nil, err
 	}
+	cloudServices, err := e.cloud.Connected(ctx)
+	if err != nil {
+		return nil, err
+	}
 	suppressions, err := e.store.ListAttackPathSuppressions(ctx)
 	if err != nil {
 		return nil, err
@@ -221,6 +230,7 @@ func (e *Engine) EvaluateAttackPaths(ctx context.Context) (*attackpath.AnalysisR
 		Findings:          vulns,
 		Scans:             scans,
 		M365:              m365Snap,
+		Cloud:             cloudServices,
 		SuppressedPathIDs: activeSuppressed,
 		Policy:            &pol,
 	}), nil

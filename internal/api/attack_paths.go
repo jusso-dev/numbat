@@ -46,6 +46,10 @@ func (s *Server) computeAttackPathAnalysis(ctx context.Context) (*attackpath.Ana
 		return nil, err
 	}
 	m365Snap, _ := s.deps.M365.Latest(ctx)
+	cloudServices, err := s.deps.Cloud.Connected(ctx)
+	if err != nil {
+		return nil, err
+	}
 	suppressions, _ := s.deps.Store.ListAttackPathSuppressions(ctx)
 	activeSuppressed := make([]string, 0, len(suppressions))
 	for _, sup := range suppressions {
@@ -61,6 +65,7 @@ func (s *Server) computeAttackPathAnalysis(ctx context.Context) (*attackpath.Ana
 		Findings:          findings,
 		Scans:             scans,
 		M365:              m365Snap,
+		Cloud:             cloudServices,
 		SuppressedPathIDs: activeSuppressed,
 		Policy:            &pol,
 	}), nil

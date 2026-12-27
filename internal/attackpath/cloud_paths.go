@@ -1,0 +1,574 @@
+package attackpath
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/jusso-dev/numbat/internal/cloud"
+)
+
+// discoverCloudPaths turns failing settings from connected cloud services (Azure, Azure DevOps,
+// Jira and Confluence) into attack paths with proved remediations. Findings marked not assessed,
+// pass, or not applicable never produce a path.
+func discoverCloudPaths(in Input) []DiscoveredPath {
+	var paths []DiscoveredPath
+
+	if svc, failed := failingCloudFindings(in.Cloud, cloud.Azure); len(failed) > 0 {
+		paths = append(paths, discoverAzurePaths(svc, failed)...)
+	}
+	if svc, failed := failingCloudFindings(in.Cloud, cloud.DevOps); len(failed) > 0 {
+		paths = append(paths, discoverDevOpsPaths(svc, failed)...)
+	}
+	if svc, failed := failingCloudFindings(in.Cloud, cloud.Atlassian); len(failed) > 0 {
+		if p, ok := discoverAtlassianPath(svc, failed); ok {
+			paths = append(paths, p)
+		}
+	}
+
+	return paths
+}
+
+func failingCloudFindings(services []cloud.Service, serviceID string) (cloud.Service, map[string]cloud.Finding) {
+	for _, svc := range services {
+		if !svc.Connected || svc.Snapshot == nil {
+			continue
+		}
+		if firstNonEmpty(svc.ID, svc.Snapshot.Service) != serviceID {
+			continue
+		}
+		out := map[string]cloud.Finding{}
+		for _, f := range svc.Snapshot.Findings {
+			if f.Status == cloud.Fail && f.ID != "" {
+				if _, exists := out[f.ID]; !exists {
+					out[f.ID] = f
+				}
+			}
+		}
+		return svc, out
+	}
+	return cloud.Service{}, nil
+}
+
+func cloudRiskSeverity(score int) string {
+	switch {
+	case score >= 85:
+		return "critical"
+	case score >= 65:
+		return "high"
+	default:
+		return "medium"
+	}
+}
+
+func cloudSentence(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.TrimRight(s, ".")
+	if s == "" {
+		return ""
+	}
+	return s + "."
+}
+
+func cloudLikelihood(base string, svc cloud.Service) string {
+	text := cloudSentence(base)
+	if svc.Problem != "" {
+		text += " This is from the last successful reading, before a later check failed."
+	}
+	return text
+}
+
+func cloudTarget(svc cloud.Service, fallback string) string {
+	if svc.Snapshot == nil {
+		return fallback
+	}
+	if t := strings.TrimSpace(svc.Snapshot.Target); t != "" {
+		return t
+	}
+	if len(svc.Snapshot.Scope) > 0 {
+		return andList(firstN(svc.Snapshot.Scope, 2))
+	}
+	return fallback
+}
+
+func cloudNames(f cloud.Finding, limit int, one, many string) string {
+	if names := strings.TrimRight(strings.TrimSpace(f.Names(limit)), "."); names != "" {
+		return names
+	}
+	if f.WrongTotal > 0 {
+		return countOf(f.WrongTotal, one, many)
+	}
+	return "the affected resources"
+}
+
+func cloudAffectedHosts(svc cloud.Service, findings []cloud.Finding, fallback string) []string {
+	var items []string
+	for _, f := range findings {
+		for _, r := range firstNResources(f.Wrong, 3) {
+			if name := strings.TrimSpace(r.Name); name != "" {
+				items = append(items, name)
+			}
+		}
+	}
+	items = append(items, cloudTarget(svc, fallback))
+	return uniqueStrings(items)
+}
+
+func firstNResources(in []cloud.Resource, n int) []cloud.Resource {
+	if len(in) <= n {
+		return in
+	}
+	return in[:n]
+}
+
+func cloudAction(serviceID string, f cloud.Finding, title, kind, e8 string) RemediationAction {
+	return RemediationAction{
+		ID:            "cloud-" + slug(f.ID),
+		Title:         strings.TrimRight(strings.TrimSpace(title), "."),
+		Kind:          kind,
+		AutoHealReady: false,
+		E8Control:     e8,
+		Summary:       cloudSentence(f.Fix),
+		change:        cloudFixed(serviceID, f.ID),
+	}
+}
+
+func cloudCount(f cloud.Finding) int {
+	return maxInt(f.WrongTotal, len(f.Wrong))
+}
+
+func agree(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []DiscoveredPath {
+	var paths []DiscoveredPath
+	target := cloudTarget(svc, "Azure")
+
+	if f, ok := failed["AZ-NETWORK-REMOTE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "network security group", "network security groups")
+		score := 88
+		sev := cloudRiskSeverity(score)
+		title := "Azure lets the internet reach Remote Desktop or SSH"
+		entryID := "entry:cloud:azure-net-remote"
+		vulnID := "vuln:cloud:az-network-remote"
+		crownID := "crown:cloud:azure-vms"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-NET-REMOTE",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Virtual machines in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Inbound rules on %s allow Remote Desktop or SSH from the internet.", names), svc),
+			BusinessRisk:    "Outsiders scan these ports to guess passwords and take over virtual machines.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Initial Access", "Credential Access"},
+			MITRETechniques: []string{"T1595", "T1133", "T1110"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Open Remote Desktop or SSH rule", Sublabel: cloudNames(f, 2, "group", "groups"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Virtual machines in Azure", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Find exposed remote access port", Evidence: f.Found, Exploitability: 0.94},
+				{From: vulnID, To: crownID, TechniqueID: "T1110", Label: "Try stolen or guessed passwords", Evidence: fmt.Sprintf("Exposed rules in %s", names), Exploitability: 0.89},
+			},
+			Steps: []string{
+				fmt.Sprintf("Inbound rules on %s allow the internet to reach Remote Desktop or SSH.", names),
+				"An outsider scans those ports and tries stolen or guessed passwords against virtual machines behind them.",
+				"Once signed in, they can take over the virtual machine and reach other resources on its network.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Remove internet access to Remote Desktop and SSH in Azure", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"NETWORKSECURITYGROUPS\" and Category =~ \"NetworkSecurityGroupRuleCounter\"\n| where tostring(column_ifexists(\"type_s\", \"\")) =~ \"allow\" and tostring(column_ifexists(\"direction_s\", \"\")) =~ \"Inbound\"\n| extend Rule = tostring(column_ifexists(\"ruleName_s\", \"\")), Port = tostring(column_ifexists(\"destinationPortRange_s\", \"\")), Source = tostring(column_ifexists(\"sourceAddressPrefix_s\", \"\"))\n| where Port in (\"22\", \"3389\", \"*\") or Rule has_any (\"rdp\", \"ssh\")\n| summarize Hits=count() by Rule, Port, Source",
+		})
+	}
+
+	if f, ok := failed["AZ-NETWORK-DATABASE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "network security group", "network security groups")
+		score := 86
+		sev := cloudRiskSeverity(score)
+		title := "Azure lets the internet reach databases or file shares"
+		entryID := "entry:cloud:azure-net-db"
+		vulnID := "vuln:cloud:az-network-database"
+		crownID := "crown:cloud:azure-data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-NET-DB",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Databases and file shares in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Inbound rules on %s expose database or file share ports to the internet.", names), svc),
+			BusinessRisk:    "Strangers can reach private databases directly to read, change or delete records.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Initial Access", "Collection"},
+			MITRETechniques: []string{"T1595", "T1190", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Open database or file share rule", Sublabel: cloudNames(f, 2, "group", "groups"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Databases and file shares in Azure", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Find exposed database or file share port", Evidence: f.Found, Exploitability: 0.93},
+				{From: vulnID, To: crownID, TechniqueID: "T1190", Label: "Connect directly to data services", Evidence: fmt.Sprintf("Exposed rules in %s", names), Exploitability: 0.88},
+			},
+			Steps: []string{
+				fmt.Sprintf("Inbound rules on %s let the internet reach database or file share ports.", names),
+				"An outsider discovers the open service and attempts weak passwords or known flaws against it.",
+				"If they get through, they can read, change or delete stored data directly.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Remove internet access to databases and file shares in Azure", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"NETWORKSECURITYGROUPS\" and Category =~ \"NetworkSecurityGroupRuleCounter\"\n| where tostring(column_ifexists(\"type_s\", \"\")) =~ \"allow\" and tostring(column_ifexists(\"direction_s\", \"\")) =~ \"Inbound\"\n| extend Rule = tostring(column_ifexists(\"ruleName_s\", \"\")), Port = tostring(column_ifexists(\"destinationPortRange_s\", \"\")), Source = tostring(column_ifexists(\"sourceAddressPrefix_s\", \"\"))\n| where Port in (\"445\", \"1433\", \"1521\", \"3306\", \"5432\", \"6379\", \"9200\", \"27017\", \"*\")\n| summarize Hits=count() by Rule, Port, Source",
+		})
+	}
+
+	if f, ok := failed["AZ-STORAGE-PUBLIC"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "storage account", "storage accounts")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure storage account allows anonymous blob access", "Azure storage accounts allow anonymous blob access")
+		entryID := "entry:cloud:azure-storage-public"
+		vulnID := "vuln:cloud:az-storage-public"
+		crownID := "crown:cloud:azure-blobs"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-STORAGE-PUBLIC",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Files in Azure storage accounts",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Anonymous blob access is allowed on %s at the account level.", names), svc),
+			BusinessRisk:    "If a container is marked public now or later, anyone on the internet can download its files without signing in.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Collection"},
+			MITRETechniques: []string{"T1595", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "No sign-in required", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Anonymous blob access enabled", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Files in Azure storage accounts", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Find public storage containers", Evidence: f.Found, Exploitability: 0.85},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Download blobs without signing in", Evidence: fmt.Sprintf("Anonymous access allowed on %s", names), Exploitability: 0.82},
+			},
+			Steps: []string{
+				fmt.Sprintf("Anonymous blob access is turned on for %s.", names),
+				"Anyone on the internet can probe for public container names on those accounts.",
+				"Files in any public container can be downloaded without an account or audit sign-in.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Turn off anonymous blob access on Azure storage accounts", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"STORAGEACCOUNTS\"\n| where tostring(column_ifexists(\"authenticationType_s\", \"\")) =~ \"Anonymous\"\n| extend Account = tostring(column_ifexists(\"accountName_s\", \"\")), Caller = tostring(column_ifexists(\"callerIpAddress_s\", \"\")), Operation = tostring(column_ifexists(\"operationName_s\", \"\"))\n| summarize Requests=count(), Callers=dcount(Caller) by Account, Operation",
+		})
+	}
+
+	if f, ok := failed["AZ-REGISTRY-ANONYMOUS"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "container registry", "container registries")
+		score := 80
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure container registry allows anonymous image downloads", "Azure container registries allow anonymous image downloads")
+		entryID := "entry:cloud:azure-acr-public"
+		vulnID := "vuln:cloud:az-registry-anonymous"
+		crownID := "crown:cloud:azure-images"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-ACR-PUBLIC",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Container images and secrets in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Anonymous image pull is turned on for %s, letting anyone on the internet download images without signing in.", names), svc),
+			BusinessRisk:    "Outsiders can download your application code, configuration and any passwords or keys baked into image layers.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Collection", "Credential Access"},
+			MITRETechniques: []string{"T1595", "T1530", "T1552"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "No sign-in required", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Anonymous pull enabled", Sublabel: cloudNames(f, 2, "registry", "registries"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Container images and secrets in Azure", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Find public container registry", Evidence: f.Found, Exploitability: 0.87},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Pull images and inspect layers for secrets", Evidence: fmt.Sprintf("Anonymous pull enabled on %s", names), Exploitability: 0.84},
+			},
+			Steps: []string{
+				fmt.Sprintf("Anonymous pull is turned on for %s.", names),
+				"Anyone on the internet can download container images from those registries without signing in.",
+				"They can read internal source code and search image layers for stored credentials or keys.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Turn off anonymous image pull on Azure container registries", "cloud_config", "ISM-1508"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"REGISTRIES\"\n| where Category in~ (\"ContainerRegistryRepositoryEvents\", \"ContainerRegistryLoginEvents\")\n| extend Registry = tostring(column_ifexists(\"registry_s\", \"\")), Repository = tostring(column_ifexists(\"repository_s\", \"\")), Action = tostring(column_ifexists(\"operationName_s\", \"\")), Caller = tostring(column_ifexists(\"callerIPAddress_s\", \"\"))\n| summarize Pulls=count(), Callers=dcount(Caller) by Registry, Repository, Action",
+		})
+	}
+
+	if f, ok := failed["AZ-ACCESS-APPS"]; ok {
+		n := cloudCount(f)
+		subs := cloudNames(f, 3, "subscription", "subscriptions")
+		score := 88
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An app owns an Azure subscription without MFA", "Apps own Azure subscriptions without MFA")
+		entryID := "entry:cloud:azure-owner-app"
+		idID := "identity:cloud:az-owner-app"
+		crownID := "crown:cloud:azure-subscriptions"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-OWNER-APP",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Azure subscriptions",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("At least one app holds the Owner role on %s, and apps cannot use MFA.", subs), svc),
+			BusinessRisk:    "Anyone with the app credential controls the entire subscription.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Initial Access", "Privilege Escalation"},
+			MITRETechniques: []string{"T1552", "T1078.004", "T1098"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A stolen app credential", Sublabel: "Bypasses MFA", Severity: sev},
+				{ID: idID, Type: NodeIdentity, Label: "App with Owner role", Sublabel: subs, Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Azure subscriptions", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: idID, TechniqueID: "T1552", Label: "Use leaked app credential", Evidence: f.Found, Exploitability: 0.90},
+				{From: idID, To: crownID, TechniqueID: "T1098", Label: "Manage roles and resources across the subscription", Evidence: fmt.Sprintf("Owner role held by an app on %s", subs), Exploitability: 0.93},
+			},
+			Steps: []string{
+				fmt.Sprintf("An app principal holds the Owner role on %s.", subs),
+				"An attacker steals the app secret or certificate and signs in with no MFA prompt or device check.",
+				"Because the app holds the Owner role, they can take full control of the subscription.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Replace the Owner role on Azure apps with least-privilege access", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(14d)\n| where OperationName has_any (\"Add app role assignment\", \"Add service principal\", \"Certificates and secrets\", \"Add owner to application\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result",
+		})
+	}
+
+	return paths
+}
+
+func discoverDevOpsPaths(svc cloud.Service, failed map[string]cloud.Finding) []DiscoveredPath {
+	var paths []DiscoveredPath
+	target := cloudTarget(svc, "Azure DevOps")
+
+	if f, ok := failed["DO-PROJECT-PUBLIC"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "project", "projects")
+		score := 86
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "Anyone can read an Azure DevOps project", "Anyone can read Azure DevOps projects")
+		entryID := "entry:cloud:devops-public"
+		vulnID := "vuln:cloud:do-project-public"
+		crownID := "crown:cloud:devops-source"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-DEVOPS-PUBLIC",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Source code, work items and build artefacts",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Public visibility is turned on for %s in Azure DevOps.", names), svc),
+			BusinessRisk:    "Strangers can read code, plans and build artefacts for leaked secrets.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Collection", "Credential Access"},
+			MITRETechniques: []string{"T1595", "T1530", "T1552"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure DevOps"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "No sign-in required", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Public Azure DevOps project", Sublabel: cloudNames(f, 2, "project", "projects"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Source code, work items and build artefacts", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Browse public project", Evidence: f.Found, Exploitability: 0.96},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read repositories, work items and builds", Evidence: fmt.Sprintf("Public projects: %s", names), Exploitability: 0.94},
+			},
+			Steps: []string{
+				fmt.Sprintf("The Azure DevOps %s %s can be opened without signing in.", agree(n, "project", "projects"), names),
+				"An outsider downloads repositories, work items and build artefacts directly.",
+				"They search the code and logs for passwords, keys and ways into internal systems.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.DevOps, f, "Change public Azure DevOps projects to private", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "// Check Entra ID audit records for Azure DevOps configuration and permission changes.\nAuditLogs\n| where TimeGenerated > ago(14d)\n| where tostring(TargetResources) has_any (\"Azure DevOps\", \"Visual Studio\") or OperationName has_any (\"Update policy\", \"Update application\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result",
+		})
+	}
+
+	pipelineDefs := []struct {
+		id    string
+		title string
+		e8    string
+		step  string
+	}{
+		{"DO-REPO-REVIEW", "Require pull request reviews on default branches in Azure DevOps", "ISM-1508", "Changes to the default branch do not require another reviewer."},
+		{"DO-CONNECTION-OPEN", "Restrict Azure DevOps service connections to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline can use a shared service connection to cloud environments."},
+		{"DO-PIPELINE-FORKS", "Stop Azure DevOps builds of forks from receiving secrets", "ISM-1508", "Pull requests from forked repositories can access pipeline secrets."},
+		{"DO-VARIABLES-SECRET", "Rotate exposed passwords and lock them in Azure DevOps variable groups", "ISM-1508", "Variable groups store values that look like passwords in plain text."},
+	}
+	var actions []RemediationAction
+	var activeFindings []cloud.Finding
+	var steps []string
+	var gaps []string
+	forksOpen := false
+	for _, def := range pipelineDefs {
+		f, ok := failed[def.id]
+		if !ok {
+			continue
+		}
+		if def.id == "DO-PIPELINE-FORKS" {
+			forksOpen = true
+		}
+		activeFindings = append(activeFindings, f)
+		actions = append(actions, cloudAction(cloud.DevOps, f, def.title, "cloud_config", def.e8))
+		steps = append(steps, def.step)
+		gaps = append(gaps, strings.ToLower(strings.TrimRight(f.Problem, ".")))
+	}
+	if len(actions) > 0 {
+		entryVector := "cloud_identity"
+		entryLabel := "A compromised developer account"
+		title := "Weak Azure DevOps controls let code or secret theft reach production"
+		score := 74
+		if len(actions) > 1 {
+			score = 78
+		}
+		if forksOpen {
+			entryVector = "internet"
+			entryLabel = "An external fork pull request"
+			score = 86
+			if len(actions) == 1 {
+				title = "Builds of forks in Azure DevOps can expose pipeline secrets"
+			} else {
+				title = "Weak Azure DevOps controls expose secrets and production pipelines"
+			}
+		}
+		sev := cloudRiskSeverity(score)
+		steps = append(steps, "An attacker uses those weaknesses to read secrets or run their own code against production Azure subscriptions.")
+		entryID := "entry:cloud:devops-pipeline"
+		vulnID := "vuln:cloud:do-pipeline"
+		crownID := "crown:cloud:devops-prod"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-DEVOPS-PIPELINE",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     entryVector,
+			CrownJewel:      "Production Azure subscriptions and build secrets",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("In %s, %s.", target, andList(gaps)), svc),
+			BusinessRisk:    "Unreviewed code, open service connections or leaked pipeline variables can give an attacker access to production Azure subscriptions.",
+			BlastRadius:     len(actions),
+			MITRETactics:    []string{"Initial Access", "Credential Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, activeFindings, "Azure DevOps"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: entryLabel, Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Unprotected code and pipelines", Sublabel: countOf(len(actions), "weakness", "weaknesses"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Production Azure subscriptions and build secrets", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Push code or trigger a pipeline", Evidence: andList(gaps), Exploitability: 0.87},
+				{From: vulnID, To: crownID, TechniqueID: "T1552", Label: "Harvest secrets or deploy to production", Evidence: fmt.Sprintf("%s found in %s", countOf(len(actions), "pipeline weakness", "pipeline weaknesses"), target), Exploitability: 0.88},
+			},
+			Steps:         steps,
+			BreakTheChain: actions,
+			DefenderKQL:   "// Check Entra ID sign-ins from service principals tied to Azure DevOps pipelines.\nAADServicePrincipalSignInLogs\n| where TimeGenerated > ago(14d)\n| project TimeGenerated, ServicePrincipalName, AppId, IPAddress, ResourceDisplayName, ResultType",
+		})
+	}
+
+	return paths
+}
+
+func discoverAtlassianPath(svc cloud.Service, failed map[string]cloud.Finding) (DiscoveredPath, bool) {
+	target := cloudTarget(svc, "Atlassian")
+	defs := []struct {
+		id     string
+		title  string
+		severe bool
+		step   string
+	}{
+		{"AT-JIRA-PROJECTS", "Turn off anonymous access to Jira projects", true, "Anyone on the internet can read public Jira projects and their work items."},
+		{"AT-CONFLUENCE-SPACES", "Turn off anonymous access to Confluence spaces", true, "Anyone on the internet can read public Confluence spaces and internal runbooks."},
+		{"AT-JIRA-PEOPLE", "Remove public access to browse Jira staff accounts", false, "Anyone on the internet can look up staff names and email addresses in Jira."},
+		{"AT-JIRA-FILTERS", "Restrict public Jira saved searches", false, "Anyone on the internet can view saved Jira searches and who owns them."},
+		{"AT-JIRA-DASHBOARDS", "Restrict public Jira dashboards", false, "Anyone on the internet can open shared Jira dashboards and see their owners."},
+		{"AT-JIRA-WRITE", "Stop strangers from creating Jira work items", false, "Anyone on the internet can create work items in Jira without signing in."},
+	}
+	var actions []RemediationAction
+	var activeFindings []cloud.Finding
+	var steps []string
+	var gaps []string
+	hasSevere := false
+	for _, def := range defs {
+		f, ok := failed[def.id]
+		if !ok {
+			continue
+		}
+		if def.severe {
+			hasSevere = true
+		}
+		activeFindings = append(activeFindings, f)
+		actions = append(actions, cloudAction(cloud.Atlassian, f, def.title, "cloud_config", "ISM-1420"))
+		steps = append(steps, def.step)
+		gaps = append(gaps, strings.ToLower(strings.TrimRight(f.Problem, ".")))
+	}
+	if len(actions) == 0 {
+		return DiscoveredPath{}, false
+	}
+
+	score := 74
+	title := "Anyone can see or add to Jira without signing in"
+	crown := "Jira details and staff directory"
+	if hasSevere {
+		score = 86
+		title = "Anyone can read public Jira or Confluence content"
+		crown = "Internal runbooks, credentials and staff details"
+	}
+	sev := cloudRiskSeverity(score)
+	steps = append(steps, "Search engines and outsiders can collect those details for targeted phishing or reuse any exposed credentials.")
+	entryID := "entry:cloud:atlassian-public"
+	vulnID := "vuln:cloud:atlassian-public"
+	crownID := "crown:cloud:atlassian-data"
+	return DiscoveredPath{
+		ID:              "AP-CLOUD-ATLASSIAN-PUBLIC",
+		Title:           title,
+		Severity:        sev,
+		RiskScore:       score,
+		EntryVector:     "internet",
+		CrownJewel:      crown,
+		Likelihood:      cloudLikelihood(fmt.Sprintf("Without signing in to %s, %s.", target, andList(gaps)), svc),
+		BusinessRisk:    "Outsiders can read runbooks, exposed passwords or staff details for phishing.",
+		BlastRadius:     len(actions),
+		MITRETactics:    []string{"Reconnaissance", "Collection", "Credential Access"},
+		MITRETechniques: []string{"T1595", "T1530", "T1552"},
+		AffectedHosts:   cloudAffectedHosts(svc, activeFindings, "Atlassian"),
+		Nodes: []GraphNode{
+			{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: target, Severity: sev},
+			{ID: vulnID, Type: NodeVulnerability, Label: "Public Jira or Confluence access", Sublabel: countOf(len(actions), "exposed setting", "exposed settings"), Severity: sev},
+			{ID: crownID, Type: NodeCrownJewel, Label: crown, Sublabel: target, Severity: sev},
+		},
+		Edges: []GraphEdge{
+			{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Find public Jira and Confluence pages", Evidence: andList(gaps), Exploitability: 0.95},
+			{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Collect runbooks, credentials or staff lists", Evidence: fmt.Sprintf("%s exposed on %s", countOf(len(actions), "setting", "settings"), target), Exploitability: 0.91},
+		},
+		Steps:         steps,
+		BreakTheChain: actions,
+		DefenderKQL:   "// Check Entra ID sign-ins to Atlassian from risky or unmanaged sessions.\nSigninLogs\n| where TimeGenerated > ago(14d)\n| where AppDisplayName has_any (\"Atlassian\", \"Jira\", \"Confluence\")\n| where ResultType == \"0\" and (RiskLevelDuringSignIn in (\"high\", \"medium\") or tostring(DeviceDetail.isCompliant) != \"true\")\n| project TimeGenerated, UserPrincipalName, AppDisplayName, IPAddress, Location, RiskLevelDuringSignIn, ResultType",
+	}, true
+}
