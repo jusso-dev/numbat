@@ -42,6 +42,80 @@ function Table({ head, children }: { head: string[]; children: ReactNode }) {
   )
 }
 const bad = 'font-medium text-critical'
+const warn = 'font-medium text-warning'
+const notReported = <span className={warn}>Not reported</span>
+
+const GUEST_ROLE: Record<string, { label: string; restricted: boolean }> = {
+  'a0b1b346-4d3e-4e8b-98f8-753987be4970': { label: 'User (same as members)', restricted: false },
+  '10dae51f-b6af-4016-8d66-8c2a99b929b3': { label: 'Guest User (limited)', restricted: false },
+  '2af84b1e-32c8-42b7-82bc-daa82404023b': { label: 'Restricted Guest User', restricted: true },
+}
+
+const INVITES_FROM: Record<string, { label: string; restricted: boolean }> = {
+  none: { label: 'Nobody (invitations disabled)', restricted: true },
+  adminsandguestinviters: { label: 'Admins and guest inviters', restricted: true },
+  adminsguestinvitersandallmembers: { label: 'Admins, guest inviters and all members', restricted: false },
+  everyone: { label: 'Everyone, including guests', restricted: false },
+}
+
+const LEGACY_USER_CONSENT = 'managepermissiongrantsforself.microsoft-user-default-legacy'
+const LOW_USER_CONSENT = 'managepermissiongrantsforself.microsoft-user-default-low'
+const RECOMMENDED_USER_CONSENT = 'managepermissiongrantsforself.microsoft-user-default-recommended'
+
+function renderAllowedToCreateApps(allowed: boolean | undefined): ReactNode {
+  if (allowed === true) return <span className={bad}>Allowed</span>
+  if (allowed === false) return 'Blocked'
+  return notReported
+}
+
+function renderUserConsentPolicy(policy: M365Snapshot['entra_policy']): ReactNode {
+  if (!policy?.permission_grant_policies_known || !Array.isArray(policy.permission_grant_policies_assigned)) {
+    return notReported
+  }
+  const assigned = policy.permission_grant_policies_assigned
+  if (assigned.length === 0) return 'Disabled (admin consent required)'
+  const normalised = assigned.map((p) => p.trim().toLowerCase())
+  if (normalised.includes(LEGACY_USER_CONSENT)) {
+    return <span className={bad}>Legacy policy allows unverified apps ({assigned.join(', ')})</span>
+  }
+  const unknown = assigned.filter((raw) => {
+    const low = raw.trim().toLowerCase()
+    return low !== LOW_USER_CONSENT && low !== RECOMMENDED_USER_CONSENT
+  })
+  if (unknown.length > 0) {
+    return <span className={warn}>Custom or unrecognised ({unknown.map((u) => u.trim() || '(blank)').join(', ')})</span>
+  }
+  return `Restricted to verified, low-impact permissions (${assigned.join(', ')})`
+}
+
+function renderGuestRole(roleId: string | undefined): ReactNode {
+  const trimmed = roleId?.trim()
+  if (!trimmed) return notReported
+  const role = GUEST_ROLE[trimmed.toLowerCase()]
+  if (!role) return <span className={warn}>Unrecognised ({trimmed})</span>
+  return role.restricted ? role.label : <span className={bad}>{role.label}</span>
+}
+
+function renderAllowInvitesFrom(invitesFrom: string | undefined): ReactNode {
+  const trimmed = invitesFrom?.trim()
+  if (!trimmed) return notReported
+  const policy = INVITES_FROM[trimmed.toLowerCase()]
+  if (!policy) return <span className={warn}>Unrecognised ({trimmed})</span>
+  return policy.restricted ? policy.label : <span className={bad}>{policy.label}</span>
+}
+
+function renderWeakMethodState(enabled: boolean | undefined, excludedGroups: number | undefined): ReactNode {
+  if (enabled === true) {
+    const excluded = excludedGroups ?? 0
+    return (
+      <span className={bad}>
+        Enabled for all users{excluded > 0 ? ` (${plural(excluded, 'group')} excluded)` : ''}
+      </span>
+    )
+  }
+  if (enabled === false) return 'Not enabled for all users'
+  return notReported
+}
 
 /** What should be true of the tenant. What is not comes first, with what to do about it. */
 export function Checks({ snap }: { snap: M365Snapshot }) {
@@ -116,6 +190,8 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
   const mfa = snap.entra_mfa
   const weak = mfa.users.filter((u) => !u.is_phishing_resistant && (u.is_admin || !u.is_mfa_registered || u.methods.every((m) => ['mobilePhone', 'email'].includes(m))))
   const apps = (snap.service_principals ?? []).filter((a) => a.credential_type === 'client_secret')
+  const entraPolicy = snap.entra_policy
+  const authMethods = snap.auth_methods
   const [problem, setProblem] = useState('')
   return (
     <div className="space-y-10">
@@ -179,12 +255,68 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                   {a.tier0_escalation && <span className={`block ${bad}`}>Can take over the tenant</span>}
                   <span className="break-words">{a.high_privilege_permissions.join(', ')}</span>
                 </td>
-                <td data-label="Age of the secret">{plural(a.secret_age_days, 'day')}</td>
+                <td data-label="Age of the secret">
+                  <span>
+                    {a.secret_age_unknown ? <span className={warn}>Unknown</span> : plural(a.secret_age_days, 'day')}
+                    {a.max_secret_lifetime_days != null && a.max_secret_lifetime_days > 365 && ` (lifetime ${plural(a.max_secret_lifetime_days, 'day')})`}
+                  </span>
+                </td>
                 <td data-label="Owner" className="max-lg:break-all lg:whitespace-nowrap">{a.owner_email || 'Nobody'}</td>
               </tr>
             ))}
           </Table>
         )}
+      </Section>
+
+      <Section
+        title="Tenant policies and sign-in methods"
+        about="Rules that control who can register or approve apps, invite guests, and sign in with SMS or Voice."
+      >
+        <div className="mt-4 space-y-6">
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Entra ID authorisation policy</h4>
+            {!isCovered(snap.coverage, 'entra_policies') ? (
+              <NotRead coverage={snap.coverage} area="entra_policies" />
+            ) : (
+              <Table head={['Setting', 'Current state']}>
+                <tr>
+                  <td className="text-ink">Users can register apps</td>
+                  <td data-label="Current state">{renderAllowedToCreateApps(entraPolicy?.allowed_to_create_apps)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">User consent policy</td>
+                  <td data-label="Current state">{renderUserConsentPolicy(entraPolicy)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Guest user role</td>
+                  <td data-label="Current state">{renderGuestRole(entraPolicy?.guest_user_role_id)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Guest invitations</td>
+                  <td data-label="Current state">{renderAllowInvitesFrom(entraPolicy?.allow_invites_from)}</td>
+                </tr>
+              </Table>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">SMS and Voice authentication methods</h4>
+            {!isCovered(snap.coverage, 'authentication_methods') ? (
+              <NotRead coverage={snap.coverage} area="authentication_methods" />
+            ) : (
+              <Table head={['Method', 'Current state']}>
+                <tr>
+                  <td className="text-ink">SMS</td>
+                  <td data-label="Current state">{renderWeakMethodState(authMethods?.sms_enabled_all_users, authMethods?.sms_excluded_groups)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Voice</td>
+                  <td data-label="Current state">{renderWeakMethodState(authMethods?.voice_enabled_all_users, authMethods?.voice_excluded_groups)}</td>
+                </tr>
+              </Table>
+            )}
+          </div>
+        </div>
       </Section>
 
       <Section
@@ -259,6 +391,12 @@ export function Devices({ snap, comparison, vulnerabilities }: { snap: M365Snaps
   const [problem, setProblem] = useState('')
   const attention = comparison.filter((d) => !(d.intune_compliance === 'not_in_intune' && SERVER.test(d.os)) && (!['aligned', 'no_agent_available'].includes(d.correlation_status) || breaksRules(d)))
   const disagree = vulnerabilities.filter((v) => v.correlation_status !== 'confirmed_both')
+  const defender = snap.defender
+  const impaired = defender.impaired_sensors ?? 0
+  const inactive = defender.inactive_sensors ?? 0
+  const unknownSensors = defender.unknown_sensors ?? 0
+  const unknownOnboarding = defender.unknown_onboarding_devices ?? 0
+  const unknownSeverity = defender.unknown_severity_alerts ?? 0
   return (
     <div className="space-y-10">
       <Section
@@ -283,6 +421,81 @@ export function Devices({ snap, comparison, vulnerabilities }: { snap: M365Snaps
             ))}
           </Table>
         )}
+      </Section>
+
+      <Section
+        title="Defender sensor health and alerts"
+        about={
+          isCovered(snap.coverage, 'defender') && defender.device_secure_score > 0
+            ? `Defender Secure Score for Devices is ${formatNumber(defender.device_secure_score)}.`
+            : undefined
+        }
+      >
+        <div className="mt-4 space-y-6">
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Sensor health</h4>
+            {!isCovered(snap.coverage, 'defender_sensors') ? (
+              <NotRead coverage={snap.coverage} area="defender_sensors" />
+            ) : (
+              <Table head={['Measure', 'Devices']}>
+                <tr>
+                  <td className="text-ink">Onboarded devices</td>
+                  <td data-label="Devices" className="tabular-nums">
+                    <span className={defender.onboarded_devices === 0 && unknownOnboarding === 0 ? bad : undefined}>
+                      {formatNumber(defender.onboarded_devices)}
+                    </span>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Impaired sensors</td>
+                  <td data-label="Devices" className="tabular-nums">
+                    <span className={impaired > 0 ? bad : undefined}>{formatNumber(impaired)}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Inactive sensors</td>
+                  <td data-label="Devices" className="tabular-nums">
+                    <span className={inactive > 0 ? bad : undefined}>{formatNumber(inactive)}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Unknown sensor health</td>
+                  <td data-label="Devices" className="tabular-nums">
+                    <span className={unknownSensors > 0 ? warn : undefined}>{formatNumber(unknownSensors)}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Unknown onboarding status</td>
+                  <td data-label="Devices" className="tabular-nums">
+                    <span className={unknownOnboarding > 0 ? warn : undefined}>{formatNumber(unknownOnboarding)}</span>
+                  </td>
+                </tr>
+              </Table>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Active High and Critical alerts</h4>
+            {!isCovered(snap.coverage, 'defender_alerts') ? (
+              <NotRead coverage={snap.coverage} area="defender_alerts" />
+            ) : (
+              <Table head={['Measure', 'Alerts']}>
+                <tr>
+                  <td className="text-ink">Active High or Critical alerts</td>
+                  <td data-label="Alerts" className="tabular-nums">
+                    <span className={defender.active_alerts > 0 ? bad : undefined}>{formatNumber(defender.active_alerts)}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Unresolved alerts with unknown severity</td>
+                  <td data-label="Alerts" className="tabular-nums">
+                    <span className={unknownSeverity > 0 ? warn : undefined}>{formatNumber(unknownSeverity)}</span>
+                  </td>
+                </tr>
+              </Table>
+            )}
+          </div>
+        </div>
       </Section>
 
       <Section

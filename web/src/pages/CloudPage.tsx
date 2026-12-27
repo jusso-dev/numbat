@@ -33,6 +33,13 @@ const CONNECT: Record<string, ReactNode> = {
   ),
 }
 const heading = 'text-base font-semibold text-ink'
+// Confirmed against internal/attackpath/view.go and cloud_paths.go: IDs start with AP-CLOUD-
+// (avoiding the AP- prefix here because App.tsx routes AP-* queries to a single path ID).
+const ATTACK_PATH_QUERY: Record<string, string> = {
+  azure: 'Azure',
+  azure_devops: 'Azure DevOps',
+  atlassian: 'Atlassian',
+}
 
 function Resources({ list, total, title }: { list: CloudResource[]; total: number; title: string }) {
   const [shown, more] = useCapped(list)
@@ -148,7 +155,7 @@ function Results({ service }: { service: CloudService }) {
 }
 
 /** How the organisation's cloud services are set up, and what lets more people in than it should. */
-export function CloudPage({ principal }: { principal: Principal }) {
+export function CloudPage({ principal, onInspectAttackPaths }: { principal: Principal; onInspectAttackPaths?: (query?: string) => void }) {
   const [services, setServices] = useState<CloudService[] | null>(null)
   const [reading, setReading] = useState(false)
   const [problem, setProblem] = useState('')
@@ -173,12 +180,23 @@ export function CloudPage({ principal }: { principal: Principal }) {
   const note = problem && <p role="alert" className="mb-6 text-sm text-critical">{problem}</p>
   if (!services) return note || <Loading />
   const connected = services.filter((s) => s.connected)
+  const canSync = connected.length > 0 && principal.permissions.includes('m365:sync')
+  const failing = connected.filter((s) => s.snapshot?.findings.some((f) => f.status === 'fail'))
+  const canSeePaths = Boolean(onInspectAttackPaths) && failing.length > 0
+  const attackPathQuery = failing.length === 1 ? (ATTACK_PATH_QUERY[failing[0].id] ?? failing[0].name) : 'cloud'
   return (
     <div>
       {note}
-      {connected.length > 0 && principal.permissions.includes('m365:sync') && (
+      {(canSeePaths || canSync) && (
         <PageActions>
-          <button type="button" disabled={reading} onClick={() => void readAgain()} className={button}>{reading ? 'Reading...' : 'Read again'}</button>
+          {canSeePaths && (
+            <button type="button" onClick={() => onInspectAttackPaths?.(attackPathQuery)} className={button}>
+              See attack paths
+            </button>
+          )}
+          {canSync && (
+            <button type="button" disabled={reading} onClick={() => void readAgain()} className={button}>{reading ? 'Reading...' : 'Read again'}</button>
+          )}
         </PageActions>
       )}
       <div className="space-y-12">

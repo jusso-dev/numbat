@@ -77,4 +77,329 @@ describe('M365Page', () => {
     expect(screen.getByText(/DNS did not answer\./)).toBeInTheDocument()
     expect(screen.getByText('off')).toHaveClass('text-critical')
   })
+
+  it('shows Unknown secret age and appends long secret lifetimes for privileged apps', async () => {
+    const snap = snapshot({
+      service_principals: [
+        {
+          app_id: 'app-unknown',
+          display_name: 'Legacy Sync',
+          credential_type: 'client_secret',
+          secret_age_days: 0,
+          secret_age_unknown: true,
+          high_privilege_permissions: ['RoleManagement.ReadWrite.Directory'],
+          tier0_escalation: true,
+          owner_email: 'ops@example.org',
+          risk_summary: 'Unknown start date.',
+        },
+        {
+          app_id: 'app-long',
+          display_name: 'Long Secret App',
+          credential_type: 'client_secret',
+          secret_age_days: 200,
+          max_secret_lifetime_days: 730,
+          high_privilege_permissions: ['Application.ReadWrite.All'],
+          tier0_escalation: true,
+          owner_email: '',
+          risk_summary: 'Long lifetime.',
+        },
+        {
+          app_id: 'app-both',
+          display_name: 'Unknown Long App',
+          credential_type: 'client_secret',
+          secret_age_days: 0,
+          secret_age_unknown: true,
+          max_secret_lifetime_days: 500,
+          high_privilege_permissions: ['Directory.ReadWrite.All'],
+          tier0_escalation: false,
+          owner_email: 'sec@example.org',
+          risk_summary: 'Missing start date and long lifetime.',
+        },
+        {
+          app_id: 'app-boundary',
+          display_name: 'One Year App',
+          credential_type: 'client_secret',
+          secret_age_days: 90,
+          max_secret_lifetime_days: 365,
+          high_privilege_permissions: ['User.ReadWrite.All'],
+          tier0_escalation: false,
+          owner_email: 'it@example.org',
+          risk_summary: 'Within limit.',
+        },
+      ],
+    })
+    show(snap)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+
+    const unknownRow = screen.getByRole('row', { name: /Legacy Sync/ })
+    expect(within(unknownRow).getByRole('cell', { name: 'Unknown' })).toBeInTheDocument()
+    expect(within(unknownRow).queryByText('0 days')).not.toBeInTheDocument()
+
+    const longRow = screen.getByRole('row', { name: /Long Secret App/ })
+    expect(within(longRow).getByRole('cell', { name: '200 days (lifetime 730 days)' })).toBeInTheDocument()
+
+    const bothRow = screen.getByRole('row', { name: /Unknown Long App/ })
+    expect(within(bothRow).getByRole('cell', { name: 'Unknown (lifetime 500 days)' })).toBeInTheDocument()
+
+    const boundaryRow = screen.getByRole('row', { name: /One Year App/ })
+    expect(within(boundaryRow).getByRole('cell', { name: '90 days' })).toBeInTheDocument()
+    expect(within(boundaryRow).queryByText(/lifetime/)).not.toBeInTheDocument()
+  })
+
+  it('surfaces Entra ID authorisation policy and SMS/Voice authentication methods', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, entra_policies: ok, authentication_methods: ok },
+      entra_policy: {
+        allowed_to_create_apps: true,
+        permission_grant_policies_known: true,
+        permission_grant_policies_assigned: ['ManagePermissionGrantsForSelf.microsoft-user-default-legacy'],
+        guest_user_role_id: '2af84b1e-32c8-42b7-82bc-daa82404023b',
+        allow_invites_from: 'adminsAndGuestInviters',
+      },
+      auth_methods: {
+        configured_methods_found: 2,
+        sms_enabled_all_users: true,
+        sms_excluded_groups: 1,
+        voice_enabled_all_users: false,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+
+    expect(screen.getByRole('heading', { name: 'Tenant policies and sign-in methods' })).toBeInTheDocument()
+
+    const appRegRow = screen.getByRole('row', { name: /Users can register apps/ })
+    expect(within(appRegRow).getByText('Allowed')).toHaveClass('text-critical')
+
+    const consentRow = screen.getByRole('row', { name: /User consent policy/ })
+    expect(within(consentRow).getByText(/Legacy policy allows unverified apps/)).toHaveClass('text-critical')
+
+    expect(screen.getByRole('row', { name: /Guest user role.*Restricted Guest User/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /Guest invitations.*Admins and guest inviters/ })).toBeInTheDocument()
+
+    const smsRow = screen.getByRole('row', { name: /SMS/ })
+    expect(within(smsRow).getByText('Enabled for all users (1 group excluded)')).toHaveClass('text-critical')
+
+    expect(screen.getByRole('row', { name: /Voice.*Not enabled for all users/ })).toBeInTheDocument()
+  })
+
+  it('shows Not reported for missing or unrecognised tenant policy and sign-in method fields', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, entra_policies: ok, authentication_methods: ok },
+      entra_policy: {
+        permission_grant_policies_known: false,
+        permission_grant_policies_assigned: [],
+        guest_user_role_id: '00000000-0000-0000-0000-000000000000',
+        allow_invites_from: 'customInviteMode',
+      },
+      auth_methods: {
+        configured_methods_found: 0,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+
+    expect(screen.getByRole('row', { name: /Users can register apps.*Not reported/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /User consent policy.*Not reported/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /Guest user role.*Unrecognised \(00000000-0000-0000-0000-000000000000\)/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /Guest invitations.*Unrecognised \(customInviteMode\)/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /SMS.*Not reported/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /Voice.*Not reported/ })).toBeInTheDocument()
+    expect(screen.queryByText('Not enabled for all users')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Disabled \(admin consent required\)/)).not.toBeInTheDocument()
+  })
+
+  it('treats missing policy arrays and custom consent policies without claiming they are safe', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, entra_policies: ok, authentication_methods: ok },
+      entra_policy: {
+        allowed_to_create_apps: false,
+        permission_grant_policies_known: true,
+        permission_grant_policies_assigned: ['ManagePermissionGrantsForSelf.custom-policy'],
+        guest_user_role_id: 'a0b1b346-4d3e-4e8b-98f8-753987be4970',
+        allow_invites_from: 'everyone',
+      },
+      auth_methods: {
+        configured_methods_found: 2,
+        voice_enabled_all_users: true,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+
+    expect(screen.getByRole('row', { name: /Users can register apps.*Blocked/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /User consent policy.*Custom or unrecognised \(ManagePermissionGrantsForSelf\.custom-policy\)/ })).toBeInTheDocument()
+    const guestRoleRow = screen.getByRole('row', { name: /Guest user role/ })
+    expect(within(guestRoleRow).getByText('User (same as members)')).toHaveClass('text-critical')
+    const invitesRow = screen.getByRole('row', { name: /Guest invitations/ })
+    expect(within(invitesRow).getByText('Everyone, including guests')).toHaveClass('text-critical')
+    expect(screen.getByRole('row', { name: /SMS.*Not reported/ })).toBeInTheDocument()
+    const voiceRow = screen.getByRole('row', { name: /Voice/ })
+    expect(within(voiceRow).getByText('Enabled for all users')).toHaveClass('text-critical')
+  })
+
+  it('shows Not reported when permission_grant_policies_assigned is omitted even if known is true', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, entra_policies: ok, authentication_methods: ok },
+      entra_policy: {
+        permission_grant_policies_known: true,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+
+    expect(screen.getByRole('row', { name: /User consent policy.*Not reported/ })).toBeInTheDocument()
+    expect(screen.queryByText(/Disabled \(admin consent required\)/)).not.toBeInTheDocument()
+  })
+
+  it('shows Not reported for all tenant policy rows when entra_policy is omitted and Disabled when known array is empty', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, entra_policies: ok, authentication_methods: ok },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+
+    expect(screen.getByRole('row', { name: /Users can register apps.*Not reported/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /User consent policy.*Not reported/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /Guest user role.*Not reported/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /Guest invitations.*Not reported/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /SMS.*Not reported/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /Voice.*Not reported/ })).toBeInTheDocument()
+  })
+
+  it('shows user consent as disabled only when permission_grant_policies_known is true and list is empty', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, entra_policies: ok, authentication_methods: ok },
+      entra_policy: {
+        allowed_to_create_apps: false,
+        permission_grant_policies_known: true,
+        permission_grant_policies_assigned: [],
+        guest_user_role_id: '2af84b1e-32c8-42b7-82bc-daa82404023b',
+        allow_invites_from: 'none',
+      },
+      auth_methods: {
+        configured_methods_found: 2,
+        sms_enabled_all_users: false,
+        voice_enabled_all_users: false,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+
+    expect(screen.getByRole('row', { name: /User consent policy.*Disabled \(admin consent required\)/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /Guest invitations.*Nobody \(invitations disabled\)/ })).toBeInTheDocument()
+  })
+
+  it('shows NotRead fallbacks when tenant policies and authentication methods were not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: {
+        ...snap.coverage,
+        entra_policies: { status: 'no_permission', detail: 'Grant Policy.Read.All.' },
+        authentication_methods: { status: 'failed', detail: 'Auth methods endpoint timed out.' },
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+
+    expect(screen.getByText(/Numbat could not read this\. Grant Policy\.Read\.All\./)).toBeInTheDocument()
+    expect(screen.getByText(/Numbat could not read this\. Auth methods endpoint timed out\./)).toBeInTheDocument()
+    expect(screen.queryByText('Users can register apps')).not.toBeInTheDocument()
+    expect(screen.queryByText('Not enabled for all users')).not.toBeInTheDocument()
+  })
+
+  it('shows Defender sensor health, active alerts, and Device Secure Score when covered', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: {
+        ...snap.coverage,
+        defender: ok,
+        defender_sensors: ok,
+        defender_alerts: ok,
+      },
+      defender: {
+        exposure_score: 20,
+        device_secure_score: 74,
+        onboarded_devices: 12,
+        impaired_sensors: 2,
+        inactive_sensors: 1,
+        unknown_sensors: 3,
+        unknown_onboarding_devices: 4,
+        active_alerts: 5,
+        unknown_severity_alerts: 6,
+        vulnerabilities: [],
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+
+    expect(screen.getByRole('heading', { name: 'Defender sensor health and alerts' })).toBeInTheDocument()
+    expect(screen.getByText('Defender Secure Score for Devices is 74.')).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /Onboarded devices\s+12/ })).toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /Impaired sensors/ })).getByText('2')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Inactive sensors/ })).getByText('1')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Unknown sensor health/ })).getByText('3')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Unknown onboarding status/ })).getByText('4')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Active High or Critical alerts/ })).getByText('5')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Unresolved alerts with unknown severity/ })).getByText('6')).toHaveClass('text-warning')
+  })
+
+  it('shows NotRead fallbacks for unread Defender sensor health and alerts and hides unread score', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: {
+        ...snap.coverage,
+        defender: { status: 'no_permission', detail: 'Defender is not enabled.' },
+        defender_sensors: { status: 'no_permission', detail: 'Grant Machine.Read.All.' },
+        defender_alerts: { status: 'no_permission', detail: 'Grant Alert.Read.All.' },
+      },
+      defender: {
+        exposure_score: 0,
+        device_secure_score: 88,
+        onboarded_devices: 0,
+        active_alerts: 0,
+        vulnerabilities: [],
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+
+    expect(screen.getByText(/Numbat could not read this\. Grant Machine\.Read\.All\./)).toBeInTheDocument()
+    expect(screen.getByText(/Numbat could not read this\. Grant Alert\.Read\.All\./)).toBeInTheDocument()
+    expect(screen.queryByText(/Defender Secure Score for Devices/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Onboarded devices')).not.toBeInTheDocument()
+    expect(screen.queryByText('Active High or Critical alerts')).not.toBeInTheDocument()
+  })
+
+  it('hides Device Secure Score when it is zero and flags zero onboarded devices when none are unknown', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: {
+        ...snap.coverage,
+        defender: ok,
+        defender_sensors: ok,
+        defender_alerts: ok,
+      },
+      defender: {
+        exposure_score: 0,
+        device_secure_score: 0,
+        onboarded_devices: 0,
+        active_alerts: 0,
+        vulnerabilities: [],
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+
+    expect(screen.queryByText(/Defender Secure Score for Devices/)).not.toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /Onboarded devices/ })).getByText('0')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Impaired sensors/ })).getByText('0')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Active High or Critical alerts/ })).getByText('0')).not.toHaveClass('text-critical')
+  })
 })

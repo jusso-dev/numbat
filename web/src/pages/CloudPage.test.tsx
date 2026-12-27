@@ -9,10 +9,12 @@ const finding = (over: Partial<CloudFinding>): CloudFinding => ({
   status: 'fail', found: '1 of 2 things.', wrong: [], wrong_total: 0, unsure: [], unsure_total: 0, ...over,
 })
 const azure = (over: Partial<CloudService>): CloudService => ({ id: 'azure', name: 'Azure', connected: true, snapshot: null, ...over })
-const show = (services: CloudService[], ...permissions: string[]) => {
+const devops = (over: Partial<CloudService>): CloudService => ({ id: 'azure_devops', name: 'Azure DevOps', connected: true, snapshot: null, ...over })
+const atlassian = (over: Partial<CloudService>): CloudService => ({ id: 'atlassian', name: 'Jira and Confluence', connected: true, snapshot: null, ...over })
+const show = (services: CloudService[], permissions: string[] = [], onInspectAttackPaths?: (query?: string) => void) => {
   const fetched = vi.fn(async (_path: string, _init?: RequestInit) => new Response(JSON.stringify({ services })))
   vi.stubGlobal('fetch', fetched)
-  render(<CloudPage principal={principal(...permissions)} />)
+  render(<CloudPage principal={principal(...permissions)} onInspectAttackPaths={onInspectAttackPaths} />)
   return fetched
 }
 afterEach(() => vi.unstubAllGlobals())
@@ -31,6 +33,7 @@ describe('Cloud settings', () => {
     expect(within(rows[0]).getByText('nsg-1')).toBeVisible()
     expect(within(rows[0]).getByText('These are the first 1 of 60.')).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Read again' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'See attack paths' })).toBeNull()
   })
 
   it('does not count what nobody knows as passed', async () => {
@@ -47,14 +50,61 @@ describe('Cloud settings', () => {
   })
 
   it('says why a reading failed, and that the results are older', async () => {
-    show([azure({ problem: 'signing in to Azure failed: it did not accept the sign-in', snapshot: { synced_at: '2026-12-01T00:00:00Z', scope: ['Production'], advice: [], findings: [finding({ status: 'pass' })] } })], 'm365:sync')
+    show([azure({ problem: 'signing in to Azure failed: it did not accept the sign-in', snapshot: { synced_at: '2026-12-01T00:00:00Z', scope: ['Production'], advice: [], findings: [finding({ status: 'pass' })] } })], ['m365:sync'])
     expect(await screen.findByText(/did not accept the sign-in\. You see what was found before that\./)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Read again' })).toBeVisible()
   })
 
   it('says how to connect it', async () => {
-    show([azure({ connected: false })], 'm365:sync')
+    show([azure({ connected: false })], ['m365:sync'])
     expect(await screen.findByRole('heading', { name: 'Azure is not connected' })).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Read again' })).toBeNull()
+  })
+
+  it('shows See attack paths for a single failing Azure service even without sync permission', async () => {
+    const inspect = vi.fn()
+    show([azure({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['Production'], advice: [], findings: [finding({ id: 'AZ-NETWORK-REMOTE', status: 'fail' })] } })], [], inspect)
+    const btn = await screen.findByRole('button', { name: 'See attack paths' })
+    fireEvent.click(btn)
+    expect(inspect).toHaveBeenCalledWith('Azure')
+    expect(screen.queryByRole('button', { name: 'Read again' })).toBeNull()
+  })
+
+  it('queries Azure DevOps when only Azure DevOps has failing findings', async () => {
+    const inspect = vi.fn()
+    show([
+      azure({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['Production'], advice: [], findings: [finding({ id: 'AZ-1', status: 'pass' })] } }),
+      devops({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['org'], advice: [], findings: [finding({ id: 'DO-PROJECT-PUBLIC', status: 'fail' })] } }),
+    ], [], inspect)
+    fireEvent.click(await screen.findByRole('button', { name: 'See attack paths' }))
+    expect(inspect).toHaveBeenCalledWith('Azure DevOps')
+  })
+
+  it('queries Atlassian when only Atlassian has failing findings', async () => {
+    const inspect = vi.fn()
+    show([atlassian({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['example.atlassian.net'], advice: [], findings: [finding({ id: 'AT-JIRA-PROJECTS', status: 'fail' })] } })], [], inspect)
+    fireEvent.click(await screen.findByRole('button', { name: 'See attack paths' }))
+    expect(inspect).toHaveBeenCalledWith('Atlassian')
+  })
+
+  it('queries cloud when multiple connected cloud services have failing findings', async () => {
+    const inspect = vi.fn()
+    show([
+      azure({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['Production'], advice: [], findings: [finding({ id: 'AZ-NETWORK-REMOTE', status: 'fail' })] } }),
+      atlassian({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['example.atlassian.net'], advice: [], findings: [finding({ id: 'AT-CONFLUENCE-SPACES', status: 'fail' })] } }),
+    ], ['m365:sync'], inspect)
+    fireEvent.click(await screen.findByRole('button', { name: 'See attack paths' }))
+    expect(inspect).toHaveBeenCalledWith('cloud')
+    expect(screen.getByRole('button', { name: 'Read again' })).toBeVisible()
+  })
+
+  it('hides See attack paths when no connected service has failing findings or no callback is passed', async () => {
+    const inspect = vi.fn()
+    show([
+      azure({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['Production'], advice: [], findings: [finding({ status: 'pass' }), finding({ id: 'u', status: 'not_assessed' })] } }),
+      atlassian({ connected: false, snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['example.atlassian.net'], advice: [], findings: [finding({ id: 'AT-JIRA-PROJECTS', status: 'fail' })] } }),
+    ], ['m365:sync'], inspect)
+    expect(await screen.findByRole('button', { name: 'Read again' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'See attack paths' })).toBeNull()
   })
 })

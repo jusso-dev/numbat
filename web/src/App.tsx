@@ -389,7 +389,9 @@ export default function App() {
             {currentNav.id === 'scanners' && (
               <ScannersPage principal={principal} onInspectAttackPaths={handleInspectAttackPaths} />
             )}
-            {currentNav.id === 'cloud' && <CloudPage principal={principal} />}
+            {currentNav.id === 'cloud' && (
+              <CloudPage principal={principal} onInspectAttackPaths={handleInspectAttackPaths} />
+            )}
             {currentNav.id === 'm365' && (
               <M365Page principal={principal} onInspectAttackPaths={handleInspectAttackPaths} />
             )}

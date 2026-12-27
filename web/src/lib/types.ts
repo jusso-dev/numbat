@@ -588,7 +588,12 @@ export interface M365Snapshot {
     exposure_score: number
     device_secure_score: number
     onboarded_devices: number
+    impaired_sensors?: number
+    inactive_sensors?: number
+    unknown_sensors?: number
+    unknown_onboarding_devices?: number
     active_alerts: number
+    unknown_severity_alerts?: number
     vulnerabilities: Array<{
       cve_id: string
       product: string
@@ -651,6 +656,21 @@ export interface M365Snapshot {
       maybe_break_glass?: boolean
     }>
   }
+  entra_policy?: {
+    allowed_to_create_apps?: boolean
+    permission_grant_policies_assigned?: string[]
+    permission_grant_policies_known?: boolean
+    allow_invites_from?: string
+    guest_user_role_id?: string
+  }
+  auth_methods?: {
+    configured_methods_found?: number
+    sms_enabled_all_users?: boolean
+    voice_enabled_all_users?: boolean
+    sms_excluded_groups?: number
+    voice_excluded_groups?: number
+    weak_methods_all_users?: string[]
+  }
   exchange_email: {
     safe_links_enabled: boolean
     safe_attachments_enabled: boolean
@@ -671,6 +691,8 @@ export interface M365Snapshot {
     display_name: string
     credential_type: string
     secret_age_days: number
+    max_secret_lifetime_days?: number
+    secret_age_unknown?: boolean
     high_privilege_permissions: string[]
     tier0_escalation: boolean
     owner_email: string
