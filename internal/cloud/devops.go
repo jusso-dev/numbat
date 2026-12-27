@@ -50,6 +50,9 @@ var (
 	devopsForks = Check{ID: "DO-PIPELINE-FORKS", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "Builds of forks get no secrets", Problem: "Builds of forks can get your secrets",
 		Why: "Somebody can fork the repository, change the build, and have it send your secrets to them.",
 		Fix: "Under Project settings, Pipelines, Settings, limit building pull requests from forked repositories, and do not make secrets available to them.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/security/misc#dont-provide-secrets-to-fork-builds"}
+	devopsForkApproval = Check{ID: "DO-PIPELINE-FORK-APPROVAL", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "Fork pull requests require a team member comment before building", Problem: "Fork pull requests can trigger builds without a team member comment",
+		Why: "Without a comment gate, anyone who forks a repository can open a pull request that runs arbitrary code on your build agents automatically.",
+		Fix: "Under Project settings, Pipelines, Settings, require a comment from a team member before building pull requests from forked repositories.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/repos/github#comment-triggers"}
 	devopsScope = Check{ID: "DO-PIPELINE-SCOPE", Service: DevOps, Area: "Pipelines", Severity: "medium", Title: "Pipelines only reach their own project and repositories", Problem: "Pipelines reach more than their own project",
 		Why: "A pipeline that somebody has taken over can then read and change the code of other teams.",
 		Fix: "Under Project settings, Pipelines, Settings, turn on the limits for the job authorization scope, and protect access to repositories in YAML pipelines.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/process/access-tokens"}
@@ -98,6 +101,9 @@ type devopsSettings struct {
 	Forks                 *bool `json:"buildsEnabledForForks"`
 	NoForkSecrets         *bool `json:"enforceNoAccessToSecretsFromForks"`
 	ForkLimits            *bool `json:"forkProtectionEnabled"` // without it, each pipeline decides
+	CommentForPR          *bool `json:"isCommentRequiredForPullRequest"`
+	CommentForNonTeam     *bool `json:"requireCommentsForNonTeamMembersOnly"`
+	CommentForNonContrib  *bool `json:"requireCommentsForNonTeamMemberAndNonContributors"`
 	BadgesPrivate         *bool `json:"statusBadgesArePrivate"`
 	DisableClassicBuild   *bool `json:"disableClassicBuildPipelineCreation"`
 	DisableClassicRelease *bool `json:"disableClassicReleasePipelineCreation"`
@@ -456,6 +462,25 @@ func (d *devopsData) findings() []Finding {
 				unknown = append(unknown, "forks, because each pipeline decides by itself")
 			}
 			return bad, unknown
+		}),
+		settings(devopsForkApproval, func(s devopsSettings) (bad, unknown []string) {
+			if s.Forks != nil && !*s.Forks {
+				return nil, nil // forks are not built at all
+			}
+			if (s.CommentForPR != nil && *s.CommentForPR) ||
+				(s.CommentForNonTeam != nil && *s.CommentForNonTeam) ||
+				(s.CommentForNonContrib != nil && *s.CommentForNonContrib) {
+				if s.ForkLimits != nil && !*s.ForkLimits {
+					return nil, []string{"forks, because each pipeline decides by itself"}
+				}
+				return nil, nil
+			}
+			if s.CommentForPR != nil && !*s.CommentForPR &&
+				s.CommentForNonTeam != nil && !*s.CommentForNonTeam &&
+				s.CommentForNonContrib != nil && !*s.CommentForNonContrib {
+				return []string{"Fork pull requests can trigger builds without a comment from a team member"}, nil
+			}
+			return nil, []string{"comment requirement for fork pull requests"}
 		}),
 		settings(devopsScope, func(s devopsSettings) (bad, unknown []string) {
 			return need(s.JobScope, "the scope of pipelines", "Pipelines reach other projects", s.ReleaseScope, "the scope of releases", "Releases reach other projects", s.RepoScope, "the scope for repositories", "Pipelines reach repositories that they do not name")

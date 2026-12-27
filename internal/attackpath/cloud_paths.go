@@ -851,6 +851,7 @@ func discoverDevOpsPaths(svc cloud.Service, failed map[string]cloud.Finding) []D
 		{"DO-REPO-RESET-VOTES", "Reset Azure DevOps pull request votes on new commits", "ISM-1546", "A developer pushes unreviewed changes after an approval because pull request votes do not reset."},
 		{"DO-CONNECTION-OPEN", "Restrict Azure DevOps service connections to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline can use a shared service connection to cloud environments."},
 		{"DO-PIPELINE-FORKS", "Stop Azure DevOps builds of forks from receiving secrets", "ISM-1508", "Pull requests from forked repositories can access pipeline secrets."},
+		{"DO-PIPELINE-FORK-APPROVAL", "Require a team member comment before Azure DevOps builds fork pull requests", "ISM-1508", "Pull requests from forked repositories can run builds automatically without a team member comment."},
 		{"DO-VARIABLES-SECRET", "Rotate exposed passwords and lock them in Azure DevOps variable groups", "ISM-1508", "Variable groups store values that look like passwords in plain text."},
 	}
 	var actions []RemediationAction
@@ -863,7 +864,7 @@ func discoverDevOpsPaths(svc cloud.Service, failed map[string]cloud.Finding) []D
 		if !ok {
 			continue
 		}
-		if def.id == "DO-PIPELINE-FORKS" {
+		if def.id == "DO-PIPELINE-FORKS" || def.id == "DO-PIPELINE-FORK-APPROVAL" {
 			forksOpen = true
 		}
 		activeFindings = append(activeFindings, f)

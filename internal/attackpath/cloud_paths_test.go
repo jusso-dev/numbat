@@ -659,3 +659,22 @@ func TestCloudFrontDoorWAFAndBackupVaultPaths(t *testing.T) {
 	}
 	assertCloudPathInvariants(t, empty)
 }
+
+func TestDevOpsForkApprovalPath(t *testing.T) {
+	res := Analyze(Input{Cloud: []cloud.Service{
+		makeCloudService(cloud.DevOps, "Azure DevOps",
+			failFinding("DO-PIPELINE-FORK-APPROVAL", "Fork pull requests can trigger builds without a team member comment", "Require a team member comment before building forks.", "Open data"),
+		),
+	}})
+	p := findPath(t, res, "AP-CLOUD-DEVOPS-PIPELINE")
+	if p.EntryVector != "internet" {
+		t.Fatalf("expected internet entry vector, got %q", p.EntryVector)
+	}
+	if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+		t.Fatalf("expected 1 proved remediation, got %+v", p.BreakTheChain)
+	}
+	if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+		t.Fatalf("expected Simulate to drop paths to 0, got %d", sim.After.TotalPaths)
+	}
+	assertCloudPathInvariants(t, res)
+}

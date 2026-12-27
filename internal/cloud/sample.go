@@ -154,7 +154,7 @@ func sampleDevOps(now time.Time) *Snapshot {
 		settings: []devopsSettings{
 			{project: "Citizen portal", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: off, Forks: off, NoForkSecrets: on, BadgesPrivate: on, DisableClassicBuild: on, DisableClassicRelease: on},
 			{project: "Records", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: off, NoForkSecrets: on, BadgesPrivate: on, DisableClassicBuild: on, DisableClassicRelease: on},
-			{project: "Open data", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: on, NoForkSecrets: on, ForkLimits: on, BadgesPrivate: on, DisableClassicBuild: on, DisableClassicRelease: on},
+			{project: "Open data", JobScope: on, ReleaseScope: on, RepoScope: on, SettableVars: on, CleanArguments: on, Forks: on, NoForkSecrets: on, ForkLimits: on, CommentForPR: off, CommentForNonTeam: on, CommentForNonContrib: off, BadgesPrivate: on, DisableClassicBuild: on, DisableClassicRelease: on},
 		},
 		connections: []devopsConnection{link("Production subscription", "azurerm", "ServicePrincipal", on), link("Development subscription", "azurerm", "WorkloadIdentityFederation", off), link("Container registry", "dockerregistry", "UsernamePassword", off)},
 		variables:   []devopsVariables{{project: "Records", ID: 4, Name: "records-release"}},

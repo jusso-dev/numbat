@@ -151,6 +151,15 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 		"classic settings omitted":     {"", "", devopsClassic.ID, NotKnown},
 		"classic release null":         {settings, `{"disableClassicBuildPipelineCreation":true,"disableClassicReleasePipelineCreation":null}`, devopsClassic.ID, NotKnown},
 		"classic settings unreadable":  {settings, "403", devopsClassic.ID, NotKnown},
+		"fork approval forks off":      {"", "", devopsForkApproval.ID, Pass},
+		"fork approval all PR on":      {settings, `{"buildsEnabledForForks":true,"forkProtectionEnabled":true,"isCommentRequiredForPullRequest":true,"requireCommentsForNonTeamMembersOnly":false,"requireCommentsForNonTeamMemberAndNonContributors":false}`, devopsForkApproval.ID, Pass},
+		"fork approval non-team on":    {settings, `{"buildsEnabledForForks":true,"forkProtectionEnabled":true,"isCommentRequiredForPullRequest":false,"requireCommentsForNonTeamMembersOnly":true,"requireCommentsForNonTeamMemberAndNonContributors":false}`, devopsForkApproval.ID, Pass},
+		"fork approval non-contrib on": {settings, `{"buildsEnabledForForks":true,"forkProtectionEnabled":true,"isCommentRequiredForPullRequest":false,"requireCommentsForNonTeamMembersOnly":false,"requireCommentsForNonTeamMemberAndNonContributors":true}`, devopsForkApproval.ID, Pass},
+		"fork approval per-pipeline":   {settings, `{"buildsEnabledForForks":true,"forkProtectionEnabled":false,"isCommentRequiredForPullRequest":false,"requireCommentsForNonTeamMembersOnly":true,"requireCommentsForNonTeamMemberAndNonContributors":false}`, devopsForkApproval.ID, NotKnown},
+		"fork approval all false":      {settings, `{"buildsEnabledForForks":true,"forkProtectionEnabled":true,"isCommentRequiredForPullRequest":false,"requireCommentsForNonTeamMembersOnly":false,"requireCommentsForNonTeamMemberAndNonContributors":false}`, devopsForkApproval.ID, Fail},
+		"fork approval partial false":  {settings, `{"buildsEnabledForForks":true,"forkProtectionEnabled":true,"isCommentRequiredForPullRequest":false,"requireCommentsForNonTeamMembersOnly":false}`, devopsForkApproval.ID, NotKnown},
+		"fork approval omitted":        {settings, `{"buildsEnabledForForks":true}`, devopsForkApproval.ID, NotKnown},
+		"fork approval unreadable":     {settings, "403", devopsForkApproval.ID, NotKnown},
 	} {
 		snap, err := readDevOps(t.Context(), http.DefaultClient, organisation(t, map[string]string{c.path: c.answer}), time.Now())
 		if err != nil {
