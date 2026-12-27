@@ -111,6 +111,9 @@ var (
 	aksAPIAccess = Check{ID: "AZ-AKS-API-ACCESS", Service: Azure, Area: "Containers", Severity: "high", Title: "AKS API servers are private or IP-restricted", Problem: "AKS API servers are open to the internet",
 		Why: "An unrestricted Kubernetes API server lets anyone probe cluster authentication from anywhere.",
 		Fix: "Use a private AKS cluster, or limit apiServerAccessProfile.authorizedIPRanges to your trusted office or VPN addresses.", Learn: "https://learn.microsoft.com/azure/aks/api-server-authorized-ip-ranges"}
+	containerAppHTTPS = Check{ID: "AZ-CONTAINERAPP-HTTPS", Service: Azure, Area: "Containers", Severity: "medium", Title: "Container Apps reject plain HTTP traffic", Problem: "Container Apps allow plain HTTP ingress",
+		Why: "Without forced HTTPS, traffic to the container app can be read or altered in transit.",
+		Fix: "In the container app ingress settings, turn off Allow insecure connections (allowInsecure = false).", Learn: "https://learn.microsoft.com/azure/container-apps/ingress-overview"}
 
 	webHTTPS = Check{ID: "AZ-WEB-HTTPS", Service: Azure, Area: "Web apps", Severity: "medium", Title: "Web apps only accept encrypted connections", Problem: "Web apps accept connections without encryption",
 		Why: "Without encryption, anybody between the two ends can read passwords and take over sessions.",
@@ -125,6 +128,13 @@ var (
 		Why: "Remote debugging exposes extra debugging endpoints on a running app, which can let an attacker inspect memory, secrets or requests.",
 		Fix: "In the app, under Configuration, General settings, turn off Remote debugging.", Learn: "https://learn.microsoft.com/azure/app-service/troubleshoot-dotnet-visual-studio"}
 
+	automationAuth = Check{ID: "AZ-AUTOMATION-AUTH", Service: Azure, Area: "Automation", Severity: "medium", Title: "Automation accounts disable local authentication", Problem: "Automation accounts allow local key authentication",
+		Why: "Shared access keys and webhook URLs bypass Entra ID sign-in, MFA and central role reviews.",
+		Fix: "Move runbook triggers and agents to managed identities or Entra ID roles, then set disableLocalAuth to true.", Learn: "https://learn.microsoft.com/azure/automation/automation-security-overview"}
+	automationNetwork = Check{ID: "AZ-AUTOMATION-NETWORK", Service: Azure, Area: "Automation", Severity: "medium", Title: "Automation accounts have no public address", Problem: "Automation accounts allow public network access",
+		Why: "Exposing non-ARM endpoints lets attackers probe webhooks and agents from anywhere on the internet.",
+		Fix: "Use private endpoints with Azure Private Link, then set publicNetworkAccess to false on the Automation account.", Learn: "https://learn.microsoft.com/azure/automation/how-to/private-link-security"}
+
 	fewOwners = Check{ID: "AZ-ACCESS-OWNERS", Service: Azure, Area: "Access", Severity: "high", Title: "No more than three owners for each subscription", Problem: "Subscriptions have more than three owners",
 		Why: "An owner can delete everything and let others in. Each one is another account to phish.",
 		Fix: "Give people the role that they need. Use Privileged Identity Management for the few who are owners now and then.", Learn: "https://learn.microsoft.com/azure/role-based-access-control/best-practices"}
@@ -132,7 +142,7 @@ var (
 		Why: "Whoever finds the secret of the app owns the subscription. An app has no MFA.",
 		Fix: "Give the app a smaller role, for only the resource groups that it needs.", Learn: "https://learn.microsoft.com/azure/role-based-access-control/best-practices"}
 
-	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, web apps and containers", Problem: "Defender for Cloud does not watch everything you run",
+	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",
 		Fix: "In Defender for Cloud, under Environment settings, turn on the plans for what you run. Microsoft charges for each of them.", Learn: "https://learn.microsoft.com/azure/defender-for-cloud/defender-for-cloud-introduction"}
 )

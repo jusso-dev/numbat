@@ -54,10 +54,12 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Service Bus and Event Hubs":   {{Name: "sb-civic-prod", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), TLS: "1.2", Network: "Disabled"}},
 			"container registries":         {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false), Network: "Disabled"}},
 			"AKS clusters":                 {{Name: "aks-civic-prod", Group: "rg-shared", Subscription: prod, RBAC: yes(true), DisableLocalAuth: yes(true), PrivateCluster: yes(true)}},
+			"Container Apps":               {{Name: "ca-citizen-api", Group: "rg-web", Subscription: prod, HasIngress: yes(true), AllowInsecure: yes(false)}},
 			"web apps": {
 				{Name: "citizen-portal", Group: "rg-web", Subscription: prod, HTTPS: yes(true), TLS: "1.2", FTPS: "Disabled", RemoteDebug: yes(false)},
 				{Name: "forms-preview", Group: "rg-dev", Subscription: dev, HTTPS: yes(true), TLS: "1.2", FTPS: "FtpsOnly", RemoteDebug: yes(false)},
 			},
+			"Automation accounts":          {{Name: "aa-civic-ops", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), PublicAccess: yes(false)}},
 			"role assignments": {
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "1", Kind: "User"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "2", Kind: "User"},
 				{Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "3", Kind: "Group"}, {Role: ownerRole, Scope: "/subscriptions/" + prod, Who: "4", Kind: "User"},
@@ -65,6 +67,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			},
 			"Defender plans": {
 				{Subscription: prod, Name: "StorageAccounts", Tier: "Standard"}, {Subscription: prod, Name: "KeyVaults", Tier: "Standard"}, {Subscription: prod, Name: "SqlServers", Tier: "Free"},
+				{Subscription: prod, Name: "OpenSourceRelationalDatabases", Tier: "Standard"}, {Subscription: prod, Name: "CosmosDbs", Tier: "Standard"},
 				{Subscription: prod, Name: "AppServices", Tier: "Free"}, {Subscription: prod, Name: "Containers", Tier: "Standard"}, {Subscription: prod, Name: "VirtualMachines", Tier: "Standard"},
 				{Subscription: dev, Name: "StorageAccounts", Tier: "Free"}, {Subscription: dev, Name: "KeyVaults", Tier: "Free"}, {Subscription: dev, Name: "AppServices", Tier: "Free"},
 			},

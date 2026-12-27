@@ -104,7 +104,7 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 	rule := func(access string, priority int, source, port, more string) string {
 		return fmt.Sprintf(`{"name":"r%d","properties":{"access":%q,"direction":"Inbound","protocol":"Tcp","priority":%d,"sourceAddressPrefix":%q,"destinationPortRange":%q%s}}`, priority, access, priority, source, port, more)
 	}
-	const storage, vms, disks, groups, nics, vaults, sql, ossdb, cosmos, redis, messaging, registries, aks, web = "microsoft.storage/storageaccounts", "microsoft.compute/virtualmachines", "microsoft.compute/disks", "microsoft.network/networksecuritygroups", "microsoft.network/networkinterfaces", "microsoft.keyvault/vaults", "microsoft.sql/servers", "microsoft.dbforpostgresql/flexibleservers", "microsoft.documentdb/databaseaccounts", "microsoft.cache/redis", "microsoft.servicebus/namespaces", "microsoft.containerregistry/registries", "microsoft.containerservice/managedclusters", "microsoft.web/sites"
+	const storage, vms, disks, groups, nics, vaults, sql, ossdb, cosmos, redis, messaging, registries, aks, containerApps, web, automation = "microsoft.storage/storageaccounts", "microsoft.compute/virtualmachines", "microsoft.compute/disks", "microsoft.network/networksecuritygroups", "microsoft.network/networkinterfaces", "microsoft.keyvault/vaults", "microsoft.sql/servers", "microsoft.dbforpostgresql/flexibleservers", "microsoft.documentdb/databaseaccounts", "microsoft.cache/redis", "microsoft.servicebus/namespaces", "microsoft.containerregistry/registries", "microsoft.containerservice/managedclusters", "microsoft.app/containerapps", "microsoft.web/sites", "microsoft.automation/automationaccounts"
 	for name, c := range map[string]struct{ kind, row, check, want string }{
 		"anonymous access is allowed":            {storage, `,"public":true`, storagePublic.ID, Fail},
 		"it is not":                              {storage, `,"public":false`, storagePublic.ID, Pass},
@@ -230,6 +230,19 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 		"aks invalid plus open range fails":      {aks, `,"privateCluster":false,"authRanges":["not-a-cidr","0.0.0.0/0"]`, aksAPIAccess.ID, Fail},
 		"aks public no ranges fails":             {aks, `,"privateCluster":false`, aksAPIAccess.ID, Fail},
 		"aks api access omitted is unknown":      {aks, ``, aksAPIAccess.ID, NotKnown},
+		"container app no ingress passes":        {containerApps, `,"hasIngress":false`, containerAppHTTPS.ID, Pass},
+		"container app https enforced passes":    {containerApps, `,"hasIngress":true,"allowInsecure":false`, containerAppHTTPS.ID, Pass},
+		"container app plain http fails":         {containerApps, `,"hasIngress":true,"allowInsecure":true`, containerAppHTTPS.ID, Fail},
+		"container app allowInsecure null":       {containerApps, `,"hasIngress":true,"allowInsecure":null`, containerAppHTTPS.ID, NotKnown},
+		"container app omitted is unknown":       {containerApps, ``, containerAppHTTPS.ID, NotKnown},
+		"automation auth disabled passes":        {automation, `,"disableLocalAuth":true`, automationAuth.ID, Pass},
+		"automation auth enabled fails":          {automation, `,"disableLocalAuth":false`, automationAuth.ID, Fail},
+		"automation auth null is unknown":        {automation, `,"disableLocalAuth":null`, automationAuth.ID, NotKnown},
+		"automation auth omitted is unknown":     {automation, ``, automationAuth.ID, NotKnown},
+		"automation publicAccess false passes":   {automation, `,"publicAccess":false`, automationNetwork.ID, Pass},
+		"automation publicAccess true fails":     {automation, `,"publicAccess":true`, automationNetwork.ID, Fail},
+		"automation publicAccess null unsure":    {automation, `,"publicAccess":null`, automationNetwork.ID, NotKnown},
+		"automation publicAccess omitted unsure": {automation, ``, automationNetwork.ID, NotKnown},
 		"nic no public ip passes":                {nics, `,"ipConfigs":[{"properties":{"subnet":{"id":"/sub/s1"}}}]`, nicNoNSG.ID, Pass},
 		"nic with own nsg passes":                {nics, `,"nsg":"/nsg/1","ipConfigs":[{"properties":{"publicIPAddress":{"id":"/pip/1"},"subnet":{"id":"/sub/s1"}}}]`, nicNoNSG.ID, Pass},
 		"nic omitted ipConfigs is unknown":       {nics, ``, nicNoNSG.ID, NotKnown},
@@ -285,7 +298,7 @@ func TestEachAzureSettingIsJudgedByWhatItSays(t *testing.T) {
 			t.Errorf("%s: %+v", name, got)
 		}
 		switch c.check {
-		case vaultSoftDelete.ID, cosmosKeys.ID, redisSSL.ID, aksRBAC.ID, aksLocalAccounts.ID, vmEncryptionAtHost.ID, storageCrossTenant.ID, messagingAuth.ID, webRemoteDebug.ID:
+		case vaultSoftDelete.ID, cosmosKeys.ID, redisSSL.ID, aksRBAC.ID, aksLocalAccounts.ID, vmEncryptionAtHost.ID, storageCrossTenant.ID, messagingAuth.ID, webRemoteDebug.ID, automationAuth.ID, automationNetwork.ID:
 			if got.Status == NotKnown && (len(got.Unsure) != 1 || got.Unsure[0].Note != "") {
 				t.Errorf("%s: unsure resource should not carry a failure note: %+v", name, got.Unsure)
 			}
@@ -344,6 +357,8 @@ func TestWhatCannotBeReadIsNotGood(t *testing.T) {
 	f.fails["microsoft.cache/redis"] = http.StatusForbidden
 	f.fails["microsoft.servicebus/namespaces"] = http.StatusForbidden
 	f.fails["microsoft.containerservice/managedclusters"] = http.StatusForbidden
+	f.fails["microsoft.app/containerapps"] = http.StatusForbidden
+	f.fails["microsoft.automation/automationaccounts"] = http.StatusForbidden
 	f.rows["microsoft.web/sites"] = `{"name":"a","subscription":"s1","https":true}` + "\n" + `{"name":"b","subscription":"s1","https":false}`
 	f.rows["microsoft.security/pricings"] = `{"name":"AppServices","subscription":"s1","tier":"Free"}`
 	snap, err := f.read(t, "right")
@@ -353,7 +368,7 @@ func TestWhatCannotBeReadIsNotGood(t *testing.T) {
 	if got := result(t, snap, storagePublic.ID); got.Status != NotKnown || !strings.Contains(got.Found, "not allowed to read") || snap.Unread["storage accounts"] == "" {
 		t.Errorf("%+v, %v", got, snap.Unread)
 	}
-	for _, id := range []string{vmEncryptionAtHost.ID, vmTrustedLaunch.ID, ossDBNetwork.ID, cosmosNetwork.ID, cosmosKeys.ID, redisSSL.ID, redisTLS.ID, redisNetwork.ID, messagingAuth.ID, messagingTLS.ID, messagingNetwork.ID, aksRBAC.ID, aksLocalAccounts.ID, aksAPIAccess.ID} {
+	for _, id := range []string{vmEncryptionAtHost.ID, vmTrustedLaunch.ID, ossDBNetwork.ID, cosmosNetwork.ID, cosmosKeys.ID, redisSSL.ID, redisTLS.ID, redisNetwork.ID, messagingAuth.ID, messagingTLS.ID, messagingNetwork.ID, aksRBAC.ID, aksLocalAccounts.ID, aksAPIAccess.ID, containerAppHTTPS.ID, automationAuth.ID, automationNetwork.ID} {
 		if got := result(t, snap, id); got.Status != NotKnown {
 			t.Errorf("%s on forbidden query: %+v", id, got)
 		}
@@ -363,6 +378,8 @@ func TestWhatCannotBeReadIsNotGood(t *testing.T) {
 	delete(f.fails, "microsoft.documentdb/databaseaccounts")
 	delete(f.fails, "microsoft.cache/redis")
 	delete(f.fails, "microsoft.servicebus/namespaces")
+	delete(f.fails, "microsoft.app/containerapps")
+	delete(f.fails, "microsoft.automation/automationaccounts")
 	delete(f.fails, "microsoft.containerservice/managedclusters")
 
 	// Public NIC subnet NSG correlation (protected vs unprotected vs unreadable VNets).
@@ -497,5 +514,46 @@ func TestTheSampleShowsEveryKindOfResult(t *testing.T) {
 	}
 	if seen[Pass] == 0 || seen[Fail] == 0 || len(seen) < 2 {
 		t.Errorf("%v", seen)
+	}
+}
+
+func TestDefenderPlansCoverAKSAndDatabases(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.containerservice/managedclusters"] = `{"name":"aks1","subscription":"s1"}`
+	f.rows["microsoft.dbforpostgresql/flexibleservers"] = `{"name":"pg1","subscription":"s1"}`
+	f.rows["microsoft.documentdb/databaseaccounts"] = `{"name":"cosmos1","subscription":"s1"}`
+	f.rows["microsoft.security/pricings"] = `{"name":"Containers","subscription":"s1","tier":"Free"},{"name":"OpenSourceRelationalDatabases","subscription":"s1","tier":"Free"},{"name":"CosmosDbs","subscription":"s1","tier":"Free"}`
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := result(t, snap, defenderPlans.ID)
+	if got.Status != Fail || !strings.Contains(got.Wrong[0].Note, "PostgreSQL and MySQL") || !strings.Contains(got.Wrong[0].Note, "Cosmos DB") || !strings.Contains(got.Wrong[0].Note, "containers") {
+		t.Fatalf("unexpected defender plan finding: %+v", got)
+	}
+
+	// If AKS query fails, Containers plan is still reported as unknown (not silently skipped).
+	f2 := newFakeAzure(t)
+	f2.fails["microsoft.containerservice/managedclusters"] = http.StatusForbidden
+	f2.rows["microsoft.security/pricings"] = `{"name":"Containers","subscription":"s1","tier":"Standard"}`
+	snap2, err := f2.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got2 := result(t, snap2, defenderPlans.ID); got2.Status != NotKnown {
+		t.Fatalf("expected NotKnown when AKS query is forbidden, got %+v", got2)
+	}
+
+	// If ACR exists and Containers plan is Free, a forbidden AKS query must not hide the Free plan.
+	f3 := newFakeAzure(t)
+	f3.fails["microsoft.containerservice/managedclusters"] = http.StatusForbidden
+	f3.rows["microsoft.containerregistry/registries"] = `{"name":"acr1","subscription":"s1"}`
+	f3.rows["microsoft.security/pricings"] = `{"name":"Containers","subscription":"s1","tier":"Free"}`
+	snap3, err := f3.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got3 := result(t, snap3, defenderPlans.ID); got3.Status != Fail || !strings.Contains(got3.Wrong[0].Note, "containers") {
+		t.Fatalf("expected Fail for Free Containers plan with ACR present, got %+v", got3)
 	}
 }

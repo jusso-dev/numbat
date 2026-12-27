@@ -48,8 +48,12 @@ var azureAreas = []azureArea{
 		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess)"},
 	{"AKS clusters", "resources | where type =~ 'microsoft.containerservice/managedclusters' | project " + thisResource +
 		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges"},
+	{"Container Apps", "resources | where type =~ 'microsoft.app/containerapps' | project " + thisResource +
+		", hasIngress = isnotnull(properties.configuration.ingress), allowInsecure = properties.configuration.ingress.allowInsecure"},
 	{"web apps", "resources | where type =~ 'microsoft.web/sites' | project " + thisResource +
 		", https = properties.httpsOnly, tls = tostring(properties.siteConfig.minTlsVersion), ftps = tostring(properties.siteConfig.ftpsState), remoteDebug = properties.siteConfig.remoteDebuggingEnabled"},
+	{"Automation accounts", "resources | where type =~ 'microsoft.automation/automationaccounts' | project " + thisResource +
+		", disableLocalAuth = properties.disableLocalAuth, publicAccess = properties.publicNetworkAccess"},
 	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
 		" | where role in ('" + ownerRole + "', '" + accessAdminRole + "') | project id, name, role, scope = tolower(tostring(properties.scope)), who = tostring(properties.principalId), kind = tostring(properties.principalType)"},
 	{"Defender plans", "securityresources | where type =~ 'microsoft.security/pricings' | project id, name, subscription = subscriptionId, tier = tostring(properties.pricingTier)"},
@@ -81,7 +85,10 @@ type azureRow struct {
 	DisableLocalAuth *bool  `json:"disableLocalAuth"`
 	Anonymous        *bool  `json:"anonymous"`
 	Admin            *bool  `json:"admin"`
+	HasIngress       *bool  `json:"hasIngress"`
+	AllowInsecure    *bool  `json:"allowInsecure"`
 	RemoteDebug      *bool  `json:"remoteDebug"`
+	PublicAccess     *bool  `json:"publicAccess"`
 	TLS              string `json:"tls"`
 	FTPS             string `json:"ftps"`
 	NetPolicy        string `json:"netPolicy"`
@@ -258,10 +265,19 @@ var (
 	remotePorts = map[int]string{22: "SSH", 3389: "Remote Desktop", 5985: "WinRM", 5986: "WinRM"}
 	dataPorts   = map[int]string{445: "file sharing", 1433: "SQL Server", 3306: "MySQL", 5432: "PostgreSQL", 6379: "Redis", 9200: "Elasticsearch", 27017: "MongoDB"}
 
-	// planFor says which Defender plan watches a kind of resource. The names are the ones that Azure uses.
-	planFor = []struct{ plan, says, area string }{
-		{"StorageAccounts", "storage", "storage accounts"}, {"KeyVaults", "key vaults", "key vaults"}, {"SqlServers", "SQL databases", "SQL servers"},
-		{"AppServices", "web apps", "web apps"}, {"Containers", "containers", "container registries"}, {"VirtualMachines", "servers", "virtual machines"},
+	// planFor says which Defender plan watches each kind of resource. The names are the ones that Azure uses.
+	planFor = []struct {
+		plan, says string
+		areas      []string
+	}{
+		{"StorageAccounts", "storage", []string{"storage accounts"}},
+		{"KeyVaults", "key vaults", []string{"key vaults"}},
+		{"SqlServers", "SQL databases", []string{"SQL servers"}},
+		{"OpenSourceRelationalDatabases", "PostgreSQL and MySQL", []string{"PostgreSQL and MySQL servers"}},
+		{"CosmosDbs", "Cosmos DB", []string{"Cosmos DB accounts"}},
+		{"AppServices", "web apps", []string{"web apps"}},
+		{"Containers", "containers", []string{"container registries", "AKS clusters"}},
+		{"VirtualMachines", "servers", []string{"virtual machines"}},
 	}
 )
 
@@ -533,6 +549,24 @@ func (d *azureData) findings() []Finding {
 		look(webRemoteDebug, "web app", "web apps", func(r azureRow) (verdict, Resource) {
 			return d.must(r.RemoteDebug, false, unsure, r, "Remote debugging is turned on")
 		}),
+		look(containerAppHTTPS, "container app", "Container Apps", func(r azureRow) (verdict, Resource) {
+			if r.HasIngress != nil && !*r.HasIngress {
+				return good, Resource{}
+			}
+			if r.AllowInsecure != nil {
+				if *r.AllowInsecure {
+					return wrong, d.at(r, "Plain HTTP traffic is allowed on ingress")
+				}
+				return good, Resource{}
+			}
+			return unsure, d.at(r, "")
+		}),
+		look(automationAuth, "Automation account", "Automation accounts", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local authentication is enabled")
+		}),
+		look(automationNetwork, "Automation account", "Automation accounts", func(r azureRow) (verdict, Resource) {
+			return d.must(r.PublicAccess, false, unsure, r, "Public network access is enabled")
+		}),
 	}
 	return append(out, d.access()...)
 }
@@ -618,17 +652,25 @@ func (d *azureData) access() []Finding {
 		judge(defenderPlans, "subscription", "subscriptions", ids, d.failed["Defender plans"], func(id string) (verdict, Resource) {
 			var off, unknown []string
 			for _, p := range planFor {
-				if d.failed[p.area] != nil {
-					unknown = append(unknown, p.says)
-					continue
+				hasResource := false
+				anyFailed := false
+				for _, area := range p.areas {
+					if d.failed[area] != nil {
+						anyFailed = true
+						continue
+					}
+					if slices.ContainsFunc(d.rows[area], func(r azureRow) bool { return r.Subscription == id }) {
+						hasResource = true
+					}
 				}
-				if !slices.ContainsFunc(d.rows[p.area], func(r azureRow) bool { return r.Subscription == id }) {
-					continue // there is nothing to watch
-				}
-				switch tier := plans[id+"|"+strings.ToLower(p.plan)]; {
-				case strings.EqualFold(tier, "Free"):
-					off = append(off, p.says)
-				case tier == "":
+				if hasResource {
+					switch tier := plans[id+"|"+strings.ToLower(p.plan)]; {
+					case strings.EqualFold(tier, "Free"):
+						off = append(off, p.says)
+					case tier == "":
+						unknown = append(unknown, p.says)
+					}
+				} else if anyFailed {
 					unknown = append(unknown, p.says)
 				}
 			}

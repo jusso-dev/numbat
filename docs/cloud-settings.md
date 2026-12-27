@@ -23,10 +23,11 @@ Numbat checks:
 | Secrets | Deleted secrets can be recovered (soft delete and purge protection), key vaults use Azure RBAC, and they only answer the networks that need them |
 | Databases | SQL, PostgreSQL, MySQL and Cosmos DB servers have no public address, SQL servers require TLS 1.2 or newer and only accept sign-ins from Entra ID, Cosmos DB accounts disable local master keys, and Redis caches close port 6379, require TLS 1.2 or newer and have no public address |
 | Messaging | Service Bus and Event Hubs namespaces disable local SAS keys, require TLS 1.2 or newer and have no public address |
-| Containers | Images cannot be downloaded without signing in, registries have no shared administrator and no public address, and AKS clusters enable RBAC, disable local admin accounts and keep the API server private or IP-restricted |
+| Containers | Images cannot be downloaded without signing in, registries have no shared administrator and no public address, Container Apps reject plain HTTP ingress, and AKS clusters enable RBAC, disable local admin accounts and keep the API server private or IP-restricted |
 | Web apps | Only encrypted connections with TLS 1.2 or newer, no unencrypted FTP, and remote debugging turned off |
+| Automation | Automation accounts disable local authentication and have no public address |
 | Access | No more than three owners for each subscription, and no app among them |
-| Defender for Cloud | The plan is on for the servers, storage, key vaults, SQL servers, web apps and containers that you run. Other plans are not checked |
+| Defender for Cloud | The plan is on for the servers, storage, key vaults, SQL servers, PostgreSQL and MySQL servers, Cosmos DB accounts, web apps and containers (registries and AKS) that you run. Other plans are not checked |
 
 It also lists what Defender for Cloud itself recommends.
 
@@ -87,6 +88,6 @@ Connected cloud checks and deepened Entra ID and Defender for Endpoint checks ma
 
 - **CIS Controls and Benchmarks**: `CIS-M365-5.1.2` (app registration, user consent and admin consent workflow), `CIS-M365-5.1.6` (guest access, invitations and default cross-tenant B2B access), `CIS-M365-5.2.3` (SMS and Voice MFA), `CIS-M365-7.2` (SharePoint and OneDrive sharing and legacy authentication), and `CIS-AZURE-1` (network perimeter, unprotected public interfaces, public storage, anonymous container registries, open AKS API servers, public managed disks and web apps with remote debugging)
 - **ISO/IEC 27001:2022**: `A.5.23` (cloud services posture) and `A.8.16` (Defender sensor health and active High or Critical alerts)
-- **NIST CSF 2.0**: `PR.DS-02` (Azure storage, SQL, Redis, Service Bus, Event Hubs and web app HTTPS/FTPS/SSL and TLS 1.2 or newer) and `DE.CM-09` (Defender sensor health and active High or Critical alerts)
+- **NIST CSF 2.0**: `PR.DS-02` (Azure storage, SQL, Redis, Service Bus, Event Hubs, Container Apps and web app HTTPS/FTPS/SSL and TLS 1.2 or newer) and `DE.CM-09` (Defender sensor health and active High or Critical alerts)
 
 The Defender XDR and Microsoft Sentinel hunting pack holds 12 queries, including `KQL-ENTRA-APP-CONSENT` and `KQL-ENTRA-CREDS-ROLES` over Entra ID `AuditLogs`, `KQL-DEFENDER-SENSOR-HEALTH` over `DeviceInfo`, and `KQL-ENTRA-CROSS-TENANT-ACCESS` over `SigninLogs`. Evidence packs include `10-cloud-settings.csv` and `11-m365-checks.csv` alongside the technical HTML report.
