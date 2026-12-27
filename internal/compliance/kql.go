@@ -314,6 +314,24 @@ AuditLogs
 | project TimeGenerated, OperationName, Result, InitiatedBy, TargetResources
 | order by TimeGenerated desc`
 
+	q21 := `// Numbat: Privileged Identity Management role activations and directory role changes
+// Looks for PIM role activations, eligibility grants, settings changes and role removals over the last 30 days.
+let RoleOps = dynamic(["Add member to role completed (PIM activation)", "Add eligible member to role", "Add scoped member to role", "Update role setting in PIM", "Remove member from role"]);
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName in~ (RoleOps)
+| project TimeGenerated, OperationName, Result, InitiatedBy, TargetResources
+| order by TimeGenerated desc`
+
+	q22 := `// Numbat: Exchange Online inbox rules and mailbox forwarding changes
+// Looks for inbox rules or mailbox changes in Exchange Online over the last 30 days that may hide or forward email.
+let RuleOps = dynamic(["New-InboxRule", "Set-InboxRule", "Enable-InboxRule", "Set-Mailbox"]);
+OfficeActivity
+| where TimeGenerated > ago(30d)
+| where OfficeWorkload =~ "Exchange" and Operation in~ (RuleOps)
+| summarize Events=count(), DistinctIPs=dcount(ClientIP), Targets=make_set(OfficeObjectId, 10) by UserId, Operation
+| order by Events desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -454,6 +472,20 @@ AuditLogs
 			Target:      "Microsoft Sentinel",
 			Description: "Conditional Access policies created, updated or deleted in Entra ID over the last 30 days.",
 			KQL:         q20,
+		},
+		{
+			ID:          "KQL-ENTRA-PIM-ACTIVATIONS",
+			Title:       "Privileged Identity Management role activations and directory role changes",
+			Target:      "Microsoft Sentinel",
+			Description: "PIM role activations, eligibility grants, settings updates and role removals in Entra ID over the last 30 days.",
+			KQL:         q21,
+		},
+		{
+			ID:          "KQL-EXO-MAILBOX-FORWARDING",
+			Title:       "Exchange Online inbox rules and mailbox forwarding changes",
+			Target:      "Microsoft Sentinel",
+			Description: "Inbox rules and mailbox configuration changes in Exchange Online over the last 30 days.",
+			KQL:         q22,
 		},
 	}, nil
 }

@@ -378,6 +378,7 @@ var (
 		{"OpenSourceRelationalDatabases", "PostgreSQL and MySQL", []string{"PostgreSQL and MySQL servers"}},
 		{"CosmosDbs", "Cosmos DB", []string{"Cosmos DB accounts"}},
 		{"AppServices", "web apps", []string{"web apps"}},
+		{"Api", "API Management", []string{"API Management services"}},
 		{"Containers", "containers", []string{"container registries", "AKS clusters"}},
 		{"VirtualMachines", "servers", []string{"virtual machines", "virtual machine scale sets"}},
 	}

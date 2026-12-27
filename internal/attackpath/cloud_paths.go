@@ -1203,6 +1203,9 @@ func discoverDevOpsPaths(svc cloud.Service, failed map[string]cloud.Finding) []D
 		{"DO-PIPELINE-FORKS", "Stop Azure DevOps builds of forks from receiving secrets", "ISM-1508", "Pull requests from forked repositories can access pipeline secrets."},
 		{"DO-PIPELINE-FORK-APPROVAL", "Require a team member comment before Azure DevOps builds fork pull requests", "ISM-1508", "Pull requests from forked repositories can run builds automatically without a team member comment."},
 		{"DO-VARIABLES-SECRET", "Rotate exposed passwords and lock them in Azure DevOps variable groups", "ISM-1508", "Variable groups store values that look like passwords in plain text."},
+		{"DO-VARIABLES-OPEN", "Restrict Azure DevOps variable groups to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline in the project can read secrets and variables from an unrestricted variable group."},
+		{"DO-ENV-OPEN", "Restrict Azure DevOps deployment environments to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline in the project can deploy directly to an unrestricted environment."},
+		{"DO-ENV-CHECKS", "Add an approval, branch control or required template check to Azure DevOps environments", "ISM-1546", "Deployment environments accept releases with no approval, branch control or required template check."},
 	}
 	var actions []RemediationAction
 	var activeFindings []cloud.Finding

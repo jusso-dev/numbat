@@ -131,7 +131,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Defender plans": {
 				{Subscription: prod, Name: "StorageAccounts", Tier: "Standard"}, {Subscription: prod, Name: "KeyVaults", Tier: "Standard"}, {Subscription: prod, Name: "SqlServers", Tier: "Free"},
 				{Subscription: prod, Name: "OpenSourceRelationalDatabases", Tier: "Standard"}, {Subscription: prod, Name: "CosmosDbs", Tier: "Standard"},
-				{Subscription: prod, Name: "AppServices", Tier: "Free"}, {Subscription: prod, Name: "Containers", Tier: "Standard"}, {Subscription: prod, Name: "VirtualMachines", Tier: "Standard"}, {Subscription: prod, Name: "Arm", Tier: "Standard"}, {Subscription: prod, Name: "CloudPosture", Tier: "Standard"},
+				{Subscription: prod, Name: "AppServices", Tier: "Free"}, {Subscription: prod, Name: "Api", Tier: "Standard"}, {Subscription: prod, Name: "Containers", Tier: "Standard"}, {Subscription: prod, Name: "VirtualMachines", Tier: "Standard"}, {Subscription: prod, Name: "Arm", Tier: "Standard"}, {Subscription: prod, Name: "CloudPosture", Tier: "Standard"},
 				{Subscription: dev, Name: "StorageAccounts", Tier: "Free"}, {Subscription: dev, Name: "KeyVaults", Tier: "Free"}, {Subscription: dev, Name: "AppServices", Tier: "Free"}, {Subscription: dev, Name: "Arm", Tier: "Standard"}, {Subscription: dev, Name: "CloudPosture", Tier: "Standard"},
 			},
 			"recommendations": {

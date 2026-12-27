@@ -352,7 +352,7 @@ var (
 		Why: "Static subscription keys and SAS tokens bypass Entra ID authentication and central access reviews.",
 		Fix: "Move applications to Microsoft Entra ID authentication, then set disableLocalAuth to true on the Azure Maps account.", Learn: "https://learn.microsoft.com/azure/azure-maps/azure-maps-authentication"}
 
-	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps and containers", Problem: "Defender for Cloud does not watch everything you run",
+	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps, API Management and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",
 		Fix: "In Defender for Cloud, under Environment settings, turn on the plans for what you run. Microsoft charges for each of them.", Learn: "https://learn.microsoft.com/azure/defender-for-cloud/defender-for-cloud-introduction"}
 	defenderARM = Check{ID: "AZ-DEFENDER-ARM", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Resource Manager is enabled on every subscription", Problem: "Defender for Resource Manager is turned off",

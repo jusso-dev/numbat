@@ -1417,3 +1417,60 @@ func TestAzureACSMapDefenderCSPMAndVMSSPlanChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestDefenderPlanCoversAPIManagement(t *testing.T) {
+	// Free Api tier fails when API Management exists in the subscription.
+	f := newFakeAzure(t)
+	f.rows["microsoft.apimanagement/service"] = `{"name":"apim-1","group":"rg1","subscription":"s1","network":"Disabled"}`
+	f.rows["microsoft.security/pricings"] = `{"subscription":"s1","name":"Api","tier":"Free"}`
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, defenderPlans.ID); got.Status != Fail || !strings.Contains(got.Wrong[0].Note, "API Management") {
+		t.Fatalf("expected Api Free to fail AZ-DEFENDER-PLANS, got %+v", got)
+	}
+
+	// Standard Api tier passes.
+	f.rows["microsoft.security/pricings"] = `{"subscription":"s1","name":"Api","tier":"Standard"}`
+	snap, err = f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, defenderPlans.ID); got.Status != Pass {
+		t.Fatalf("expected Api Standard to pass AZ-DEFENDER-PLANS, got %+v", got)
+	}
+
+	// Missing Api pricing fails closed as NotKnown.
+	f.rows["microsoft.security/pricings"] = ""
+	snap, err = f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, defenderPlans.ID); got.Status != NotKnown || !strings.Contains(got.Unsure[0].Note, "API Management") {
+		t.Fatalf("expected missing Api pricing to report not_known, got %+v", got)
+	}
+
+	// 403 reading API Management services reports NotKnown.
+	f2 := newFakeAzure(t)
+	f2.fails["microsoft.apimanagement/service"] = http.StatusForbidden
+	f2.rows["microsoft.security/pricings"] = `{"subscription":"s1","name":"Api","tier":"Standard"}`
+	snap2, err := f2.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap2, defenderPlans.ID); got.Status != NotKnown || !strings.Contains(got.Unsure[0].Note, "API Management") {
+		t.Fatalf("expected 403 on APIM to report not_known, got %+v", got)
+	}
+
+	// No API Management service in the subscription means Api plan is not required.
+	f3 := newFakeAzure(t)
+	f3.rows["microsoft.security/pricings"] = `{"subscription":"s1","name":"Api","tier":"Free"}`
+	snap3, err := f3.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap3, defenderPlans.ID); got.Status != Pass {
+		t.Fatalf("expected Api Free without APIM to pass AZ-DEFENDER-PLANS, got %+v", got)
+	}
+}
