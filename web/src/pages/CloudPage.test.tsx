@@ -141,4 +141,59 @@ describe('Cloud settings', () => {
     fireEvent.change(select, { target: { value: '' } })
     expect(screen.getAllByTestId('cloud-finding')).toHaveLength(2)
   })
+
+  it('filters cloud findings by severity and resets with Clear filters', async () => {
+    show([azure({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['Production'], advice: [], findings: [
+      finding({ id: 'crit-1', area: 'Network', severity: 'critical', problem: 'Remote access is open' }),
+      finding({ id: 'high-1', area: 'Storage', severity: 'high', problem: 'Storage allows anonymous access' }),
+      finding({ id: 'med-1', area: 'Storage', severity: 'medium', problem: 'Storage allows older TLS' }),
+    ] } })])
+    const sev = await screen.findByLabelText('Severity')
+    fireEvent.change(sev, { target: { value: 'high' } })
+    expect(screen.getByText('Showing matching checks.')).toBeVisible()
+    const rows = screen.getAllByTestId('cloud-finding')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toHaveTextContent('Storage allows anonymous access')
+    expect(screen.queryByText('Remote access is open')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(sev).toHaveValue('')
+    expect(screen.getAllByTestId('cloud-finding')).toHaveLength(3)
+  })
+
+  it('searches cloud findings by resource name and title, and shows an empty state', async () => {
+    show([azure({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['Production'], advice: [], findings: [
+      finding({ id: 'net-1', area: 'Network', severity: 'high', title: 'Remote access closed', problem: 'Remote access is open', wrong: [{ id: 'r1', name: 'nsg-1', where: 'Production, rg', note: 'RDP' }] }),
+      finding({ id: 'sto-1', area: 'Storage', severity: 'medium', title: 'Storage TLS enforced', status: 'pass' }),
+    ] } })])
+    const search = await screen.findByLabelText('Filter checks')
+    fireEvent.change(search, { target: { value: 'nsg-1' } })
+    expect(screen.getAllByTestId('cloud-finding')).toHaveLength(1)
+    expect(screen.getByText('Remote access is open')).toBeVisible()
+
+    fireEvent.change(search, { target: { value: 'TLS enforced' } })
+    expect(screen.queryAllByTestId('cloud-finding')).toHaveLength(0)
+    expect(screen.getByText('No checks need attention for the current filters.')).toBeVisible()
+    expect(screen.getByText('1 check passes')).toBeVisible()
+
+    fireEvent.change(search, { target: { value: 'does-not-exist' } })
+    expect(screen.getByText('No checks match the current filters.')).toBeVisible()
+  })
+
+  it('combines area and severity filters', async () => {
+    show([azure({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['Production'], advice: [], findings: [
+      finding({ id: 'net-high', area: 'Network', severity: 'high', problem: 'Remote access is open' }),
+      finding({ id: 'sto-high', area: 'Storage', severity: 'high', problem: 'Storage allows anonymous access' }),
+      finding({ id: 'sto-med', area: 'Storage', severity: 'medium', problem: 'Storage allows older TLS' }),
+    ] } })])
+    const areaSelect = await screen.findByLabelText('Area')
+    const sevSelect = screen.getByLabelText('Severity')
+    fireEvent.change(areaSelect, { target: { value: 'Storage' } })
+    fireEvent.change(sevSelect, { target: { value: 'high' } })
+    const rows = screen.getAllByTestId('cloud-finding')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toHaveTextContent('Storage allows anonymous access')
+    expect(screen.queryByText('Remote access is open')).toBeNull()
+    expect(screen.queryByText('Storage allows older TLS')).toBeNull()
+  })
 })

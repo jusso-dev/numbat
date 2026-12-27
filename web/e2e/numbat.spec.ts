@@ -769,6 +769,21 @@ test.describe('Numbat', () => {
     await azureArea.selectOption('')
     await expect(page.getByText('A network security group lets the internet reach remote access')).toBeVisible()
 
+    const azureSeverity = page.locator('#severity-filter-azure')
+    await azureSeverity.selectOption('high')
+    await expect(page.getByText('A network security group lets the internet reach remote access')).toBeVisible()
+    await expect(page.getByText('Storage accounts allow older TLS versions')).toBeHidden()
+
+    const azureSearch = page.locator('#search-filter-azure')
+    await azureSearch.fill('nsg-dev-vm')
+    await expect(page.getByText('A network security group lets the internet reach remote access')).toBeVisible()
+    await expect(page.getByText('Storage accounts allow anonymous access')).toBeHidden()
+
+    await page.getByRole('button', { name: 'Clear filters' }).click()
+    await expect(azureSeverity).toHaveValue('')
+    await expect(azureSearch).toHaveValue('')
+    await expect(page.getByText('Storage accounts allow anonymous access')).toBeVisible()
+
     await page.getByRole('button', { name: 'See attack paths' }).click()
     await expect(page.getByLabel('Search paths')).toHaveValue('cloud')
   })

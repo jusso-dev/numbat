@@ -130,8 +130,12 @@ grep -q 'numbat_attack_path_vectors_enabled_total 23' "$TMP_BIN/metrics.prom"
 
 # Run the Playwright suite in shards. Every shard gets its own server and in-memory estate, so tests in
 # different shards cannot affect each other.
-echo "==> 6. Browser E2E suite (4 isolated shards)"
-E2E_SHARDS=4
+E2E_SHARDS="${NUMBAT_E2E_SHARDS:-4}"
+case "$E2E_SHARDS" in
+  1|2|3|4) ;;
+  *) echo "ERROR: NUMBAT_E2E_SHARDS must be between 1 and 4 (got '$E2E_SHARDS')"; exit 1 ;;
+esac
+echo "==> 6. Browser E2E suite ($E2E_SHARDS isolated shard(s))"
 declare -a SHARD_PIDS=()
 declare -a E2E_SERVERS=()
 trap 'kill "${SERVER_PID:-}" "${E2E_SERVERS[@]:-}" 2>/dev/null || true; rm -rf "$TMP_BIN"' EXIT
@@ -146,7 +150,11 @@ for n in $(seq 1 "$E2E_SHARDS"); do
     curl -fsS "http://127.0.0.1:$port/api/v1/health" >/dev/null 2>&1 && break
     sleep 0.3
   done
-  (cd web && NUMBAT_E2E_URL="http://127.0.0.1:$port" NUMBAT_SERVER_BIN="$TMP_BIN/numbat-server" PLAYWRIGHT_OUTPUT_DIR="test-results/shard-$n" pnpm test:e2e --shard="$n/$E2E_SHARDS") > "$TMP_BIN/e2e-$n.log" 2>&1 &
+  if [ "$E2E_SHARDS" -eq 1 ]; then
+    (cd web && NUMBAT_E2E_URL="http://127.0.0.1:$port" NUMBAT_SERVER_BIN="$TMP_BIN/numbat-server" PLAYWRIGHT_OUTPUT_DIR="test-results/shard-$n" pnpm test:e2e --workers=1) > "$TMP_BIN/e2e-$n.log" 2>&1 &
+  else
+    (cd web && NUMBAT_E2E_URL="http://127.0.0.1:$port" NUMBAT_SERVER_BIN="$TMP_BIN/numbat-server" PLAYWRIGHT_OUTPUT_DIR="test-results/shard-$n" pnpm test:e2e --shard="$n/$E2E_SHARDS") > "$TMP_BIN/e2e-$n.log" 2>&1 &
+  fi
   SHARD_PIDS+=($!)
 done
 FAILED=0

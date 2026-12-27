@@ -98,6 +98,8 @@ function Rows({ list }: { list: CloudFinding[] }) {
 function Results({ service }: { service: CloudService }) {
   const snap = service.snapshot!
   const [area, setArea] = useState('')
+  const [severity, setSeverity] = useState<'' | CloudFinding['severity']>('')
+  const [query, setQuery] = useState('')
   const by = (status: CloudFinding['status']) => snap.findings.filter((f) => f.status === status).sort((a, b) => RANK[a.severity] - RANK[b.severity])
   const [failed, unknown, passed, nothing] = [by('fail'), by('not_assessed'), by('pass'), by('not_applicable')]
   const areaCounts = new Map<string, number>()
@@ -106,13 +108,40 @@ function Results({ service }: { service: CloudService }) {
   }
   const areas = [...areaCounts.entries()].sort(([a], [b]) => a.localeCompare(b))
   const selectedArea = area && areaCounts.has(area) ? area : ''
-  const matchArea = (f: CloudFinding) => !selectedArea || f.area === selectedArea
+  const trimmedQuery = query.trim().toLowerCase()
+  const matches = (f: CloudFinding) => {
+    if (selectedArea && f.area !== selectedArea) return false
+    if (severity && f.severity !== severity) return false
+    if (!trimmedQuery) return true
+    const haystack = [
+      f.id,
+      f.title,
+      f.problem,
+      f.area,
+      f.found,
+      ...f.wrong.flatMap((r) => [r.name, r.where, r.note]),
+      ...f.unsure.flatMap((r) => [r.name, r.where, r.note]),
+    ]
+    return haystack.some((v) => v?.toLowerCase().includes(trimmedQuery))
+  }
   const [visibleFailed, visibleUnknown, visiblePassed, visibleNothing] = [
-    failed.filter(matchArea),
-    unknown.filter(matchArea),
-    passed.filter(matchArea),
-    nothing.filter(matchArea),
+    failed.filter(matches),
+    unknown.filter(matches),
+    passed.filter(matches),
+    nothing.filter(matches),
   ]
+  const totalVisible = visibleFailed.length + visibleUnknown.length + visiblePassed.length + visibleNothing.length
+  const hasFilter = Boolean(selectedArea || severity || trimmedQuery)
+  const onlyArea = Boolean(selectedArea && !severity && !trimmedQuery)
+  const statusText = onlyArea
+    ? visibleFailed.length === 0 && visibleUnknown.length === 0
+      ? `No checks need attention in ${selectedArea}.`
+      : `Showing checks in ${selectedArea}.`
+    : totalVisible === 0
+      ? 'No checks match the current filters.'
+      : visibleFailed.length === 0 && visibleUnknown.length === 0
+        ? 'No checks need attention for the current filters.'
+        : 'Showing matching checks.'
   const [advice, more] = useCapped(snap.advice)
   const checked = failed.length + passed.length
   return (
@@ -127,33 +156,76 @@ function Results({ service }: { service: CloudService }) {
             {snap.scope.length > 3 ? `${snap.scope.slice(0, 3).join(', ')} and ${formatNumber(snap.scope.length - 3)} more` : snap.scope.join(', ')}. Read {formatShortDate(snap.synced_at)}.
           </p>
         </div>
-        {areas.length > 1 && (
-          <div className="flex items-center gap-2">
-            <label htmlFor={`area-filter-${service.id}`} className="text-sm font-medium text-ink-2">
-              Area
-            </label>
-            <select
-              id={`area-filter-${service.id}`}
-              value={selectedArea}
-              onChange={(e) => setArea(e.target.value)}
-              className={inputStyle}
-            >
-              <option value="">All areas</option>
-              {areas.map(([name, total]) => (
-                <option key={name} value={name}>
-                  {name} ({formatNumber(total)})
-                </option>
-              ))}
-            </select>
+        {snap.findings.length > 1 && (
+          <div className="flex flex-wrap items-center gap-3">
+            {areas.length > 1 && (
+              <div className="flex items-center gap-2">
+                <label htmlFor={`area-filter-${service.id}`} className="text-sm font-medium text-ink-2">
+                  Area
+                </label>
+                <select
+                  id={`area-filter-${service.id}`}
+                  value={selectedArea}
+                  onChange={(e) => setArea(e.target.value)}
+                  className={inputStyle}
+                >
+                  <option value="">All areas</option>
+                  {areas.map(([name, total]) => (
+                    <option key={name} value={name}>
+                      {name} ({formatNumber(total)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="flex items-center gap-2">
+              <label htmlFor={`severity-filter-${service.id}`} className="text-sm font-medium text-ink-2">
+                Severity
+              </label>
+              <select
+                id={`severity-filter-${service.id}`}
+                value={severity}
+                onChange={(e) => setSeverity(e.target.value as '' | CloudFinding['severity'])}
+                className={inputStyle}
+              >
+                <option value="">All severities</option>
+                <option value="critical">Critical</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <label htmlFor={`search-filter-${service.id}`} className="text-sm font-medium text-ink-2">
+                Filter checks
+              </label>
+              <input
+                id={`search-filter-${service.id}`}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search checks or resources"
+                className={inputStyle}
+              />
+            </div>
           </div>
         )}
       </div>
-      {selectedArea && (
-        <p className="text-ink-2">
-          {visibleFailed.length === 0 && visibleUnknown.length === 0
-            ? `No checks need attention in ${selectedArea}.`
-            : `Showing checks in ${selectedArea}.`}
-        </p>
+      {hasFilter && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-2">
+          <p>{statusText}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setArea('')
+              setSeverity('')
+              setQuery('')
+            }}
+            className={link}
+          >
+            Clear filters
+          </button>
+        </div>
       )}
       {visibleFailed.length > 0 && <Rows list={visibleFailed} />}
       {visibleUnknown.length > 0 && (
