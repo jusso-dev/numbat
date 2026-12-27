@@ -179,7 +179,11 @@ func entraPolicySummary(p m365.EntraPolicySummary) string {
 	case p.AllowEmailVerifiedUsersToJoinOrganization != nil && p.AllowedToSignUpEmailBasedSubscriptions != nil:
 		selfService = "blocked"
 	}
-	return fmt.Sprintf("App registration: %s. User consent: %s. Guest role: %s. Guest invitations: %s. Tenant creation: %s. MSOL PowerShell: %s. BitLocker recovery keys: %s. Self-service sign-up: %s.", apps, consent, role, invites, tenants, msol, bitlocker, selfService)
+	secGroups := notReported
+	if p.AllowedToCreateSecurityGroups != nil {
+		secGroups = map[bool]string{true: "users can create security groups", false: "users cannot create security groups"}[*p.AllowedToCreateSecurityGroups]
+	}
+	return fmt.Sprintf("App registration: %s. User consent: %s. Guest role: %s. Guest invitations: %s. Tenant creation: %s. MSOL PowerShell: %s. BitLocker recovery keys: %s. Self-service sign-up: %s. Security groups: %s.", apps, consent, role, invites, tenants, msol, bitlocker, selfService, secGroups)
 }
 
 func userConsentWording(policies []string) string {

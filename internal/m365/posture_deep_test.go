@@ -894,6 +894,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 	wantDemo := map[string]string{
 		"M365-ENTRA-USER-APP-REG":        "pass",
 		"M365-ENTRA-TENANT-CREATE":       "pass",
+		"M365-ENTRA-SECURITY-GROUPS":     "pass",
 		"M365-ENTRA-MSOL-BLOCK":          "pass",
 		"M365-ENTRA-BITLOCKER-KEYS":      "pass",
 		"M365-ENTRA-SELF-SERVICE-SIGNUP": "pass",
@@ -930,8 +931,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 15 || total != 39 {
-		t.Errorf("demo counts: got %d of %d failing, want 15 of 39", failed, total)
+	if failed != 15 || total != 40 {
+		t.Errorf("demo counts: got %d of %d failing, want 15 of 40", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1299,6 +1300,32 @@ func TestIntuneEncryptionAndStaleSyncChecks(t *testing.T) {
 			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "DeviceManagementManagedDevices.Read.All") {
 				t.Errorf("%s: got %+v, want not_assessed citing DeviceManagementManagedDevices.Read.All", id, f)
 			}
+		}
+	})
+}
+
+func TestEntraSecurityGroupsCheck(t *testing.T) {
+	const authzPath = graph1 + "policies/authorizationPolicy"
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"false passes", `{"defaultUserRolePermissions":{"allowedToCreateSecurityGroups":false}}`, "pass"},
+		{"true fails", `{"defaultUserRolePermissions":{"allowedToCreateSecurityGroups":true}}`, "fail"},
+		{"omitted is not_assessed", `{"defaultUserRolePermissions":{}}`, "not_assessed"},
+		{"null is not_assessed", `{"defaultUserRolePermissions":{"allowedToCreateSecurityGroups":null}}`, "not_assessed"},
+		{"empty object is not_assessed", `{}`, "not_assessed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{authzPath: tc.body}, nil)
+			if f := finding(snap, "M365-ENTRA-SECURITY-GROUPS"); f.Status != tc.want {
+				t.Errorf("got %s (%s), want %s", f.Status, f.CurrentValue, tc.want)
+			}
+		})
+	}
+	t.Run("403 reports not_assessed citing Policy.Read.All", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{authzPath: ""}, nil)
+		if f := finding(snap, "M365-ENTRA-SECURITY-GROUPS"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
+			t.Errorf("got %+v, want not_assessed citing Policy.Read.All", f)
 		}
 	})
 }

@@ -125,9 +125,10 @@ func entraAppConsentAndReg(f *facts) assessment {
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-USER-APP-REG", label: "Standard user app registration"},
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-USER-CONSENT", label: "User consent for unverified apps"},
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-TENANT-CREATE", label: "Standard user tenant creation"},
+		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-SECURITY-GROUPS", label: "Standard user security group creation"},
 		{area: m365.AreaEntraPolicies, checkID: "M365-ENTRA-BITLOCKER-KEYS", label: "Standard user BitLocker recovery key access"},
 		{area: m365.AreaAdminConsent, checkID: "M365-ENTRA-ADMIN-CONSENT", label: "Admin consent request workflow"},
-	}, "Microsoft Entra ID: standard users cannot register applications, create tenants or read BitLocker recovery keys, user consent is disabled or restricted to verified low-impact permissions, and the admin consent workflow is enabled with reviewers.")
+	}, "Microsoft Entra ID: standard users cannot register applications, create tenants or security groups, or read BitLocker recovery keys, user consent is disabled or restricted to verified low-impact permissions, and the admin consent workflow is enabled with reviewers.")
 }
 
 func entraGuestRestrictions(f *facts) assessment {

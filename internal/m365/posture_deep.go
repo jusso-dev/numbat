@@ -35,6 +35,7 @@ const (
 type EntraPolicySummary struct {
 	AllowedToCreateApps                       *bool    `json:"allowed_to_create_apps,omitempty"`
 	AllowedToCreateTenants                    *bool    `json:"allowed_to_create_tenants,omitempty"`
+	AllowedToCreateSecurityGroups             *bool    `json:"allowed_to_create_security_groups,omitempty"`
 	BlockMsolPowerShell                       *bool    `json:"block_msol_powershell,omitempty"`
 	AllowedToReadBitlockerKeysForOwnedDevice  *bool    `json:"allowed_to_read_bitlocker_keys_for_owned_device,omitempty"`
 	AllowEmailVerifiedUsersToJoinOrganization *bool    `json:"allow_email_verified_users_to_join_organization,omitempty"`
@@ -215,6 +216,7 @@ func (g graph) entraAuthorizationPolicy(ctx context.Context, snap *Snapshot) err
 		DefaultUserRolePermissions                *struct {
 			AllowedToCreateApps                      *bool     `json:"allowedToCreateApps"`
 			AllowedToCreateTenants                   *bool     `json:"allowedToCreateTenants"`
+			AllowedToCreateSecurityGroups            *bool     `json:"allowedToCreateSecurityGroups"`
 			AllowedToReadBitlockerKeysForOwnedDevice *bool     `json:"allowedToReadBitlockerKeysForOwnedDevice"`
 			PermissionGrantPoliciesAssigned          *[]string `json:"permissionGrantPoliciesAssigned"`
 		} `json:"defaultUserRolePermissions"`
@@ -232,6 +234,7 @@ func (g graph) entraAuthorizationPolicy(ctx context.Context, snap *Snapshot) err
 	if d := resp.DefaultUserRolePermissions; d != nil {
 		p.AllowedToCreateApps = d.AllowedToCreateApps
 		p.AllowedToCreateTenants = d.AllowedToCreateTenants
+		p.AllowedToCreateSecurityGroups = d.AllowedToCreateSecurityGroups
 		p.AllowedToReadBitlockerKeysForOwnedDevice = d.AllowedToReadBitlockerKeysForOwnedDevice
 		if d.PermissionGrantPoliciesAssigned != nil {
 			p.PermissionGrantPoliciesKnown = true
@@ -763,6 +766,29 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaEntraPolicies, "pass", "Standard users cannot create Entra ID tenants.", tenantCreate)
 	default:
 		addWithState(AreaEntraPolicies, "fail", "Standard users can create new Entra ID tenants.", tenantCreate)
+	}
+
+	// 1a-ii-b. Standard users creating Entra ID security groups.
+	secGroups := M365Finding{
+		CheckID:     "M365-ENTRA-SECURITY-GROUPS",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Stop standard users from creating Entra ID security groups",
+		Remediation: "In Microsoft Entra admin centre, under Groups > Settings > General, set Users can create security groups in Azure portals, API or PowerShell to No.",
+		Frameworks:  []string{"CIS M365 5.1.2.2"},
+	}
+	switch {
+	case s.Coverage[AreaEntraPolicies].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaEntraPolicies, secGroups))
+	case s.EntraPolicy.AllowedToCreateSecurityGroups == nil:
+		secGroups.Status = "not_assessed"
+		secGroups.CurrentValue = "Microsoft Graph did not return allowedToCreateSecurityGroups in the authorisation policy."
+		secGroups.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, secGroups)
+	case !*s.EntraPolicy.AllowedToCreateSecurityGroups:
+		addWithState(AreaEntraPolicies, "pass", "Standard users cannot create Entra ID security groups.", secGroups)
+	default:
+		addWithState(AreaEntraPolicies, "fail", "Standard users can create Entra ID security groups.", secGroups)
 	}
 
 	// 1a-iii. Legacy MSOnline PowerShell module access.

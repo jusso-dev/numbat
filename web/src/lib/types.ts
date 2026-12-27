@@ -577,6 +577,10 @@ export interface M365Snapshot {
     compliant_count: number
     non_compliant_count: number
     encrypted_count: number
+    unencrypted_count?: number
+    unknown_encryption_count?: number
+    stale_devices_count?: number
+    unknown_sync_count?: number
     compliance_pct: number
     devices: Array<{
       id: string
@@ -585,6 +589,7 @@ export interface M365Snapshot {
       os_version: string
       compliance_state: string
       is_encrypted: boolean
+      encryption_unknown?: boolean
       user_principal: string
       last_sync_at: string
     }>
@@ -665,6 +670,7 @@ export interface M365Snapshot {
   entra_policy?: {
     allowed_to_create_apps?: boolean
     allowed_to_create_tenants?: boolean
+    allowed_to_create_security_groups?: boolean
     block_msol_powershell?: boolean
     allowed_to_read_bitlocker_keys_for_owned_device?: boolean
     allow_email_verified_users_to_join_organization?: boolean

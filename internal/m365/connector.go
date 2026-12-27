@@ -514,6 +514,7 @@ func buildDemoSnapshot() *Snapshot {
 	now := time.Now().UTC()
 	appRegAllowed := false
 	tenantCreateAllowed := false
+	secGroupsAllowed := false
 	msolBlocked := true
 	bitlockerKeysAllowed := false
 	emailVerifiedJoin := false
@@ -624,6 +625,7 @@ func buildDemoSnapshot() *Snapshot {
 		EntraPolicy: EntraPolicySummary{
 			AllowedToCreateApps:                       &appRegAllowed,
 			AllowedToCreateTenants:                    &tenantCreateAllowed,
+			AllowedToCreateSecurityGroups:             &secGroupsAllowed,
 			BlockMsolPowerShell:                       &msolBlocked,
 			AllowedToReadBitlockerKeysForOwnedDevice:  &bitlockerKeysAllowed,
 			AllowEmailVerifiedUsersToJoinOrganization: &emailVerifiedJoin,

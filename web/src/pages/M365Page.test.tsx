@@ -1046,4 +1046,61 @@ describe('M365Page', () => {
     expect(screen.getByText('Enforce MFA')).toBeVisible()
     expect(screen.getByText('Block anonymous links')).toBeVisible()
   })
+
+  it('shows Allowed when standard users can create security groups', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, entra_policies: ok },
+      entra_policy: { allowed_to_create_security_groups: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Users can create security groups/ })).getByText('Allowed')).toHaveClass('text-critical')
+  })
+
+  it('shows Blocked when standard users cannot create security groups', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, entra_policies: ok },
+      entra_policy: { allowed_to_create_security_groups: false },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Users can create security groups/ })).getByText('Blocked')).not.toHaveClass('text-critical')
+  })
+
+  it('shows Not reported when security group creation setting is missing', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, entra_policies: ok },
+      entra_policy: {},
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Users can create security groups/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
+
+  it('shows Intune device health encryption and stale sync counts on Devices tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      intune: {
+        ...snap.intune,
+        total_devices: 10,
+        compliant_count: 6,
+        non_compliant_count: 4,
+        encrypted_count: 5,
+        unencrypted_count: 2,
+        unknown_encryption_count: 3,
+        stale_devices_count: 1,
+        unknown_sync_count: 2,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+    expect(screen.getByRole('heading', { name: 'Intune device health' })).toBeVisible()
+    expect(within(screen.getByRole('row', { name: /Unencrypted/ })).getByText('2')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Encryption not reported/ })).getByText('3')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Not synced in over 30 days/ })).getByText('1')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Sync time not reported/ })).getByText('2')).toHaveClass('text-warning')
+  })
 })

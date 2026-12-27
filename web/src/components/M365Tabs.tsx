@@ -74,6 +74,12 @@ function renderAllowedToCreateTenants(allowed: boolean | undefined): ReactNode {
   return notReported
 }
 
+function renderAllowedToCreateSecurityGroups(allowed: boolean | undefined): ReactNode {
+  if (allowed === true) return <span className={bad}>Allowed</span>
+  if (allowed === false) return 'Blocked'
+  return notReported
+}
+
 function renderBlockMsolPowerShell(blocked: boolean | undefined): ReactNode {
   if (blocked === true) return 'Blocked'
   if (blocked === false) return <span className={bad}>Allowed</span>
@@ -561,6 +567,10 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                   <td data-label="Current state">{renderAllowedToCreateTenants(entraPolicy?.allowed_to_create_tenants)}</td>
                 </tr>
                 <tr>
+                  <td className="text-ink">Users can create security groups</td>
+                  <td data-label="Current state">{renderAllowedToCreateSecurityGroups(entraPolicy?.allowed_to_create_security_groups)}</td>
+                </tr>
+                <tr>
                   <td className="text-ink">Legacy MSOnline PowerShell</td>
                   <td data-label="Current state">{renderBlockMsolPowerShell(entraPolicy?.block_msol_powershell)}</td>
                 </tr>
@@ -762,29 +772,80 @@ export function Devices({ snap, comparison, vulnerabilities }: { snap: M365Snaps
   const unknownSensors = defender.unknown_sensors ?? 0
   const unknownOnboarding = defender.unknown_onboarding_devices ?? 0
   const unknownSeverity = defender.unknown_severity_alerts ?? 0
+  const unencrypted = snap.intune.unencrypted_count ?? 0
+  const unknownEncryption = snap.intune.unknown_encryption_count ?? 0
+  const staleDevices = snap.intune.stale_devices_count ?? 0
+  const unknownSync = snap.intune.unknown_sync_count ?? 0
   return (
     <div className="space-y-10">
       <Section
         title="Intune and the Numbat agent"
         about={isCovered(snap.coverage, 'intune') ? `${snap.intune.compliant_count} of ${plural(snap.intune.total_devices, 'managed device')} meet your Intune rules. These need a look.` : undefined}
       >
-        {!isCovered(snap.coverage, 'intune') ? <NotRead coverage={snap.coverage} area="intune" /> : attention.length === 0 ? (
-          <p className="mt-2 text-sm text-ink-2">None. Intune and the agents agree about every device.</p>
-        ) : (
-          <Table head={['Device', 'In Intune', 'What to do']}>
-            {attention.map((d) => (
-              <tr key={d.device_name}>
-                <td>
-                  <span className="text-ink">{d.device_name}</span>
-                  <span className="block text-xs text-muted">{d.os}</span>
-                </td>
-                <td data-label="In Intune">
-                  <span className={breaksRules(d) ? bad : undefined}>{INTUNE_SAYS[d.intune_compliance] ?? 'Not checked yet'}</span>
-                </td>
-                <td className="max-w-md">{d.recommended_action}</td>
-              </tr>
-            ))}
-          </Table>
+        {!isCovered(snap.coverage, 'intune') ? <NotRead coverage={snap.coverage} area="intune" /> : (
+          <div className="mt-4 space-y-6">
+            <div>
+              <h4 className="text-sm font-semibold text-ink">Intune device health</h4>
+              <Table head={['Measure', 'Devices']}>
+                <tr>
+                  <td className="text-ink">Managed devices</td>
+                  <td data-label="Devices" className="tabular-nums">{formatNumber(snap.intune.total_devices)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Compliant</td>
+                  <td data-label="Devices" className="tabular-nums">{formatNumber(snap.intune.compliant_count)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Not compliant</td>
+                  <td data-label="Devices" className="tabular-nums">
+                    <span className={snap.intune.non_compliant_count > 0 ? bad : undefined}>{formatNumber(snap.intune.non_compliant_count)}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Unencrypted</td>
+                  <td data-label="Devices" className="tabular-nums">
+                    <span className={unencrypted > 0 ? bad : undefined}>{formatNumber(unencrypted)}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Encryption not reported</td>
+                  <td data-label="Devices" className="tabular-nums">
+                    <span className={unknownEncryption > 0 ? warn : undefined}>{formatNumber(unknownEncryption)}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Not synced in over 30 days</td>
+                  <td data-label="Devices" className="tabular-nums">
+                    <span className={staleDevices > 0 ? bad : undefined}>{formatNumber(staleDevices)}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Sync time not reported</td>
+                  <td data-label="Devices" className="tabular-nums">
+                    <span className={unknownSync > 0 ? warn : undefined}>{formatNumber(unknownSync)}</span>
+                  </td>
+                </tr>
+              </Table>
+            </div>
+            {attention.length === 0 ? (
+              <p className="text-sm text-ink-2">None. Intune and the agents agree about every device.</p>
+            ) : (
+              <Table head={['Device', 'In Intune', 'What to do']}>
+                {attention.map((d) => (
+                  <tr key={d.device_name}>
+                    <td>
+                      <span className="text-ink">{d.device_name}</span>
+                      <span className="block text-xs text-muted">{d.os}</span>
+                    </td>
+                    <td data-label="In Intune">
+                      <span className={breaksRules(d) ? bad : undefined}>{INTUNE_SAYS[d.intune_compliance] ?? 'Not checked yet'}</span>
+                    </td>
+                    <td className="max-w-md">{d.recommended_action}</td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
         )}
       </Section>
 
