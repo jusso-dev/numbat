@@ -107,6 +107,15 @@ var (
 	sqlTLS = Check{ID: "AZ-SQL-TLS", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL servers require TLS 1.2 or newer", Problem: "SQL servers allow older TLS versions or no minimum",
 		Why: "Older versions of TLS have known weaknesses, and without a minimum version a client can downgrade the connection.",
 		Fix: "On the SQL server, under Networking, set Minimum TLS version to TLS 1.2 or TLS 1.3.", Learn: "https://learn.microsoft.com/azure/azure-sql/database/connectivity-settings"}
+	sqlMINetwork = Check{ID: "AZ-SQLMI-NETWORK", Service: Azure, Area: "Databases", Severity: "high", Title: "SQL Managed Instances disable public data endpoints", Problem: "SQL Managed Instances expose a public data endpoint",
+		Why: "A public data endpoint exposes managed database traffic directly to callers on the internet.",
+		Fix: "Disable publicDataEndpointEnabled on the SQL Managed Instance and connect clients through your virtual network or private endpoint.", Learn: "https://learn.microsoft.com/azure/azure-sql/managed-instance/public-endpoint-overview"}
+	sqlMIEntra = Check{ID: "AZ-SQLMI-ENTRA", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL Managed Instances only accept sign-ins from Entra ID", Problem: "SQL Managed Instances allow SQL password authentication",
+		Why: "Local SQL passwords bypass Entra ID MFA, Conditional Access and central offboarding.",
+		Fix: "Set a Microsoft Entra administrator on the SQL Managed Instance and enable azureADOnlyAuthentication.", Learn: "https://learn.microsoft.com/azure/azure-sql/database/authentication-azure-ad-only-authentication"}
+	sqlMITLS = Check{ID: "AZ-SQLMI-TLS", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL Managed Instances require TLS 1.2 or newer", Problem: "SQL Managed Instances allow older TLS versions or no minimum",
+		Why: "Older TLS versions have known weaknesses, and without a minimum version clients can downgrade connections.",
+		Fix: "Set minimalTlsVersion to 1.2 or 1.3 on the SQL Managed Instance.", Learn: "https://learn.microsoft.com/azure/azure-sql/managed-instance/connectivity-architecture-overview"}
 	ossDBNetwork = Check{ID: "AZ-OSSDB-NETWORK", Service: Azure, Area: "Databases", Severity: "medium", Title: "PostgreSQL and MySQL servers have no public address", Problem: "PostgreSQL or MySQL servers allow public network access",
 		Why: "Only firewall rules stand between the internet and your database.",
 		Fix: "Use private access or a private endpoint, then turn off public network access under Networking.", Learn: "https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-networking-private"}
@@ -150,6 +159,12 @@ var (
 	signalRNetwork = Check{ID: "AZ-SIGNALR-NETWORK", Service: Azure, Area: "Messaging", Severity: "medium", Title: "SignalR services have no public address", Problem: "SignalR services allow public network access",
 		Why: "Public SignalR endpoints let anyone with a leaked key or token reach real-time hubs from the internet.",
 		Fix: "Use private endpoints on the SignalR service, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/azure-signalr/howto-private-endpoints"}
+	webPubSubAuth = Check{ID: "AZ-WEBPUBSUB-AUTH", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Web PubSub services disable local access keys", Problem: "Web PubSub services allow local access key authentication",
+		Why: "Shared access keys bypass Entra ID sign-in, MFA and central role reviews until rotated.",
+		Fix: "Move Web PubSub clients to Entra ID roles or managed identities, then set disableLocalAuth to true.", Learn: "https://learn.microsoft.com/azure/azure-web-pubsub/howto-authorize-access-azure-active-directory"}
+	webPubSubNetwork = Check{ID: "AZ-WEBPUBSUB-NETWORK", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Web PubSub services have no public address", Problem: "Web PubSub services allow public network access",
+		Why: "Public Web PubSub endpoints expose real-time hubs to callers holding a leaked key or token from the internet.",
+		Fix: "Use private endpoints on the Web PubSub service, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/azure-web-pubsub/howto-private-endpoints"}
 
 	registryAnonymous = Check{ID: "AZ-REGISTRY-ANONYMOUS", Service: Azure, Area: "Containers", Severity: "high", Title: "Container images cannot be downloaded without signing in", Problem: "Anyone can download container images",
 		Why: "Anyone can download your images, with the code and sometimes the passwords in them.",
@@ -240,6 +255,12 @@ var (
 	logsAuth = Check{ID: "AZ-LOGS-AUTH", Service: Azure, Area: "Monitoring", Severity: "medium", Title: "Log Analytics workspaces disable local authentication", Problem: "Log Analytics workspaces allow local key authentication",
 		Why: "Shared workspace keys bypass Entra ID sign-in, MFA and role-based access control until rotated.",
 		Fix: "Move ingestion and query clients to Entra ID authentication, then set features.disableLocalAuth to true on the workspace.", Learn: "https://learn.microsoft.com/azure/azure-monitor/logs/azure-ad-authentication"}
+	grafanaNetwork = Check{ID: "AZ-GRAFANA-NETWORK", Service: Azure, Area: "Monitoring", Severity: "medium", Title: "Managed Grafana workspaces have no public address", Problem: "Managed Grafana workspaces allow public network access",
+		Why: "Public Grafana workspaces expose operational dashboards and login endpoints to the internet.",
+		Fix: "Use private endpoints on the Managed Grafana workspace, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/managed-grafana/how-to-connect-privately"}
+	grafanaAPIKey = Check{ID: "AZ-GRAFANA-APIKEY", Service: Azure, Area: "Monitoring", Severity: "medium", Title: "Managed Grafana workspaces disable API keys", Problem: "Managed Grafana workspaces allow static API keys",
+		Why: "Static Grafana API keys bypass Entra ID MFA and Conditional Access until manually revoked.",
+		Fix: "Move Grafana automation to Entra ID service principals or managed identities, then set apiKey to Disabled.", Learn: "https://learn.microsoft.com/azure/managed-grafana/how-to-api-key"}
 
 	iotHubAuth = Check{ID: "AZ-IOTHUB-AUTH", Service: Azure, Area: "IoT", Severity: "medium", Title: "IoT hubs disable local SAS key authentication", Problem: "IoT hubs allow local SAS key authentication",
 		Why: "Hub-level shared access keys bypass Entra ID sign-in, MFA and central role reviews until rotated.",

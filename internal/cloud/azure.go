@@ -50,6 +50,8 @@ var azureAreas = []azureArea{
 		", softDeleteState = tostring(properties.securitySettings.softDeleteSettings.state), immutabilityState = tostring(properties.securitySettings.immutabilitySettings.state)"},
 	{"SQL servers", "resources | where type =~ 'microsoft.sql/servers' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
+	{"SQL Managed Instances", "resources | where type =~ 'microsoft.sql/managedinstances' | project " + thisResource +
+		", publicDataEndpoint = properties.publicDataEndpointEnabled, entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
 	{"PostgreSQL and MySQL servers", "resources | where type in~ ('microsoft.dbforpostgresql/flexibleservers', 'microsoft.dbformysql/flexibleservers') | project " + thisResource +
 		", resourceType = tolower(type), network = tostring(properties.network.publicNetworkAccess), pgEntraAuth = tostring(properties.authConfig.activeDirectoryAuth), pgPasswordAuth = tostring(properties.authConfig.passwordAuth)"},
 	{"Cosmos DB accounts", "resources | where type =~ 'microsoft.documentdb/databaseaccounts' | project " + thisResource +
@@ -84,10 +86,14 @@ var azureAreas = []azureArea{
 		", network = tostring(properties.publicNetworkAccess), entraOnly = properties.azureADOnlyAuthentication"},
 	{"SignalR services", "resources | where type =~ 'microsoft.signalrservice/signalr' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
+	{"Web PubSub services", "resources | where type =~ 'microsoft.signalrservice/webpubsub' | project " + thisResource +
+		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
 	{"Batch accounts", "resources | where type =~ 'microsoft.batch/batchaccounts' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), authModes = properties.allowedAuthenticationModes"},
 	{"Log Analytics workspaces", "resources | where type =~ 'microsoft.operationalinsights/workspaces' | project " + thisResource +
 		", retentionDays = toint(properties.retentionInDays), disableLocalAuth = properties.features.disableLocalAuth"},
+	{"Managed Grafana", "resources | where type =~ 'microsoft.dashboard/grafana' | project " + thisResource +
+		", network = tostring(properties.publicNetworkAccess), apiKey = tostring(properties.apiKey)"},
 	{"IoT hubs", "resources | where type =~ 'microsoft.devices/iothubs' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minTlsVersion), network = tostring(properties.publicNetworkAccess)"},
 	{"Databricks workspaces", "resources | where type =~ 'microsoft.databricks/workspaces' | project " + thisResource +
@@ -116,35 +122,37 @@ type azureRow struct {
 	Group        string `json:"group"`
 	Subscription string `json:"subscription"`
 
-	Public           *bool    `json:"public"`
-	HTTPS            *bool    `json:"https"`
-	Keys             *bool    `json:"keys"`
-	CrossTenant      *bool    `json:"crossTenant"`
-	Purge            *bool    `json:"purge"`
-	SoftDelete       *bool    `json:"softDelete"`
-	RBAC             *bool    `json:"rbac"`
-	Entra            *bool    `json:"entra"`
-	EntraOnly        *bool    `json:"entraOnly"`
-	AuthModes        []string `json:"authModes"`
-	RetentionDays    *int     `json:"retentionDays"`
-	NoPublicIP       *bool    `json:"noPublicIP"`
-	DiskEncryption   *bool    `json:"diskEncryption"`
-	DisableLocalAuth *bool    `json:"disableLocalAuth"`
-	Anonymous        *bool    `json:"anonymous"`
-	Admin            *bool    `json:"admin"`
-	HasIngress       *bool    `json:"hasIngress"`
-	AllowInsecure    *bool    `json:"allowInsecure"`
-	RemoteDebug      *bool    `json:"remoteDebug"`
-	PublicAccess     *bool    `json:"publicAccess"`
-	TLS              string   `json:"tls"`
-	FTPS             string   `json:"ftps"`
-	NetPolicy        string   `json:"netPolicy"`
-	Network          string   `json:"network"`
-	ManagedNetwork   string   `json:"managedNetwork"`
-	Fallback         string   `json:"fallback"`
-	ResourceType     string   `json:"resourceType"`
-	PGEntraAuth      string   `json:"pgEntraAuth"`
-	PGPasswordAuth   string   `json:"pgPasswordAuth"`
+	Public             *bool    `json:"public"`
+	HTTPS              *bool    `json:"https"`
+	Keys               *bool    `json:"keys"`
+	CrossTenant        *bool    `json:"crossTenant"`
+	Purge              *bool    `json:"purge"`
+	SoftDelete         *bool    `json:"softDelete"`
+	RBAC               *bool    `json:"rbac"`
+	Entra              *bool    `json:"entra"`
+	PublicDataEndpoint *bool    `json:"publicDataEndpoint"`
+	APIKey             string   `json:"apiKey"`
+	EntraOnly          *bool    `json:"entraOnly"`
+	AuthModes          []string `json:"authModes"`
+	RetentionDays      *int     `json:"retentionDays"`
+	NoPublicIP         *bool    `json:"noPublicIP"`
+	DiskEncryption     *bool    `json:"diskEncryption"`
+	DisableLocalAuth   *bool    `json:"disableLocalAuth"`
+	Anonymous          *bool    `json:"anonymous"`
+	Admin              *bool    `json:"admin"`
+	HasIngress         *bool    `json:"hasIngress"`
+	AllowInsecure      *bool    `json:"allowInsecure"`
+	RemoteDebug        *bool    `json:"remoteDebug"`
+	PublicAccess       *bool    `json:"publicAccess"`
+	TLS                string   `json:"tls"`
+	FTPS               string   `json:"ftps"`
+	NetPolicy          string   `json:"netPolicy"`
+	Network            string   `json:"network"`
+	ManagedNetwork     string   `json:"managedNetwork"`
+	Fallback           string   `json:"fallback"`
+	ResourceType       string   `json:"resourceType"`
+	PGEntraAuth        string   `json:"pgEntraAuth"`
+	PGPasswordAuth     string   `json:"pgPasswordAuth"`
 
 	HostEncryption    *bool             `json:"hostEncryption"`
 	SecurityType      string            `json:"securityType"`
@@ -608,6 +616,15 @@ func (d *azureData) findings() []Finding {
 		look(sqlTLS, "SQL server", "SQL servers", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1", "None"}, r)
 		}),
+		look(sqlMINetwork, "SQL Managed Instance", "SQL Managed Instances", func(r azureRow) (verdict, Resource) {
+			return d.must(r.PublicDataEndpoint, false, unsure, r, "Public data endpoint is enabled")
+		}),
+		look(sqlMIEntra, "SQL Managed Instance", "SQL Managed Instances", func(r azureRow) (verdict, Resource) {
+			return d.must(r.Entra, true, unsure, r, "SQL password authentication is enabled")
+		}),
+		look(sqlMITLS, "SQL Managed Instance", "SQL Managed Instances", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1", "None"}, r)
+		}),
 		look(ossDBNetwork, "PostgreSQL or MySQL server", "PostgreSQL and MySQL servers", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
@@ -766,6 +783,12 @@ func (d *azureData) findings() []Finding {
 		look(signalRNetwork, "SignalR service", "SignalR services", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
+		look(webPubSubAuth, "Web PubSub service", "Web PubSub services", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Local access key authentication is enabled")
+		}),
+		look(webPubSubNetwork, "Web PubSub service", "Web PubSub services", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
 		look(batchAuth, "Batch account", "Batch accounts", func(r azureRow) (verdict, Resource) {
 			if len(r.AuthModes) == 0 {
 				return unsure, d.at(r, "Allowed authentication modes were not returned")
@@ -802,6 +825,12 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(logsAuth, "Log Analytics workspace", "Log Analytics workspaces", func(r azureRow) (verdict, Resource) {
 			return d.must(r.DisableLocalAuth, true, unsure, r, "Workspace local authentication is enabled")
+		}),
+		look(grafanaNetwork, "Managed Grafana workspace", "Managed Grafana", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(grafanaAPIKey, "Managed Grafana workspace", "Managed Grafana", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.APIKey, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
 		look(iotHubAuth, "IoT hub", "IoT hubs", func(r azureRow) (verdict, Resource) {
 			return d.must(r.DisableLocalAuth, true, unsure, r, "Local SAS key authentication is enabled")

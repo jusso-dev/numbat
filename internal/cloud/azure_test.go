@@ -994,3 +994,42 @@ func TestAzureBackupVaultAndAPIMChecks(t *testing.T) {
 		t.Errorf("unexpected apimTLS note: %+v", tls.Wrong[0])
 	}
 }
+
+func TestAzureSQLMIGrafanaAndWebPubSubChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.sql/managedinstances"] = strings.Join([]string{
+		`{"name":"sqlmi-ok","subscription":"s1","publicDataEndpoint":false,"entra":true,"tls":"1.2"}`,
+		`{"name":"sqlmi-bad","subscription":"s1","publicDataEndpoint":true,"entra":false,"tls":"1.0"}`,
+		`{"name":"sqlmi-blank","subscription":"s1","tls":"Custom"}`,
+	}, ",")
+	f.rows["microsoft.dashboard/grafana"] = strings.Join([]string{
+		`{"name":"amg-ok","subscription":"s1","network":"Disabled","apiKey":"Disabled"}`,
+		`{"name":"amg-bad","subscription":"s1","network":"Enabled","apiKey":"Enabled"}`,
+		`{"name":"amg-blank","subscription":"s1","network":"Custom","apiKey":"Unknown"}`,
+	}, ",")
+	f.rows["microsoft.signalrservice/webpubsub"] = strings.Join([]string{
+		`{"name":"wps-ok","subscription":"s1","disableLocalAuth":true,"network":"Disabled"}`,
+		`{"name":"wps-bad","subscription":"s1","disableLocalAuth":false,"network":"Enabled"}`,
+		`{"name":"wps-blank","subscription":"s1"}`,
+	}, ",")
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, wrongName, unsureName string
+	}{
+		{sqlMINetwork.ID, "sqlmi-bad", "sqlmi-blank"},
+		{sqlMIEntra.ID, "sqlmi-bad", "sqlmi-blank"},
+		{sqlMITLS.ID, "sqlmi-bad", "sqlmi-blank"},
+		{grafanaNetwork.ID, "amg-bad", "amg-blank"},
+		{grafanaAPIKey.ID, "amg-bad", "amg-blank"},
+		{webPubSubAuth.ID, "wps-bad", "wps-blank"},
+		{webPubSubNetwork.ID, "wps-bad", "wps-blank"},
+	} {
+		got := result(t, snap, tc.id)
+		if got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != tc.wrongName || got.UnsureTotal != 1 || got.Unsure[0].Name != tc.unsureName {
+			t.Errorf("%s: unexpected finding %+v", tc.id, got)
+		}
+	}
+}
