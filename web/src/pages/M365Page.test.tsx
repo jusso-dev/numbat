@@ -1094,6 +1094,8 @@ describe('M365Page', () => {
         unknown_encryption_count: 3,
         stale_devices_count: 1,
         unknown_sync_count: 2,
+        jailbroken_count: 1,
+        unknown_jailbreak_count: 3,
       },
     })
     fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
@@ -1102,6 +1104,8 @@ describe('M365Page', () => {
     expect(within(screen.getByRole('row', { name: /Encryption not reported/ })).getByText('3')).toHaveClass('text-warning')
     expect(within(screen.getByRole('row', { name: /Not synced in over 30 days/ })).getByText('1')).toHaveClass('text-critical')
     expect(within(screen.getByRole('row', { name: /Sync time not reported/ })).getByText('2')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Jailbroken or rooted/ })).getByText('1')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Jailbreak status not reported/ })).getByText('3')).toHaveClass('text-warning')
   })
 
   it('shows Required when SharePoint guest invitation account match is enabled', async () => {

@@ -776,6 +776,8 @@ export function Devices({ snap, comparison, vulnerabilities }: { snap: M365Snaps
   const unknownEncryption = snap.intune.unknown_encryption_count ?? 0
   const staleDevices = snap.intune.stale_devices_count ?? 0
   const unknownSync = snap.intune.unknown_sync_count ?? 0
+  const jailbroken = snap.intune.jailbroken_count ?? 0
+  const unknownJailbreak = snap.intune.unknown_jailbreak_count ?? 0
   return (
     <div className="space-y-10">
       <Section
@@ -823,6 +825,18 @@ export function Devices({ snap, comparison, vulnerabilities }: { snap: M365Snaps
                   <td className="text-ink">Sync time not reported</td>
                   <td data-label="Devices" className="tabular-nums">
                     <span className={unknownSync > 0 ? warn : undefined}>{formatNumber(unknownSync)}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Jailbroken or rooted</td>
+                  <td data-label="Devices" className="tabular-nums">
+                    <span className={jailbroken > 0 ? bad : undefined}>{formatNumber(jailbroken)}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Jailbreak status not reported</td>
+                  <td data-label="Devices" className="tabular-nums">
+                    <span className={unknownJailbreak > 0 ? warn : undefined}>{formatNumber(unknownJailbreak)}</span>
                   </td>
                 </tr>
               </Table>

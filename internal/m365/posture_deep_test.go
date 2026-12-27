@@ -922,6 +922,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-CROSS-TENANT-TRUST":  "pass",
 		"M365-INTUNE-ENCRYPTION":         "fail",
 		"M365-INTUNE-STALE":              "pass",
+		"M365-INTUNE-JAILBROKEN":         "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -932,8 +933,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 15 || total != 41 {
-		t.Errorf("demo counts: got %d of %d failing, want 15 of 41", failed, total)
+	if failed != 15 || total != 46 {
+		t.Errorf("demo counts: got %d of %d failing, want 15 of 46", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1327,6 +1328,83 @@ func TestEntraSecurityGroupsCheck(t *testing.T) {
 		snap := syncTenant(t, map[string]string{authzPath: ""}, nil)
 		if f := finding(snap, "M365-ENTRA-SECURITY-GROUPS"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
 			t.Errorf("got %+v, want not_assessed citing Policy.Read.All", f)
+		}
+	})
+}
+
+func TestIntuneJailbrokenCheck(t *testing.T) {
+	const intunePath = graph1 + "deviceManagement/managedDevices"
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	t.Run("desktop Unknown and mobile False passes with zero unknown jailbreak count", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			intunePath: `{"value":[
+				{"id":"d1","deviceName":"WIN-1","operatingSystem":"Windows","complianceState":"compliant","isEncrypted":true,"jailBroken":"Unknown","lastSyncDateTime":"` + now + `"},
+				{"id":"d2","deviceName":"MAC-1","operatingSystem":"macOS","complianceState":"compliant","isEncrypted":true,"jailBroken":"","lastSyncDateTime":"` + now + `"},
+				{"id":"d3","deviceName":"IOS-1","operatingSystem":"iOS","complianceState":"compliant","isEncrypted":true,"jailBroken":"False","lastSyncDateTime":"` + now + `"},
+				{"id":"d4","deviceName":"AND-1","operatingSystem":"Android Enterprise","complianceState":"compliant","isEncrypted":true,"jailBroken":"false","lastSyncDateTime":"` + now + `"}
+			]}`,
+		}, nil)
+		f := finding(snap, "M365-INTUNE-JAILBROKEN")
+		if f.Status != "pass" {
+			t.Errorf("got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+		if snap.Intune.JailbrokenCount != 0 || snap.Intune.UnknownJailbreakCount != 0 {
+			t.Errorf("counts: got jailbroken=%d unknown=%d, want 0, 0", snap.Intune.JailbrokenCount, snap.Intune.UnknownJailbreakCount)
+		}
+	})
+
+	t.Run("jailbroken True fails naming device and notes unknown mobile count", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			intunePath: `{"value":[
+				{"id":"d1","deviceName":"IOS-ROOTED","operatingSystem":"iOS","complianceState":"noncompliant","isEncrypted":true,"jailBroken":"True","lastSyncDateTime":"` + now + `"},
+				{"id":"d2","deviceName":"AND-UNK","operatingSystem":"Android","complianceState":"compliant","isEncrypted":true,"jailBroken":"Unknown","lastSyncDateTime":"` + now + `"}
+			]}`,
+		}, nil)
+		f := finding(snap, "M365-INTUNE-JAILBROKEN")
+		if f.Status != "fail" || !strings.Contains(f.CurrentValue, "IOS-ROOTED") || strings.Contains(f.CurrentValue, "AND-UNK") || !strings.Contains(f.CurrentValue, "1 additional device") {
+			t.Errorf("unexpected finding %+v", f)
+		}
+		if snap.Intune.JailbrokenCount != 1 || snap.Intune.UnknownJailbreakCount != 1 {
+			t.Errorf("counts: got jailbroken=%d unknown=%d, want 1, 1", snap.Intune.JailbrokenCount, snap.Intune.UnknownJailbreakCount)
+		}
+	})
+
+	t.Run("lowercase true fails", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			intunePath: `{"value":[{"id":"d1","deviceName":"AND-ROOT","operatingSystem":"Android","complianceState":"noncompliant","isEncrypted":true,"jailBroken":"true","lastSyncDateTime":"` + now + `"}]}`,
+		}, nil)
+		if f := finding(snap, "M365-INTUNE-JAILBROKEN"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "AND-ROOT") {
+			t.Errorf("got %+v, want fail naming AND-ROOT", f)
+		}
+	})
+
+	t.Run("mobile Unknown or blank is not_assessed", func(t *testing.T) {
+		for _, tc := range []struct{ name, body string }{
+			{"iPadOS Unknown", `{"value":[{"id":"d1","deviceName":"IPAD-1","operatingSystem":"iPadOS","complianceState":"compliant","isEncrypted":true,"jailBroken":"Unknown","lastSyncDateTime":"` + now + `"}]}`},
+			{"Android blank", `{"value":[{"id":"d1","deviceName":"AND-1","operatingSystem":"Android","complianceState":"compliant","isEncrypted":true,"jailBroken":"","lastSyncDateTime":"` + now + `"}]}`},
+			{"blank OS Unknown", `{"value":[{"id":"d1","deviceName":"UNK-1","operatingSystem":"","complianceState":"compliant","isEncrypted":true,"jailBroken":"Unknown","lastSyncDateTime":"` + now + `"}]}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				snap := syncTenant(t, map[string]string{intunePath: tc.body}, nil)
+				if f := finding(snap, "M365-INTUNE-JAILBROKEN"); f.Status != "not_assessed" {
+					t.Errorf("got %s (%s), want not_assessed", f.Status, f.CurrentValue)
+				}
+			})
+		}
+	})
+
+	t.Run("zero devices is not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{intunePath: `{"value":[]}`}, nil)
+		if f := finding(snap, "M365-INTUNE-JAILBROKEN"); f.Status != "not_assessed" {
+			t.Errorf("got %s (%s), want not_assessed", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("403 is not_assessed citing permission", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{intunePath: ""}, nil)
+		if f := finding(snap, "M365-INTUNE-JAILBROKEN"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "DeviceManagementManagedDevices.Read.All") {
+			t.Errorf("got %+v, want not_assessed citing DeviceManagementManagedDevices.Read.All", f)
 		}
 	})
 }

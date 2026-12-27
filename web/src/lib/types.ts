@@ -581,6 +581,8 @@ export interface M365Snapshot {
     unknown_encryption_count?: number
     stale_devices_count?: number
     unknown_sync_count?: number
+    jailbroken_count?: number
+    unknown_jailbreak_count?: number
     compliance_pct: number
     devices: Array<{
       id: string
@@ -590,6 +592,7 @@ export interface M365Snapshot {
       compliance_state: string
       is_encrypted: boolean
       encryption_unknown?: boolean
+      jailbroken_state?: string
       user_principal: string
       last_sync_at: string
     }>

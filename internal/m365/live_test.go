@@ -247,13 +247,37 @@ func TestEmailAuthenticationComesFromDNS(t *testing.T) {
 	if d[0].DMARCStatus != DMARCQuarantine || finding(snap, "M365-EXO-DMARC").Status != "fail" {
 		t.Fatalf("rejecting 20%% of mail was accepted as enforcement: %+v", d[0])
 	}
+	if f := finding(snap, "M365-EXO-SPF"); f.Status != "pass" {
+		t.Fatalf("SPF -all should pass: %+v", f)
+	}
+	if f := finding(snap, "M365-EXO-DKIM"); f.Status != "pass" {
+		t.Fatalf("active DKIM selector1 should pass: %+v", f)
+	}
 	dns["_dmarc.dept.gov.au"] = "v=DMARC1;p=reject"
 	if finding(syncTenant(t, org, dns), "M365-EXO-DMARC").Status != "pass" {
 		t.Fatal("p=reject for all mail should pass")
 	}
+	dns["dept.gov.au"] = "v=spf1 include:spf.protection.outlook.com ~all"
+	if f := finding(syncTenant(t, org, dns), "M365-EXO-SPF"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "~all") {
+		t.Fatalf("SPF ~all should fail: %+v", f)
+	}
+	delete(dns, "dept.gov.au")
+	if f := finding(syncTenant(t, org, dns), "M365-EXO-SPF"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "no SPF record") {
+		t.Fatalf("missing SPF should fail: %+v", f)
+	}
+	dns["selector1._domainkey.dept.gov.au"] = "v=DKIM1; p="
+	if f := finding(syncTenant(t, org, dns), "M365-EXO-DKIM"); f.Status != "fail" {
+		t.Fatalf("revoked DKIM keys should fail: %+v", f)
+	}
 	dns["_dmarc.dept.gov.au"] = "timeout"
 	if snap := syncTenant(t, org, dns); snap.Coverage[AreaEmailAuth].Status != AreaFailed {
 		t.Fatalf("a DNS timeout was read as a missing record: %+v", snap.Coverage[AreaEmailAuth])
+	}
+	if f := finding(syncTenant(t, org, dns), "M365-EXO-SPF"); f.Status != "not_assessed" {
+		t.Fatalf("DNS timeout should mark SPF not_assessed: %+v", f)
+	}
+	if f := finding(syncTenant(t, org, dns), "M365-EXO-DKIM"); f.Status != "not_assessed" {
+		t.Fatalf("DNS timeout should mark DKIM not_assessed: %+v", f)
 	}
 }
 

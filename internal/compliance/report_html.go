@@ -130,6 +130,12 @@ func intuneHealthSummary(in m365.IntuneComplianceSummary) string {
 	if in.UnknownSyncCount > 0 {
 		text += fmt.Sprintf(", %d sync time not reported", in.UnknownSyncCount)
 	}
+	if in.JailbrokenCount > 0 {
+		text += fmt.Sprintf(", %d jailbroken/rooted", in.JailbrokenCount)
+	}
+	if in.UnknownJailbreakCount > 0 {
+		text += fmt.Sprintf(", %d jailbreak status not reported", in.UnknownJailbreakCount)
+	}
 	return text + "."
 }
 

@@ -455,6 +455,18 @@ func evaluateM365Findings(s *Snapshot) []M365Finding {
 			Title:       "Reject fake email that uses your domains",
 			Remediation: "Add your domains to Microsoft 365, then read it again.",
 		})
+		add(AreaEmailAuth, false, "No email domains were found to check.", M365Finding{
+			CheckID: "M365-EXO-SPF", Domain: "Exchange Online", Severity: "medium",
+			Title:       "Publish a strict SPF record for your domains",
+			Remediation: "Add your domains to Microsoft 365, then read it again.",
+			Frameworks:  []string{"CIS M365 2.1.8", "ISM-1183"},
+		})
+		add(AreaEmailAuth, false, "No email domains were found to check.", M365Finding{
+			CheckID: "M365-EXO-DKIM", Domain: "Exchange Online", Severity: "medium",
+			Title:       "Sign outgoing email with DKIM for your domains",
+			Remediation: "Add your domains to Microsoft 365, then read it again.",
+			Frameworks:  []string{"CIS M365 2.1.9", "ISM-0861"},
+		})
 	}
 	for _, dom := range s.ExchangeEmail.Domains {
 		add(AreaEmailAuth, dom.DMARCStatus == DMARCEnforced, dmarcText(dom), M365Finding{
@@ -462,6 +474,18 @@ func evaluateM365Findings(s *Snapshot) []M365Finding {
 			Title:       "Reject fake email from " + dom.Domain,
 			Remediation: "Turn on DKIM in Exchange Online and end the SPF record with -all. Set DMARC to p=quarantine and check the reports. When only fakes are caught, change it to p=reject.",
 			Frameworks:  []string{"CIS M365 2.1.10", "Cyber Essentials"},
+		})
+		add(AreaEmailAuth, dom.SPFStatus == "pass", spfText(dom), M365Finding{
+			CheckID: "M365-EXO-SPF", Domain: "Exchange Online", Severity: "medium",
+			Title:       "Publish a strict SPF record for " + dom.Domain,
+			Remediation: "Publish a single SPF TXT record listing your authorised mail senders and ending with -all.",
+			Frameworks:  []string{"CIS M365 2.1.8", "ISM-1183"},
+		})
+		add(AreaEmailAuth, dom.DKIMStatus == "pass", dkimText(dom), M365Finding{
+			CheckID: "M365-EXO-DKIM", Domain: "Exchange Online", Severity: "medium",
+			Title:       "Sign outgoing email with DKIM for " + dom.Domain,
+			Remediation: "Enable DKIM signing for this domain in Exchange Online and publish the selector1 and selector2 CNAME records in DNS.",
+			Frameworks:  []string{"CIS M365 2.1.9", "ISM-0861"},
 		})
 	}
 
@@ -508,6 +532,30 @@ func dmarcText(d DomainEmailPosture) string {
 		return "DMARC sends it to junk, but does not reject it."
 	}
 	return "DMARC only reports on it (" + d.DMARCPolicy + "). It still arrives."
+}
+
+func spfText(d DomainEmailPosture) string {
+	if strings.TrimSpace(d.SPFRecord) == "" {
+		return "There is no SPF record, so receiving mail servers cannot tell which senders are authorised."
+	}
+	switch d.SPFStatus {
+	case "pass":
+		return "SPF ends with -all (hard fail)."
+	case "warn":
+		return "SPF ends with ~all (soft fail) rather than -all."
+	default:
+		return "SPF does not end with -all (" + d.SPFRecord + ")."
+	}
+}
+
+func dkimText(d DomainEmailPosture) string {
+	if d.DKIMStatus == "pass" {
+		if sel := strings.TrimSpace(d.DKIMSelector); sel != "" {
+			return "DKIM signing key published (" + sel + ")."
+		}
+		return "DKIM signing key published."
+	}
+	return "No active DKIM signing key was found on selector1 or selector2."
 }
 
 func buildDemoSnapshot() *Snapshot {

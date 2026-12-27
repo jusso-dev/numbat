@@ -395,6 +395,12 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 			t.Errorf("the technical report has no %q", want)
 		}
 	}
+	if got := intuneHealthSummary(m365.IntuneComplianceSummary{TotalDevices: 5, EncryptedCount: 5, JailbrokenCount: 1, UnknownJailbreakCount: 2}); got != "5 managed, 5 encrypted, 0 unencrypted, 0 stale (>30 days), 1 jailbroken/rooted, 2 jailbreak status not reported." {
+		t.Errorf("intuneHealthSummary with jailbreak counts: got %q", got)
+	}
+	if got := intuneHealthSummary(m365.IntuneComplianceSummary{TotalDevices: 5, EncryptedCount: 5}); strings.Contains(got, "jailbreak") {
+		t.Errorf("intuneHealthSummary should omit zero jailbreak counts, got %q", got)
+	}
 
 	// Fields that Microsoft did not return are not reported, and never shown as safe.
 	b.M365.EntraPolicy = m365.EntraPolicySummary{}

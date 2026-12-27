@@ -1656,6 +1656,51 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaIntune, "pass", fmt.Sprintf("All %d Intune-managed devices synced within the last 30 days.", s.Intune.TotalDevices), intuneStale)
 	}
 
+	intuneJB := M365Finding{
+		CheckID:     "M365-INTUNE-JAILBROKEN",
+		Domain:      "Intune",
+		Severity:    "high",
+		Title:       "Block jailbroken or rooted devices in Intune",
+		Remediation: "Configure Intune compliance policies to mark jailbroken or rooted devices as non-compliant and block their access with Conditional Access, then wipe or retire affected devices.",
+		Frameworks:  []string{"CIS M365", "ISO 27001 A.8.1"},
+	}
+	switch {
+	case s.Coverage[AreaIntune].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaIntune, intuneJB))
+	case s.Intune.TotalDevices == 0:
+		intuneJB.Status = "not_assessed"
+		intuneJB.CurrentValue = "No Intune-managed devices were returned to check jailbreak or root status."
+		intuneJB.Remediation = "Verify devices are enrolled in Intune and the app has DeviceManagementManagedDevices.Read.All, then sync again."
+		findings = append(findings, intuneJB)
+	case s.Intune.JailbrokenCount > 0:
+		var jbDevices []string
+		for _, d := range s.Intune.Devices {
+			if strings.EqualFold(strings.TrimSpace(d.JailbrokenState), "true") {
+				jbDevices = append(jbDevices, deviceLabel(d))
+			}
+		}
+		verb := "is"
+		if s.Intune.JailbrokenCount > 1 {
+			verb = "are"
+		}
+		msg := fmt.Sprintf("%d of %d managed devices %s jailbroken or rooted", s.Intune.JailbrokenCount, s.Intune.TotalDevices, verb)
+		if len(jbDevices) > 0 {
+			msg += ": " + someOf(jbDevices, s.Intune.JailbrokenCount)
+		}
+		msg += "."
+		if s.Intune.UnknownJailbreakCount > 0 {
+			msg += " " + countOf(s.Intune.UnknownJailbreakCount, "additional device did not report jailbreak or root status.", "additional devices did not report jailbreak or root status.")
+		}
+		addWithState(AreaIntune, "fail", msg, intuneJB)
+	case s.Intune.UnknownJailbreakCount > 0:
+		intuneJB.Status = "not_assessed"
+		intuneJB.CurrentValue = fmt.Sprintf("%d of %d managed devices did not report jailbreak or root status.", s.Intune.UnknownJailbreakCount, s.Intune.TotalDevices)
+		intuneJB.Remediation = "Check mobile device compliance reporting in Intune and ensure the app has DeviceManagementManagedDevices.Read.All, then sync again."
+		findings = append(findings, intuneJB)
+	default:
+		addWithState(AreaIntune, "pass", fmt.Sprintf("No jailbroken or rooted devices detected across %d Intune-managed devices.", s.Intune.TotalDevices), intuneJB)
+	}
+
 	return findings
 }
 

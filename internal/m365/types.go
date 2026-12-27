@@ -288,6 +288,8 @@ type IntuneComplianceSummary struct {
 	UnknownEncryptionCount int                  `json:"unknown_encryption_count,omitempty"`
 	StaleDevicesCount      int                  `json:"stale_devices_count,omitempty"`
 	UnknownSyncCount       int                  `json:"unknown_sync_count,omitempty"`
+	JailbrokenCount        int                  `json:"jailbroken_count,omitempty"`
+	UnknownJailbreakCount  int                  `json:"unknown_jailbreak_count,omitempty"`
 	CompliancePct          int                  `json:"compliance_pct"`
 	Devices                []IntuneDeviceRecord `json:"devices"`
 }
@@ -300,6 +302,7 @@ type IntuneDeviceRecord struct {
 	ComplianceState   string `json:"compliance_state"` // compliant, noncompliant, conflict, error, ingraceperiod, configmanager, unknown
 	IsEncrypted       bool   `json:"is_encrypted"`
 	EncryptionUnknown bool   `json:"encryption_unknown,omitempty"`
+	JailbrokenState   string `json:"jailbroken_state,omitempty"`
 	UserPrincipal     string `json:"user_principal"`
 	LastSyncAt        string `json:"last_sync_at"`
 }

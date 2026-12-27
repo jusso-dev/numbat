@@ -241,6 +241,11 @@ func (g graph) secureScore(ctx context.Context, snap *Snapshot) error {
 	return nil
 }
 
+func isMobileOS(osName string) bool {
+	low := strings.ToLower(strings.TrimSpace(osName))
+	return strings.HasPrefix(low, "ios") || strings.HasPrefix(low, "ipados") || strings.HasPrefix(low, "android")
+}
+
 func (g graph) intune(ctx context.Context, snap *Snapshot) error {
 	type device struct {
 		ID                string `json:"id"`
@@ -249,10 +254,11 @@ func (g graph) intune(ctx context.Context, snap *Snapshot) error {
 		OSVersion         string `json:"osVersion"`
 		ComplianceState   string `json:"complianceState"`
 		IsEncrypted       *bool  `json:"isEncrypted"`
+		JailBroken        string `json:"jailBroken"`
 		UserPrincipalName string `json:"userPrincipalName"`
 		LastSyncDateTime  string `json:"lastSyncDateTime"`
 	}
-	devices, err := getAll[device](ctx, g, "/v1.0/deviceManagement/managedDevices?$select=id,deviceName,operatingSystem,osVersion,complianceState,isEncrypted,userPrincipalName,lastSyncDateTime&$top=500")
+	devices, err := getAll[device](ctx, g, "/v1.0/deviceManagement/managedDevices?$select=id,deviceName,operatingSystem,osVersion,complianceState,isEncrypted,jailBroken,userPrincipalName,lastSyncDateTime&$top=500")
 	if err != nil {
 		return err
 	}
@@ -279,6 +285,16 @@ func (g graph) intune(ctx context.Context, snap *Snapshot) error {
 		default:
 			in.UnencryptedCount++
 		}
+		jb := strings.ToLower(strings.TrimSpace(d.JailBroken))
+		switch jb {
+		case "true":
+			in.JailbrokenCount++
+		case "false":
+		default:
+			if isMobileOS(d.OperatingSystem) || strings.TrimSpace(d.OperatingSystem) == "" {
+				in.UnknownJailbreakCount++
+			}
+		}
 		rawSync := strings.TrimSpace(d.LastSyncDateTime)
 		if rawSync == "" {
 			in.UnknownSyncCount++
@@ -290,7 +306,7 @@ func (g graph) intune(ctx context.Context, snap *Snapshot) error {
 		in.Devices = append(in.Devices, IntuneDeviceRecord{
 			ID: d.ID, DeviceName: d.DeviceName, OS: d.OperatingSystem, OSVersion: d.OSVersion,
 			ComplianceState: state, IsEncrypted: isEncrypted, EncryptionUnknown: encUnknown,
-			UserPrincipal: d.UserPrincipalName, LastSyncAt: d.LastSyncDateTime,
+			JailbrokenState: jb, UserPrincipal: d.UserPrincipalName, LastSyncAt: d.LastSyncDateTime,
 		})
 	}
 	if in.TotalDevices > 0 {
