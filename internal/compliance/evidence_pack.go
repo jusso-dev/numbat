@@ -85,7 +85,7 @@ func (e *Engine) BuildEvidencePack(ctx context.Context, generatedBy string, opts
 	ratings, err7 := RenderEssentialsCSV(view, bundle.OrganisationName)
 	services, err8 := e.cloud.Connected(ctx)
 	settings, err9 := RenderCloudCSV(services)
-	m365Checks, err10 := renderM365ChecksCSV(bundle.M365)
+	m365Checks, err10 := RenderM365ChecksCSV(bundle.M365)
 	for _, err := range []error{err1, err2, err3, err4, err5, err7, err8, err9, err10} {
 		if err != nil {
 			return nil, err
@@ -135,9 +135,9 @@ func (e *Engine) BuildEvidencePack(ctx context.Context, generatedBy string, opts
 	return out.Bytes(), nil
 }
 
-// renderM365ChecksCSV lists each Microsoft 365 check. With no findings it lists what each area could read, so that
+// RenderM365ChecksCSV lists each Microsoft 365 check. With no findings it lists what each area could read, so that
 // a missing snapshot or an unread area is never mistaken for a clean result.
-func renderM365ChecksCSV(snap *m365.Snapshot) ([]byte, error) {
+func RenderM365ChecksCSV(snap *m365.Snapshot) ([]byte, error) {
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	_ = w.Write([]string{"check_id", "category", "severity", "status", "title", "found", "remediation"})

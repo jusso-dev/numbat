@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { isCovered, M365CoverageGaps, M365NotConnected } from '../components/M365Coverage'
 import { Checks, Devices, Email, Hunting, Identity, SharePoint } from '../components/M365Tabs'
-import { api, formatShortDate, type HuntingQuery, type M365Data } from '../lib/api'
+import { api, formatShortDate, saveFile, type HuntingQuery, type M365Data } from '../lib/api'
 import type { ConditionalAccessTemplate, Principal } from '../lib/types'
 import { Tabs } from '../components/Tabs'
 import { button } from '../components/styles'
@@ -88,6 +88,9 @@ export function M365Page({ principal, onInspectAttackPaths }: { principal: Princ
             See attack paths
           </button>
         )}
+        <button type="button" onClick={() => { setProblem(''); api.m365ChecksCSV().then(saveFile).catch((e: unknown) => setProblem(e instanceof Error ? e.message : 'The Microsoft 365 checks could not be exported.')) }} className={button}>
+          Export checks CSV
+        </button>
         {again}
       </PageActions>
 

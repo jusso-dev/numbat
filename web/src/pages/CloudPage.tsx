@@ -4,7 +4,7 @@ import { Loading } from '../components/Loading'
 import { PageActions } from '../components/PageActions'
 import { button, inputStyle, link } from '../components/styles'
 import { StatusBadge } from '../components/ui'
-import { api, formatShortDate } from '../lib/api'
+import { api, formatShortDate, saveFile } from '../lib/api'
 import { formatNumber, plural } from '../lib/format'
 import type { CloudFinding, CloudResource, CloudService, Principal } from '../lib/types'
 
@@ -304,11 +304,16 @@ export function CloudPage({ principal, onInspectAttackPaths }: { principal: Prin
   return (
     <div>
       {note}
-      {(canSeePaths || canSync) && (
+      {(canSeePaths || connected.length > 0 || canSync) && (
         <PageActions>
           {canSeePaths && (
             <button type="button" onClick={() => onInspectAttackPaths?.(attackPathQuery)} className={button}>
               See attack paths
+            </button>
+          )}
+          {connected.length > 0 && (
+            <button type="button" onClick={() => { setProblem(''); api.cloudCSV().then(saveFile).catch((e: unknown) => setProblem(e instanceof Error ? e.message : 'The cloud settings could not be exported.')) }} className={button}>
+              Export CSV
             </button>
           )}
           {canSync && (

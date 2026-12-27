@@ -196,4 +196,19 @@ describe('Cloud settings', () => {
     expect(screen.queryByText('Remote access is open')).toBeNull()
     expect(screen.queryByText('Storage allows older TLS')).toBeNull()
   })
+
+  it('exports cloud settings CSV when connected', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:cloud')
+    URL.revokeObjectURL = vi.fn()
+    const fetched = show([azure({ snapshot: { synced_at: '2026-12-27T00:00:00Z', scope: ['Production'], advice: [], findings: [finding({ status: 'pass' })] } })])
+    const btn = await screen.findByRole('button', { name: 'Export CSV' })
+    fireEvent.click(btn)
+    await vi.waitFor(() => expect(fetched).toHaveBeenCalledWith('/api/v1/cloud?format=csv', expect.anything()))
+  })
+
+  it('hides Export CSV when no cloud service is connected', async () => {
+    show([azure({ connected: false })])
+    expect(await screen.findByRole('heading', { name: 'Azure is not connected' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull()
+  })
 })

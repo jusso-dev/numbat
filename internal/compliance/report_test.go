@@ -313,11 +313,11 @@ func TestEvidencePackChecksOut(t *testing.T) {
 }
 
 func TestM365ChecksCSV(t *testing.T) {
-	raw, err := renderM365ChecksCSV(nil)
+	raw, err := RenderM365ChecksCSV(nil)
 	if err != nil || len(raw) < 100 || !strings.Contains(string(raw), "not connected, or has not been read yet") {
 		t.Errorf("%v\n%s", err, raw)
 	}
-	raw, err = renderM365ChecksCSV(&m365.Snapshot{Coverage: map[string]m365.AreaStatus{m365.AreaDefender: {Status: m365.AreaNoPermission, Detail: "Permission missing."}}})
+	raw, err = RenderM365ChecksCSV(&m365.Snapshot{Coverage: map[string]m365.AreaStatus{m365.AreaDefender: {Status: m365.AreaNoPermission, Detail: "Permission missing."}}})
 	if err != nil || len(raw) < 100 {
 		t.Errorf("%v\n%s", err, raw)
 	}
@@ -329,7 +329,7 @@ func TestM365ChecksCSV(t *testing.T) {
 	if !strings.Contains(string(raw), "no_permission,defender,Permission missing.") || strings.Contains(string(raw), ",ok,") {
 		t.Errorf("an area that was not read is shown as read:\n%s", raw)
 	}
-	raw, err = renderM365ChecksCSV(&m365.Snapshot{Findings: []m365.M365Finding{{CheckID: "M365-X", Domain: "Entra ID", Severity: "high", Status: "fail", Title: "=HYPERLINK(\"x\")", CurrentValue: "+cmd", Remediation: "@sum"}}})
+	raw, err = RenderM365ChecksCSV(&m365.Snapshot{Findings: []m365.M365Finding{{CheckID: "M365-X", Domain: "Entra ID", Severity: "high", Status: "fail", Title: "=HYPERLINK(\"x\")", CurrentValue: "+cmd", Remediation: "@sum"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

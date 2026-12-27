@@ -36,16 +36,18 @@ const snapshot = (over: Partial<M365Snapshot> = {}): M365Snapshot => ({
 
 function show(snap: M365Snapshot, permissions: string[] = ['m365:read']) {
   const data: M365Data = { snapshot: snap, intune_correlation: [], defender_correlation: [] }
-  vi.stubGlobal(
-    'fetch',
-    vi.fn((input: RequestInfo | URL) => {
-      const url = String(input)
-      const body = url.endsWith('/ca-templates') ? { templates: [] } : url.endsWith('/kql') ? { queries: [] } : data
-      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }))
-    }),
-  )
+  const fetched = vi.fn((input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('format=checks-csv')) {
+      return Promise.resolve(new Response('check_id,category\n', { status: 200, headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="numbat-m365-checks.csv"' } }))
+    }
+    const body = url.endsWith('/ca-templates') ? { templates: [] } : url.endsWith('/kql') ? { queries: [] } : data
+    return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }))
+  })
+  vi.stubGlobal('fetch', fetched)
   const who: Principal = { id: 'x', email: 'x@example.org', display_name: 'X', role: 'viewer', auth_provider: 'local_demo', permissions }
   render(<M365Page principal={who} />)
+  return fetched
 }
 
 describe('M365Page', () => {
@@ -1173,5 +1175,14 @@ describe('M365Page', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
     expect(within(screen.getByRole('row', { name: /FIDO2 security keys and passkeys/ })).getByText('Enabled')).not.toHaveClass('text-critical')
     expect(within(screen.getByRole('row', { name: /Email one-time passcode/ })).getByText('Enabled for external ID (default)')).toHaveClass('text-critical')
+  })
+
+  it('exports Microsoft 365 checks CSV from page actions', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:m365')
+    URL.revokeObjectURL = vi.fn()
+    const fetchMock = show(snapshot())
+    const btn = await screen.findByRole('button', { name: 'Export checks CSV' })
+    fireEvent.click(btn)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/m365?format=checks-csv', expect.anything()))
   })
 })

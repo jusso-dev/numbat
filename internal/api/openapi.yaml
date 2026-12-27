@@ -682,10 +682,10 @@ paths:
           description: Stored collector scan run
   /api/v1/cloud:
     get:
-      summary: List the cloud services that Numbat checks, with how each setting should be, what was found, and which resources are wrong
+      summary: List the cloud services that Numbat checks, with how each setting should be, what was found, and which resources are wrong (or export CSV with ?format=csv)
       responses:
         '200':
-          description: The services, and what was found in each the last time it was read
+          description: The services, and what was found in each the last time it was read, or CSV export
   /api/v1/cloud/sync:
     post:
       summary: Read the connected cloud services again. Nothing in them is changed
@@ -698,10 +698,10 @@ paths:
           description: A service could not be read, so what was found before is kept
   /api/v1/m365:
     get:
-      summary: Retrieve Microsoft 365, Entra ID, Intune, Defender, and Exchange Online snapshot (or export Defender TVM vs Numbat CVE Correlation CSV with ?format=defender-csv)
+      summary: Retrieve Microsoft 365, Entra ID, Intune, Defender, and Exchange Online snapshot (or export CSV with ?format=checks-csv or ?format=defender-csv)
       responses:
         '200':
-          description: M365 posture snapshot or Defender correlation CSV
+          description: M365 posture snapshot, checks CSV, or Defender correlation CSV
   /api/v1/m365/sync:
     post:
       summary: Trigger on-demand Microsoft Graph, Intune, Defender, and Exchange Online posture refresh

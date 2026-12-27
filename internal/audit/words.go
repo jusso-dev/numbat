@@ -47,6 +47,7 @@ var said = map[string]string{
 
 	"cloud.read":        "Read the settings of the cloud services",
 	"cloud.read_failed": "Could not read the settings of the cloud services",
+	"cloud.export_csv":  "Downloaded the cloud settings",
 
 	"compliance.attested":         "Said that a control is met, or not",
 	"compliance.essentials.rated": "Rated an action of ASD Essentials",
@@ -93,6 +94,7 @@ var said = map[string]string{
 
 	"m365.ca_script.exported":            "Downloaded the Conditional Access script",
 	"m365.defender_correlation.exported": "Downloaded the comparison with Defender",
+	"m365.export_checks_csv":             "Downloaded the Microsoft 365 checks",
 	"m365.posture.synced":                "Read Microsoft 365",
 
 	"psa.config.deleted": "Removed the ticketing system {}",

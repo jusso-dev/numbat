@@ -564,8 +564,10 @@ export const api = {
     request<unknown>(`/api/v1/scans/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   cloud: () => request<{ services: CloudService[] }>('/api/v1/cloud'),
+  cloudCSV: () => exportFile('/api/v1/cloud?format=csv'),
   readCloud: () => request<{ services: CloudService[] }>('/api/v1/cloud/sync', { method: 'POST' }),
   m365: () => request<M365Data>('/api/v1/m365'),
+  m365ChecksCSV: () => exportFile('/api/v1/m365?format=checks-csv'),
   syncM365: () => request<M365Data>('/api/v1/m365/sync', { method: 'POST' }),
   m365CATemplates: () => request<{ templates: ConditionalAccessTemplate[] }>('/api/v1/m365/ca-templates'),
   policyScript: () => exportFile('/api/v1/m365/ca-templates?format=ps1'),

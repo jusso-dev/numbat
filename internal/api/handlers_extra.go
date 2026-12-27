@@ -1193,6 +1193,20 @@ func (s *Server) handleGetM365(w http.ResponseWriter, r *http.Request) {
 	findings, _ := s.deps.Store.ListVulnFindings(r.Context(), "", "", store.StatusUnresolved, false)
 	corr := m365.CorrelateIntuneWithAgents(snap, devices)
 	defCorr := m365.CorrelateDefenderWithNumbat(snap, findings)
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "checks-csv") {
+		raw, err := compliance.RenderM365ChecksCSV(snap)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		s.recordAccess(r, "m365.export_checks_csv", "m365", "", map[string]any{})
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="numbat-m365-checks.csv"`)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(raw)
+		return
+	}
 	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "defender-csv") {
 		raw, err := m365.RenderDefenderCorrelationCSV(defCorr)
 		if err != nil {

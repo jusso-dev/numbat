@@ -3,8 +3,10 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/jusso-dev/numbat/internal/cloud"
+	"github.com/jusso-dev/numbat/internal/compliance"
 )
 
 // onlyPartly reports whether every service was read, although some of it was not.
@@ -21,6 +23,28 @@ func onlyPartly(err error) bool {
 }
 
 func (s *Server) handleGetCloud(w http.ResponseWriter, r *http.Request) {
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "csv") {
+		connected := []cloud.Service{}
+		if s.deps.Cloud != nil {
+			var err error
+			if connected, err = s.deps.Cloud.Connected(r.Context()); err != nil {
+				writeError(w, http.StatusInternalServerError, "the cloud services could not be exported")
+				return
+			}
+		}
+		raw, err := compliance.RenderCloudCSV(connected)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "the cloud services could not be exported")
+			return
+		}
+		s.recordAccess(r, "cloud.export_csv", "cloud", "", map[string]any{"services": len(connected)})
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="numbat-cloud-settings.csv"`)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(raw)
+		return
+	}
 	services := []cloud.Service{}
 	if s.deps.Cloud != nil {
 		var err error

@@ -19,6 +19,7 @@ import (
 	"github.com/jusso-dev/numbat/internal/agent"
 	"github.com/jusso-dev/numbat/internal/audit"
 	"github.com/jusso-dev/numbat/internal/auth"
+	"github.com/jusso-dev/numbat/internal/cloud"
 	"github.com/jusso-dev/numbat/internal/compliance"
 	"github.com/jusso-dev/numbat/internal/deliver"
 	"github.com/jusso-dev/numbat/internal/heal"
@@ -1172,6 +1173,31 @@ func TestBulkDeviceGovernanceEndpoint(t *testing.T) {
 	r.Body.Close()
 	if !strings.Contains(string(defCSVBytes), "Endpoints In Defender,Endpoints In Numbat") || strings.Contains(string(defCSVBytes), "\u2014") {
 		t.Fatalf("unexpected Defender correlation CSV:\n%s", string(defCSVBytes))
+	}
+
+	// Verify direct Cloud settings and Microsoft 365 checks CSV exports.
+	cc := cloud.NewConnector(st, cloud.Config{})
+	cc.UseSample()
+	srv.deps.Cloud = cc
+	r = doAPI(t, http.MethodGet, ts.URL+"/api/v1/cloud?format=csv", viewerTok, nil)
+	if r.StatusCode != http.StatusOK || !strings.Contains(r.Header.Get("Content-Disposition"), "numbat-cloud-settings.csv") || r.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("GET /api/v1/cloud?format=csv failed: status=%d cd=%s", r.StatusCode, r.Header.Get("Content-Disposition"))
+	}
+	cloudCSVBytes, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	if !strings.Contains(string(cloudCSVBytes), "service,read_at,check,area,severity,result,") || !strings.Contains(string(cloudCSVBytes), "Azure") || !strings.Contains(string(cloudCSVBytes), "Azure DevOps") || !strings.Contains(string(cloudCSVBytes), "Jira and Confluence") || strings.Contains(string(cloudCSVBytes), "\u2014") {
+		t.Fatalf("unexpected Cloud settings CSV:\n%s", string(cloudCSVBytes))
+	}
+	srv.deps.Cloud = nil
+
+	r = doAPI(t, http.MethodGet, ts.URL+"/api/v1/m365?format=checks-csv", viewerTok, nil)
+	if r.StatusCode != http.StatusOK || !strings.Contains(r.Header.Get("Content-Disposition"), "numbat-m365-checks.csv") || r.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("GET /api/v1/m365?format=checks-csv failed: status=%d cd=%s", r.StatusCode, r.Header.Get("Content-Disposition"))
+	}
+	m365CSVBytes, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	if !strings.Contains(string(m365CSVBytes), "check_id,category,severity,status,title,found,remediation") || !strings.Contains(string(m365CSVBytes), "M365-EXO-DMARC") || !strings.Contains(string(m365CSVBytes), "M365-INTUNE-JAILBROKEN") || strings.Contains(string(m365CSVBytes), "\u2014") {
+		t.Fatalf("unexpected Microsoft 365 checks CSV:\n%s", string(m365CSVBytes))
 	}
 
 	// Verify new Attack-Path Quick-Wins & 22-vector Prometheus gauges on /api/v1/metrics.
