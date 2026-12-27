@@ -64,7 +64,7 @@ func (f fakeDNS) LookupTXT(_ context.Context, name string) ([]string, error) {
 	if v == "timeout" {
 		return nil, &net.DNSError{Err: "timeout", Name: name, IsTimeout: true}
 	}
-	return []string{v}, nil
+	return strings.Split(v, "\n"), nil
 }
 
 func policies(ps ...string) string { return `{"value":[` + strings.Join(ps, ",") + `]}` }
@@ -278,6 +278,73 @@ func TestEmailAuthenticationComesFromDNS(t *testing.T) {
 	}
 	if f := finding(syncTenant(t, org, dns), "M365-EXO-DKIM"); f.Status != "not_assessed" {
 		t.Fatalf("DNS timeout should mark DKIM not_assessed: %+v", f)
+	}
+}
+
+func TestEmailAuthenticationRFCEdgeCases(t *testing.T) {
+	org := map[string]string{graph1 + "organization": `{"value":[{"displayName":"Dept","verifiedDomains":[{"name":"dept.gov.au","isDefault":true}]}]}`}
+	base := func() fakeDNS {
+		return fakeDNS{
+			"dept.gov.au":                      "v=spf1 include:spf.protection.outlook.com -all",
+			"_dmarc.dept.gov.au":               "v=DMARC1; p=reject",
+			"selector1._domainkey.dept.gov.au": "v=DKIM1; k=rsa; p=MIGf",
+		}
+	}
+
+	// Duplicate SPF records fail.
+	dns := base()
+	dns["dept.gov.au"] = "v=spf1 include:spf.protection.outlook.com -all\nv=spf1 -all"
+	if f := finding(syncTenant(t, org, dns), "M365-EXO-SPF"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "More than one SPF record") {
+		t.Fatalf("duplicate SPF should fail: %+v", f)
+	}
+
+	// 11 DNS lookups fail while 10 lookups pass.
+	dns = base()
+	dns["dept.gov.au"] = "v=spf1 include:a.example include:b.example include:c.example include:d.example include:e.example include:f.example include:g.example include:h.example a mx ptr -all"
+	if f := finding(syncTenant(t, org, dns), "M365-EXO-SPF"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "10 DNS lookup limit") {
+		t.Fatalf("11-lookup SPF should fail: %+v", f)
+	}
+	dns["dept.gov.au"] = "v=spf1 include:a.example include:b.example include:c.example include:d.example include:e.example include:f.example include:g.example a mx exists:%{i}.example -all"
+	if f := finding(syncTenant(t, org, dns), "M365-EXO-SPF"); f.Status != "pass" {
+		t.Fatalf("10-lookup SPF should pass: %+v", f)
+	}
+
+	// Left-to-right all evaluation rejects "+all -all" and ignores "v=spf10".
+	dns = base()
+	dns["dept.gov.au"] = "v=spf1 +all -all"
+	if f := finding(syncTenant(t, org, dns), "M365-EXO-SPF"); f.Status != "fail" {
+		t.Fatalf("+all before -all should fail: %+v", f)
+	}
+	dns["dept.gov.au"] = "v=spf10 -all"
+	if f := finding(syncTenant(t, org, dns), "M365-EXO-SPF"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "no SPF record") {
+		t.Fatalf("v=spf10 must not match SPF: %+v", f)
+	}
+
+	// Duplicate DMARC records fail.
+	dns = base()
+	dns["_dmarc.dept.gov.au"] = "v=DMARC1; p=reject\nv=DMARC1; p=quarantine"
+	if f := finding(syncTenant(t, org, dns), "M365-EXO-DMARC"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "More than one DMARC record") {
+		t.Fatalf("duplicate DMARC should fail: %+v", f)
+	}
+
+	// Subdomain sp tag enforcement checks.
+	for _, tc := range []struct {
+		rec        string
+		wantStatus string
+		wantCheck  string
+	}{
+		{"v=DMARC1; p=reject; sp=none", DMARCMonitor, "fail"},
+		{"v=DMARC1; p=reject; sp=quarantine", DMARCQuarantine, "fail"},
+		{"v=DMARC1; p=reject; sp=reject", DMARCEnforced, "pass"},
+	} {
+		dns = base()
+		dns["_dmarc.dept.gov.au"] = tc.rec
+		snap := syncTenant(t, org, dns)
+		got := snap.ExchangeEmail.Domains[0]
+		f := finding(snap, "M365-EXO-DMARC")
+		if got.DMARCStatus != tc.wantStatus || f.Status != tc.wantCheck {
+			t.Errorf("%s: got dmarc=%s check=%s, want %s/%s", tc.rec, got.DMARCStatus, f.Status, tc.wantStatus, tc.wantCheck)
+		}
 	}
 }
 

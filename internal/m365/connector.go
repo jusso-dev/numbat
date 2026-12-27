@@ -550,6 +550,9 @@ func someOf(names []string, total int) string {
 }
 
 func dmarcText(d DomainEmailPosture) string {
+	if d.DMARCPolicy == "multiple DMARC records" {
+		return "More than one DMARC record is published, so receiving mail servers ignore DMARC."
+	}
 	if d.DMARCRecord == "" {
 		return "There is no DMARC record, so anyone can send email that seems to come from it."
 	}
@@ -565,6 +568,12 @@ func dmarcText(d DomainEmailPosture) string {
 func spfText(d DomainEmailPosture) string {
 	if strings.TrimSpace(d.SPFRecord) == "" {
 		return "There is no SPF record, so receiving mail servers cannot tell which senders are authorised."
+	}
+	if strings.HasPrefix(d.SPFRecord, "multiple SPF records") {
+		return "More than one SPF record is published, so receiving mail servers ignore SPF."
+	}
+	if strings.HasPrefix(d.SPFRecord, "exceeds 10 DNS lookup limit") {
+		return "SPF " + d.SPFRecord + "."
 	}
 	switch d.SPFStatus {
 	case "pass":

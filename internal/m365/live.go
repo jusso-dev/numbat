@@ -877,18 +877,8 @@ func (c *Connector) emailAuthentication(ctx context.Context, snap *Snapshot, dom
 		if err != nil {
 			return err
 		}
-		post := DomainEmailPosture{Domain: domain, SPFStatus: "fail", DKIMStatus: "fail"}
-		for _, rec := range root {
-			if strings.HasPrefix(strings.ToLower(rec), "v=spf1") {
-				post.SPFRecord = rec
-				switch low := strings.ToLower(rec); {
-				case strings.HasSuffix(strings.TrimSpace(low), "-all"):
-					post.SPFStatus = "pass"
-				case strings.HasSuffix(strings.TrimSpace(low), "~all"):
-					post.SPFStatus = "warn"
-				}
-			}
-		}
+		post := DomainEmailPosture{Domain: domain, DKIMStatus: "fail"}
+		post.SPFStatus, post.SPFRecord = parseSPF(root)
 		var selectors []string
 		for _, sel := range []string{"selector1", "selector2"} {
 			recs, err := c.txt(ctx, sel+"._domainkey."+domain)
@@ -929,34 +919,102 @@ func dkimHasKey(rec string) bool {
 	return false
 }
 
-func parseDMARC(records []string) (status, policy, record string) {
+func parseSPF(records []string) (status, record string) {
+	var spf []string
 	for _, rec := range records {
-		if !strings.HasPrefix(strings.ToLower(strings.ReplaceAll(rec, " ", "")), "v=dmarc1") {
-			continue
+		t := strings.TrimSpace(rec)
+		low := strings.ToLower(t)
+		if low == "v=spf1" || strings.HasPrefix(low, "v=spf1 ") {
+			spf = append(spf, t)
 		}
-		pct, p := 100, ""
-		for _, tag := range strings.Split(rec, ";") {
-			k, v, _ := strings.Cut(strings.TrimSpace(tag), "=")
-			switch strings.ToLower(strings.TrimSpace(k)) {
-			case "p":
-				p = strings.ToLower(strings.TrimSpace(v))
-			case "pct":
-				if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-					pct = n
-				}
+	}
+	if len(spf) == 0 {
+		return "fail", ""
+	}
+	if len(spf) > 1 {
+		return "fail", "multiple SPF records (" + strings.Join(spf, " | ") + ")"
+	}
+	if lookups := spfDNSLookups(spf[0]); lookups > 10 {
+		return "fail", fmt.Sprintf("exceeds 10 DNS lookup limit (%d lookups): %s", lookups, spf[0])
+	}
+	for _, term := range strings.Fields(strings.ToLower(spf[0]))[1:] {
+		switch term {
+		case "-all":
+			return "pass", spf[0]
+		case "~all":
+			return "warn", spf[0]
+		case "all", "+all", "?all":
+			return "fail", spf[0]
+		}
+	}
+	return "fail", spf[0]
+}
+
+// spfDNSLookups counts the direct DNS-querying mechanisms and modifiers in one SPF record.
+func spfDNSLookups(record string) int {
+	fields := strings.Fields(strings.ToLower(record))
+	if len(fields) < 2 {
+		return 0
+	}
+	count := 0
+	for _, term := range fields[1:] {
+		term = strings.TrimLeft(term, "+-~?")
+		switch {
+		case term == "a", term == "mx", term == "ptr",
+			strings.HasPrefix(term, "a:"), strings.HasPrefix(term, "a/"),
+			strings.HasPrefix(term, "mx:"), strings.HasPrefix(term, "mx/"),
+			strings.HasPrefix(term, "ptr:"),
+			strings.HasPrefix(term, "include:"),
+			strings.HasPrefix(term, "exists:"),
+			strings.HasPrefix(term, "redirect="):
+			count++
+		}
+	}
+	return count
+}
+
+func parseDMARC(records []string) (status, policy, record string) {
+	var dmarc []string
+	for _, rec := range records {
+		t := strings.TrimSpace(rec)
+		if first, _, _ := strings.Cut(strings.ToLower(t), ";"); strings.TrimSpace(first) == "v=dmarc1" {
+			dmarc = append(dmarc, t)
+		}
+	}
+	if len(dmarc) == 0 {
+		return DMARCMissing, "none published", ""
+	}
+	if len(dmarc) > 1 {
+		return DMARCMonitor, "multiple DMARC records", strings.Join(dmarc, " | ")
+	}
+	pct, p, sp := 100, "", ""
+	for _, tag := range strings.Split(dmarc[0], ";") {
+		k, v, _ := strings.Cut(strings.TrimSpace(tag), "=")
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "p":
+			p = strings.ToLower(strings.TrimSpace(v))
+		case "sp":
+			sp = strings.ToLower(strings.TrimSpace(v))
+		case "pct":
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+				pct = n
 			}
 		}
-		policy = "p=" + p
-		if pct < 100 {
-			policy += fmt.Sprintf(" for %d%% of mail", pct)
-		}
-		switch {
-		case p == "reject" && pct >= 100:
-			return DMARCEnforced, policy, rec
-		case p == "reject" || p == "quarantine":
-			return DMARCQuarantine, policy, rec
-		}
-		return DMARCMonitor, policy, rec
 	}
-	return DMARCMissing, "none published", ""
+	policy = "p=" + p
+	if sp != "" && sp != p {
+		policy += "; sp=" + sp
+	}
+	if pct < 100 {
+		policy += fmt.Sprintf(" for %d%% of mail", pct)
+	}
+	switch {
+	case p == "reject" && pct >= 100 && (sp == "" || sp == "reject"):
+		return DMARCEnforced, policy, dmarc[0]
+	case p == "reject" && sp == "none":
+		return DMARCMonitor, policy, dmarc[0]
+	case p == "reject" || (p == "quarantine" && sp != "none"):
+		return DMARCQuarantine, policy, dmarc[0]
+	}
+	return DMARCMonitor, policy, dmarc[0]
 }
