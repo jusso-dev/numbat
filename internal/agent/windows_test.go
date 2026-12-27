@@ -1,9 +1,10 @@
 package agent
 
 import (
-	"context"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -61,13 +62,23 @@ function Get-ItemProperty { param($Path, $Name, $ErrorAction)
 }
 `
 
+// runScript runs PowerShell from a file, because Linux does not take a command this long.
+func runScript(t *testing.T, pwsh, script string) ([]byte, error) {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "test.ps1")
+	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return exec.CommandContext(t.Context(), pwsh, "-NoProfile", "-NonInteractive", "-File", file).CombinedOutput()
+}
+
 func TestWindowsInventoryScriptRunsUnderPowerShell(t *testing.T) {
 	pwsh, err := exec.LookPath("pwsh")
 	if err != nil {
 		t.Skip("PowerShell is not installed")
 	}
 	// The administrators section uses ADSI, which only exists on Windows, so it has to fail cleanly here.
-	raw, err := exec.CommandContext(context.Background(), pwsh, "-NoProfile", "-NonInteractive", "-Command", windowsStubs+windowsInventoryScript).CombinedOutput()
+	raw, err := runScript(t, pwsh, windowsStubs+windowsInventoryScript)
 	if err != nil {
 		t.Fatalf("script failed: %v\n%s", err, raw)
 	}
@@ -147,7 +158,7 @@ function Get-ItemProperty { param($Path, $Name, $ErrorAction)
 	for _, c := range cases {
 		script += "$testWindows = '" + c.windows + "'; $testMode = '" + c.mode + "'; $testOthers = '" + c.others + "'; $testForce = '" + c.force + "'\n& {\n" + windowsInventoryScript + "\n}\n'" + separator + "'\n"
 	}
-	raw, err := exec.CommandContext(t.Context(), pwsh, "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput()
+	raw, err := runScript(t, pwsh, script)
 	results := strings.Split(string(raw), separator)
 	if err != nil || len(results) != len(cases)+1 {
 		t.Fatalf("%v, %d results\n%s", err, len(results), raw)
@@ -210,7 +221,7 @@ function Get-WinEvent { param($FilterHashtable, $MaxEvents, $ErrorAction)
 	for _, c := range cases {
 		script += "$set = @{ " + c.settings + " }; $events = '" + c.events + "' -split ' '\n& {\n" + windowsInventoryScript + "\n}\n'" + separator + "'\n"
 	}
-	raw, err := exec.CommandContext(t.Context(), pwsh, "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput()
+	raw, err := runScript(t, pwsh, script)
 	results := strings.Split(string(raw), separator)
 	if err != nil || len(results) != len(cases)+1 {
 		t.Fatalf("%v, %d results\n%s", err, len(results), raw)
@@ -310,7 +321,7 @@ function Get-ItemProperty { param($Path, $Name, $ErrorAction)
 `
 	run := func(before string) map[string]string {
 		t.Helper()
-		raw, err := exec.CommandContext(t.Context(), pwsh, "-NoProfile", "-NonInteractive", "-Command", script+before+windowsInventoryScript).CombinedOutput()
+		raw, err := runScript(t, pwsh, script+before+windowsInventoryScript)
 		snap := &protocol.TelemetrySnapshot{OS: "windows"}
 		if err != nil || ParseWindowsInventory(string(raw), snap) != nil {
 			t.Fatalf("%v\n%s", err, raw)
