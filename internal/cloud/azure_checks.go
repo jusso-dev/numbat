@@ -378,6 +378,15 @@ var (
 	aksAutoUpgrade = Check{ID: "AZ-AKS-AUTO-UPGRADE", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters turn on an automatic upgrade channel", Problem: "AKS clusters have automatic upgrades turned off",
 		Why: "Without an automatic upgrade channel, clusters fall behind on Kubernetes security patches and node image fixes.",
 		Fix: "Set autoUpgradeProfile.upgradeChannel to patch, stable, rapid or node-image on the AKS cluster.", Learn: "https://learn.microsoft.com/azure/aks/auto-upgrade-cluster"}
+	logicAppTriggers = Check{ID: "AZ-LOGICAPP-TRIGGERS", Service: Azure, Area: "Automation", Severity: "high", Title: "Logic App HTTP triggers restrict allowed caller IP addresses", Problem: "Logic App HTTP triggers accept requests from any or broad internet addresses",
+		Why: "An unrestricted HTTP trigger endpoint lets anyone on the internet who learns or guesses the URL invoke the workflow.",
+		Fix: "In the Logic App, under Workflow settings, restrict Trigger access control to specific IP ranges or Only other Logic Apps.", Learn: "https://learn.microsoft.com/azure/logic-apps/logic-apps-securing-a-logic-app"}
+	aksWorkloadIdentity = Check{ID: "AZ-AKS-WORKLOAD-IDENTITY", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters enable OIDC issuer and Entra Workload Identity", Problem: "AKS clusters do not enable OIDC issuer and Microsoft Entra Workload Identity",
+		Why: "Without OIDC issuer and Workload Identity, pods fall back to shared secrets or broad node identities to reach Azure resources.",
+		Fix: "Enable oidcIssuerProfile.enabled and securityProfile.workloadIdentity.enabled on the AKS cluster, then move workloads to federated identities.", Learn: "https://learn.microsoft.com/azure/aks/workload-identity-overview"}
+	aksDefenderSensor = Check{ID: "AZ-AKS-DEFENDER", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters enable the Microsoft Defender threat detection sensor", Problem: "AKS clusters do not enable the Microsoft Defender threat detection sensor",
+		Why: "Without the cluster security monitoring sensor enabled, suspicious pod execution, container escapes and Kubernetes API abuse are not detected at runtime.",
+		Fix: "Enable securityProfile.defender.securityMonitoring.enabled on the AKS cluster and connect it to a Log Analytics workspace.", Learn: "https://learn.microsoft.com/azure/defender-for-cloud/defender-for-containers-enable"}
 
 	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps, API Management and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",

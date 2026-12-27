@@ -79,7 +79,7 @@ var azureAreas = []azureArea{
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
 		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess), exportPolicy = tostring(properties.policies.exportPolicy.status)"},
 	{"AKS clusters", "resources | where type =~ 'microsoft.containerservice/managedclusters' | project " + thisResource +
-		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges, netPolicy = tostring(properties.networkProfile.networkPolicy), azurePolicy = properties.addonProfiles.azurepolicy.enabled, aadManaged = properties.aadProfile.managed, azureRBAC = properties.aadProfile.enableAzureRBAC, upgradeChannel = tostring(properties.autoUpgradeProfile.upgradeChannel)"},
+		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges, netPolicy = tostring(properties.networkProfile.networkPolicy), azurePolicy = properties.addonProfiles.azurepolicy.enabled, aadManaged = properties.aadProfile.managed, azureRBAC = properties.aadProfile.enableAzureRBAC, upgradeChannel = tostring(properties.autoUpgradeProfile.upgradeChannel), oidcEnabled = properties.oidcIssuerProfile.enabled, workloadIdentity = properties.securityProfile.workloadIdentity.enabled, defenderSensor = properties.securityProfile.defender.securityMonitoring.enabled"},
 	{"Container Apps", "resources | where type =~ 'microsoft.app/containerapps' | project " + thisResource +
 		", hasIngress = isnotnull(properties.configuration.ingress), allowInsecure = properties.configuration.ingress.allowInsecure"},
 	{"Container Apps environments", "resources | where type =~ 'microsoft.app/managedenvironments' | project " + thisResource +
@@ -90,6 +90,8 @@ var azureAreas = []azureArea{
 		", network = tostring(properties.publicNetworkAccess)"},
 	{"Automation accounts", "resources | where type =~ 'microsoft.automation/automationaccounts' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, publicAccess = properties.publicNetworkAccess"},
+	{"Logic Apps", "resources | where type =~ 'microsoft.logic/workflows' | project " + thisResource +
+		", workflowState = tostring(properties.state), triggerAccess = properties.accessControl.triggers, workflowTriggers = properties.definition.triggers"},
 	{"AI services", "resources | where type =~ 'microsoft.cognitiveservices/accounts' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"Bot services", "resources | where type =~ 'microsoft.botservice/botservices' | project " + thisResource +
@@ -150,51 +152,57 @@ type azureRow struct {
 	Group        string `json:"group"`
 	Subscription string `json:"subscription"`
 
-	Public              *bool    `json:"public"`
-	HTTPS               *bool    `json:"https"`
-	Keys                *bool    `json:"keys"`
-	CrossTenant         *bool    `json:"crossTenant"`
-	OAuthDefault        *bool    `json:"oauthDefault"`
-	HNSEnabled          *bool    `json:"hnsEnabled"`
-	SFTPEnabled         *bool    `json:"sftpEnabled"`
-	LocalUserEnabled    *bool    `json:"localUserEnabled"`
-	BackupRetentionDays *int     `json:"backupRetentionDays"`
-	ExportPolicy        string   `json:"exportPolicy"`
-	Purge               *bool    `json:"purge"`
-	SoftDelete          *bool    `json:"softDelete"`
-	RBAC                *bool    `json:"rbac"`
-	Entra               *bool    `json:"entra"`
-	PublicDataEndpoint  *bool    `json:"publicDataEndpoint"`
-	APIKey              string   `json:"apiKey"`
-	EntraOnly           *bool    `json:"entraOnly"`
-	AuthModes           []string `json:"authModes"`
-	RetentionDays       *int     `json:"retentionDays"`
-	NoPublicIP          *bool    `json:"noPublicIP"`
-	DiskEncryption      *bool    `json:"diskEncryption"`
-	DisableLocalAuth    *bool    `json:"disableLocalAuth"`
-	DisableMetaWrite    *bool    `json:"disableMetaWrite"`
-	AzurePolicy         *bool    `json:"azurePolicy"`
-	DataAccessAuthMode  string   `json:"dataAccessAuthMode"`
-	AADManaged          *bool    `json:"aadManaged"`
-	AzureRBAC           *bool    `json:"azureRBAC"`
-	UpgradeChannel      string   `json:"upgradeChannel"`
-	Anonymous           *bool    `json:"anonymous"`
-	Admin               *bool    `json:"admin"`
-	HasIngress          *bool    `json:"hasIngress"`
-	AllowInsecure       *bool    `json:"allowInsecure"`
-	RemoteDebug         *bool    `json:"remoteDebug"`
-	PublicAccess        *bool    `json:"publicAccess"`
-	TLS                 string   `json:"tls"`
-	ScmTLS              string   `json:"scmTls"`
-	FTPS                string   `json:"ftps"`
-	NetPolicy           string   `json:"netPolicy"`
-	Network             string   `json:"network"`
-	QueryNetwork        string   `json:"queryNetwork"`
-	ManagedNetwork      string   `json:"managedNetwork"`
-	Fallback            string   `json:"fallback"`
-	ResourceType        string   `json:"resourceType"`
-	PGEntraAuth         string   `json:"pgEntraAuth"`
-	PGPasswordAuth      string   `json:"pgPasswordAuth"`
+	Public              *bool                        `json:"public"`
+	HTTPS               *bool                        `json:"https"`
+	Keys                *bool                        `json:"keys"`
+	CrossTenant         *bool                        `json:"crossTenant"`
+	OAuthDefault        *bool                        `json:"oauthDefault"`
+	HNSEnabled          *bool                        `json:"hnsEnabled"`
+	SFTPEnabled         *bool                        `json:"sftpEnabled"`
+	LocalUserEnabled    *bool                        `json:"localUserEnabled"`
+	BackupRetentionDays *int                         `json:"backupRetentionDays"`
+	ExportPolicy        string                       `json:"exportPolicy"`
+	Purge               *bool                        `json:"purge"`
+	SoftDelete          *bool                        `json:"softDelete"`
+	RBAC                *bool                        `json:"rbac"`
+	Entra               *bool                        `json:"entra"`
+	PublicDataEndpoint  *bool                        `json:"publicDataEndpoint"`
+	APIKey              string                       `json:"apiKey"`
+	EntraOnly           *bool                        `json:"entraOnly"`
+	AuthModes           []string                     `json:"authModes"`
+	RetentionDays       *int                         `json:"retentionDays"`
+	NoPublicIP          *bool                        `json:"noPublicIP"`
+	DiskEncryption      *bool                        `json:"diskEncryption"`
+	DisableLocalAuth    *bool                        `json:"disableLocalAuth"`
+	DisableMetaWrite    *bool                        `json:"disableMetaWrite"`
+	AzurePolicy         *bool                        `json:"azurePolicy"`
+	DataAccessAuthMode  string                       `json:"dataAccessAuthMode"`
+	AADManaged          *bool                        `json:"aadManaged"`
+	AzureRBAC           *bool                        `json:"azureRBAC"`
+	UpgradeChannel      string                       `json:"upgradeChannel"`
+	OIDCEnabled         *bool                        `json:"oidcEnabled"`
+	WorkloadIdentity    *bool                        `json:"workloadIdentity"`
+	DefenderSensor      *bool                        `json:"defenderSensor"`
+	WorkflowState       string                       `json:"workflowState"`
+	TriggerAccess       *azureLogicTriggerAccess     `json:"triggerAccess"`
+	WorkflowTriggers    map[string]azureLogicTrigger `json:"workflowTriggers"`
+	Anonymous           *bool                        `json:"anonymous"`
+	Admin               *bool                        `json:"admin"`
+	HasIngress          *bool                        `json:"hasIngress"`
+	AllowInsecure       *bool                        `json:"allowInsecure"`
+	RemoteDebug         *bool                        `json:"remoteDebug"`
+	PublicAccess        *bool                        `json:"publicAccess"`
+	TLS                 string                       `json:"tls"`
+	ScmTLS              string                       `json:"scmTls"`
+	FTPS                string                       `json:"ftps"`
+	NetPolicy           string                       `json:"netPolicy"`
+	Network             string                       `json:"network"`
+	QueryNetwork        string                       `json:"queryNetwork"`
+	ManagedNetwork      string                       `json:"managedNetwork"`
+	Fallback            string                       `json:"fallback"`
+	ResourceType        string                       `json:"resourceType"`
+	PGEntraAuth         string                       `json:"pgEntraAuth"`
+	PGPasswordAuth      string                       `json:"pgPasswordAuth"`
 
 	HostEncryption      *bool             `json:"hostEncryption"`
 	SecurityType        string            `json:"securityType"`
@@ -259,6 +267,17 @@ type azureSubnet struct {
 			ID string `json:"id"`
 		} `json:"networkSecurityGroup"`
 	} `json:"properties"`
+}
+
+type azureLogicTriggerAccess struct {
+	AllowedCallerIPAddresses *[]struct {
+		AddressRange string `json:"addressRange"`
+	} `json:"allowedCallerIpAddresses"`
+}
+
+type azureLogicTrigger struct {
+	Type string `json:"type"`
+	Kind string `json:"kind"`
 }
 
 type azureRule struct {
@@ -786,6 +805,18 @@ func (d *azureData) findings() []Finding {
 		look(aksAutoUpgrade, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.UpgradeChannel, []string{"patch", "stable", "rapid", "node-image"}, []string{"none"}, r)
 		}),
+		look(aksWorkloadIdentity, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			if (r.OIDCEnabled != nil && !*r.OIDCEnabled) || (r.WorkloadIdentity != nil && !*r.WorkloadIdentity) {
+				return wrong, d.at(r, "OIDC issuer or Entra Workload Identity is disabled")
+			}
+			if r.OIDCEnabled != nil && *r.OIDCEnabled && r.WorkloadIdentity != nil && *r.WorkloadIdentity {
+				return good, Resource{}
+			}
+			return unsure, d.at(r, "")
+		}),
+		look(aksDefenderSensor, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DefenderSensor, true, unsure, r, "Microsoft Defender threat detection sensor is disabled")
+		}),
 		look(webHTTPS, "web app", "web apps", func(r azureRow) (verdict, Resource) { return d.must(r.HTTPS, true, unsure, r, "") }),
 		look(webTLS, "web app", "web apps", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1"}, r)
@@ -813,6 +844,42 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(automationNetwork, "Automation account", "Automation accounts", func(r azureRow) (verdict, Resource) {
 			return d.must(r.PublicAccess, false, unsure, r, "Public network access is enabled")
+		}),
+		look(logicAppTriggers, "Logic App", "Logic Apps", func(r azureRow) (verdict, Resource) {
+			state := strings.TrimSpace(r.WorkflowState)
+			if strings.EqualFold(state, "Disabled") {
+				return good, Resource{}
+			}
+			if state != "" && !strings.EqualFold(state, "Enabled") {
+				return unsure, d.at(r, state)
+			}
+			hasHTTP, triggersKnown := logicAppHasHTTPTrigger(r.WorkflowTriggers)
+			if triggersKnown && !hasHTTP {
+				return good, Resource{}
+			}
+			if r.TriggerAccess != nil && r.TriggerAccess.AllowedCallerIPAddresses != nil {
+				ranges := *r.TriggerAccess.AllowedCallerIPAddresses
+				if len(ranges) == 0 {
+					return good, Resource{}
+				}
+				hasUnknown := false
+				for _, entry := range ranges {
+					switch classifyLogicIPRange(entry.AddressRange) {
+					case wrong:
+						return wrong, d.at(r, "Trigger IP restrictions allow all or broad internet addresses")
+					case unsure:
+						hasUnknown = true
+					}
+				}
+				if hasUnknown {
+					return unsure, d.at(r, "Trigger IP restrictions contain an unrecognised address range")
+				}
+				return good, Resource{}
+			}
+			if triggersKnown && hasHTTP {
+				return wrong, d.at(r, "HTTP trigger accepts requests from any IP address")
+			}
+			return unsure, d.at(r, "Trigger definition and access control were not returned")
 		}),
 		look(aiAuth, "AI services account", "AI services", func(r azureRow) (verdict, Resource) {
 			return d.must(r.DisableLocalAuth, true, unsure, r, "Local API key authentication is enabled")
@@ -1114,6 +1181,70 @@ func sqlRuleParentServerID(ruleID string) string {
 		return ""
 	}
 	return strings.TrimRight(parent, "/")
+}
+
+func logicAppHasHTTPTrigger(triggers map[string]azureLogicTrigger) (hasHTTP, known bool) {
+	if triggers == nil {
+		return false, false
+	}
+	for _, trig := range triggers {
+		switch strings.ToLower(strings.TrimSpace(trig.Type)) {
+		case "request", "manual", "httpwebhook":
+			return true, true
+		}
+	}
+	return false, true
+}
+
+func classifyLogicIPRange(raw string) verdict {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return unsure
+	}
+	if s == "*" || strings.EqualFold(s, "any") {
+		return wrong
+	}
+	if left, right, isRange := strings.Cut(s, "-"); isRange {
+		start, err1 := netip.ParseAddr(strings.TrimSpace(left))
+		end, err2 := netip.ParseAddr(strings.TrimSpace(right))
+		if err1 != nil || err2 != nil {
+			return unsure
+		}
+		start, end = start.Unmap(), end.Unmap()
+		if start.Is4() != end.Is4() {
+			return unsure
+		}
+		if start.Is4() {
+			a, b := start.As4(), end.As4()
+			s32 := uint32(a[0])<<24 | uint32(a[1])<<16 | uint32(a[2])<<8 | uint32(a[3])
+			e32 := uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])
+			if e32 < s32 {
+				return unsure
+			}
+			if uint64(e32)-uint64(s32)+1 > (1 << 24) {
+				return wrong
+			}
+			return good
+		}
+		if end.Less(start) {
+			return unsure
+		}
+		a, b := start.As16(), end.As16()
+		if a[0] != b[0] || a[1] != b[1] {
+			return wrong
+		}
+		return good
+	}
+	if p, err := netip.ParsePrefix(s); err == nil {
+		if (p.Addr().Is4() && p.Bits() < 8) || (p.Addr().Is6() && p.Bits() < 16) {
+			return wrong
+		}
+		return good
+	}
+	if _, err := netip.ParseAddr(s); err == nil {
+		return good
+	}
+	return unsure
 }
 
 func (d *azureData) trustedLaunch(r azureRow) (verdict, Resource) {

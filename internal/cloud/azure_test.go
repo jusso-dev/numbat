@@ -1670,3 +1670,75 @@ func TestAzureDiskEntraAuthAndAKSRBACUpgradeChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureLogicAppTriggersAndAKSWorkloadDefenderChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.logic/workflows"] = strings.Join([]string{
+		`{"name":"la-disabled","group":"rg1","subscription":"s1","workflowState":"Disabled","workflowTriggers":{"manual":{"type":"Request","kind":"Http"}}}`,
+		`{"name":"la-timer","group":"rg1","subscription":"s1","workflowState":"Enabled","workflowTriggers":{"tick":{"type":"Recurrence"}}}`,
+		`{"name":"la-only-apps","group":"rg1","subscription":"s1","workflowState":"Enabled","workflowTriggers":{"manual":{"type":"Request","kind":"Http"}},"triggerAccess":{"allowedCallerIpAddresses":[]}}`,
+		`{"name":"la-narrow","group":"rg1","subscription":"s1","workflowState":"Enabled","workflowTriggers":{"manual":{"type":"Request","kind":"Http"}},"triggerAccess":{"allowedCallerIpAddresses":[{"addressRange":"203.0.113.0/24"},{"addressRange":"192.0.2.1-192.0.2.20"}]}}`,
+		`{"name":"la-open-missing","group":"rg1","subscription":"s1","workflowState":"Enabled","workflowTriggers":{"manual":{"type":"Request","kind":"Http"}}}`,
+		`{"name":"la-open-cidr","group":"rg1","subscription":"s1","workflowState":"Enabled","workflowTriggers":{"manual":{"type":"Request","kind":"Http"}},"triggerAccess":{"allowedCallerIpAddresses":[{"addressRange":"0.0.0.0/0"}]}}`,
+		`{"name":"la-open-range","group":"rg1","subscription":"s1","workflowState":"Enabled","workflowTriggers":{"manual":{"type":"Request","kind":"Http"}},"triggerAccess":{"allowedCallerIpAddresses":[{"addressRange":"0.0.0.0-255.255.255.255"}]}}`,
+		`{"name":"la-bad-range","group":"rg1","subscription":"s1","workflowState":"Enabled","workflowTriggers":{"manual":{"type":"Request","kind":"Http"}},"triggerAccess":{"allowedCallerIpAddresses":[{"addressRange":"not-an-ip"}]}}`,
+		`{"name":"la-blank","group":"rg1","subscription":"s1","workflowState":"Enabled"}`,
+	}, ",")
+	f.rows["microsoft.containerservice/managedclusters"] = strings.Join([]string{
+		`{"name":"aks-ok","group":"rg1","subscription":"s1","oidcEnabled":true,"workloadIdentity":true,"defenderSensor":true}`,
+		`{"name":"aks-no-oidc","group":"rg1","subscription":"s1","oidcEnabled":false,"workloadIdentity":true,"defenderSensor":true}`,
+		`{"name":"aks-no-wi","group":"rg1","subscription":"s1","oidcEnabled":true,"workloadIdentity":false,"defenderSensor":false}`,
+		`{"name":"aks-partial","group":"rg1","subscription":"s1","oidcEnabled":true}`,
+		`{"name":"aks-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, logicAppTriggers.ID); got.Status != Fail || got.WrongTotal != 3 || got.UnsureTotal != 2 {
+		t.Errorf("%s: unexpected finding %+v", logicAppTriggers.ID, got)
+	}
+	if got := result(t, snap, aksWorkloadIdentity.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 2 {
+		t.Errorf("%s: unexpected finding %+v", aksWorkloadIdentity.ID, got)
+	}
+	if got := result(t, snap, aksDefenderSensor.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "aks-no-wi" || got.UnsureTotal != 2 {
+		t.Errorf("%s: unexpected finding %+v", aksDefenderSensor.ID, got)
+	}
+
+	// All passing configurations pass cleanly.
+	fPass := newFakeAzure(t)
+	fPass.rows["microsoft.logic/workflows"] = strings.Join([]string{
+		`{"name":"la-only-apps","group":"rg1","subscription":"s1","workflowState":"Enabled","workflowTriggers":{"manual":{"type":"Request","kind":"Http"}},"triggerAccess":{"allowedCallerIpAddresses":[]}}`,
+		`{"name":"la-narrow","group":"rg1","subscription":"s1","workflowState":"Enabled","workflowTriggers":{"manual":{"type":"Request","kind":"Http"}},"triggerAccess":{"allowedCallerIpAddresses":[{"addressRange":"203.0.113.0/24"},{"addressRange":"192.0.2.1-192.0.2.20"}]}}`,
+	}, ",")
+	fPass.rows["microsoft.containerservice/managedclusters"] = `{"name":"aks-ok","group":"rg1","subscription":"s1","oidcEnabled":true,"workloadIdentity":true,"defenderSensor":true}`
+	snapPass, err := fPass.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{logicAppTriggers.ID, aksWorkloadIdentity.ID, aksDefenderSensor.ID} {
+		if got := result(t, snapPass, id); got.Status != Pass {
+			t.Errorf("%s: expected pass, got %+v", id, got)
+		}
+	}
+
+	// 403 on Logic Apps and AKS reports NotKnown and populates snap.Unread.
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.logic/workflows"] = http.StatusForbidden
+	fFail.fails["microsoft.containerservice/managedclusters"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{logicAppTriggers.ID, aksWorkloadIdentity.ID, aksDefenderSensor.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s on 403: got %s, want not_known", id, got.Status)
+		}
+	}
+	for _, area := range []string{"Logic Apps", "AKS clusters"} {
+		if snapFail.Unread[area] == "" {
+			t.Errorf("expected snap.Unread[%q] on 403", area)
+		}
+	}
+}

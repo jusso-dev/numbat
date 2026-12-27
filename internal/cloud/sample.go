@@ -95,15 +95,27 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Event Grid":                   {{Name: "egt-civic-events", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"Event Grid namespaces":        {{Name: "egns-civic-events", Group: "rg-shared", Subscription: prod, Network: "Disabled"}},
 			"container registries":         {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false), Network: "Disabled", ExportPolicy: "disabled"}},
-			"AKS clusters":                 {{Name: "aks-civic-prod", Group: "rg-shared", Subscription: prod, RBAC: yes(true), DisableLocalAuth: yes(true), PrivateCluster: yes(true), NetPolicy: "cilium", AzurePolicy: yes(true), AADManaged: yes(true), AzureRBAC: yes(true), UpgradeChannel: "stable"}},
+			"AKS clusters":                 {{Name: "aks-civic-prod", Group: "rg-shared", Subscription: prod, RBAC: yes(true), DisableLocalAuth: yes(true), PrivateCluster: yes(true), NetPolicy: "cilium", AzurePolicy: yes(true), AADManaged: yes(true), AzureRBAC: yes(true), UpgradeChannel: "stable", OIDCEnabled: yes(true), WorkloadIdentity: yes(true), DefenderSensor: yes(true)}},
 			"Container Apps":               {{Name: "ca-citizen-api", Group: "rg-web", Subscription: prod, HasIngress: yes(true), AllowInsecure: yes(false)}},
 			"Container Apps environments":  {{Name: "cae-civic-prod", Group: "rg-web", Subscription: prod, Network: "Disabled"}},
 			"web apps": {
 				{Name: "citizen-portal", Group: "rg-web", Subscription: prod, HTTPS: yes(true), TLS: "1.2", ScmTLS: "1.2", FTPS: "Disabled", RemoteDebug: yes(false)},
 				{Name: "forms-preview", Group: "rg-dev", Subscription: dev, HTTPS: yes(true), TLS: "1.2", ScmTLS: "1.2", FTPS: "FtpsOnly", RemoteDebug: yes(false)},
 			},
-			"Static Web Apps":             {{Name: "stapp-civic-intranet", Group: "rg-web", Subscription: prod, Network: "Disabled"}},
-			"Automation accounts":         {{Name: "aa-civic-ops", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), PublicAccess: yes(false)}},
+			"Static Web Apps":     {{Name: "stapp-civic-intranet", Group: "rg-web", Subscription: prod, Network: "Disabled"}},
+			"Automation accounts": {{Name: "aa-civic-ops", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), PublicAccess: yes(false)}},
+			"Logic Apps": {{
+				Name:             "la-civic-alerts",
+				Group:            "rg-shared",
+				Subscription:     prod,
+				WorkflowState:    "Enabled",
+				WorkflowTriggers: map[string]azureLogicTrigger{"manual": {Type: "Request", Kind: "Http"}},
+				TriggerAccess: &azureLogicTriggerAccess{
+					AllowedCallerIPAddresses: &[]struct {
+						AddressRange string `json:"addressRange"`
+					}{{AddressRange: "203.0.113.0/24"}},
+				},
+			}},
 			"AI services":                 {{Name: "oai-civic-assistant", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"Bot services":                {{Name: "bot-civic-helpdesk", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"AI Search services":          {{Name: "srch-civic-docs", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
