@@ -915,6 +915,29 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
           </div>
 
           <div>
+            <h4 className="text-sm font-semibold text-ink">Tenant-wide OAuth delegated grants</h4>
+            {!isCovered(snap.coverage, 'oauth_grants') ? (
+              <NotRead coverage={snap.coverage} area="oauth_grants" />
+            ) : (snap.oauth_grants?.risky_grants?.length ?? 0) === 0 ? (
+              <p className="mt-2 text-sm text-ink-2">No non-Microsoft tenant-wide OAuth grants hold high-risk scopes.</p>
+            ) : (
+              <Table head={['Application', 'High-risk scopes']}>
+                {snap.oauth_grants!.risky_grants!.map((g) => (
+                  <tr key={g.client_id}>
+                    <td className="text-ink">
+                      {g.display_name}
+                      {g.unknown_client && <span className={`block text-xs ${warn}`}>Service principal not resolved</span>}
+                    </td>
+                    <td data-label="High-risk scopes">
+                      <span className={bad}>{g.high_risk_scopes.join(', ')}</span>
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+
+          <div>
             <h4 className="text-sm font-semibold text-ink">Device registration and LAPS</h4>
             {!isCovered(snap.coverage, 'device_registration_policy') ? (
               <NotRead coverage={snap.coverage} area="device_registration_policy" />

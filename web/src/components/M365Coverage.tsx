@@ -24,6 +24,7 @@ const AREA_LABEL: Record<M365Area, string> = {
   defender_sensors: 'Defender sensor health',
   defender_alerts: 'Defender active alerts',
   app_credentials: 'App secrets and permissions',
+  oauth_grants: 'Tenant-wide OAuth grants',
 }
 
 /** Older snapshots have no coverage, and nothing can be claimed about them. */

@@ -1659,6 +1659,59 @@ describe('M365Page', () => {
     expect(screen.getByText(/Grant Policy\.Read\.All\./)).toBeInTheDocument()
   })
 
+  it('shows clean message when no non-Microsoft tenant-wide OAuth grants hold high-risk scopes', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, oauth_grants: ok },
+      oauth_grants: { total_all_principals_grants: 3, risky_grants: [] },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByRole('heading', { name: 'Tenant-wide OAuth delegated grants' })).toBeInTheDocument()
+    expect(screen.getByText('No non-Microsoft tenant-wide OAuth grants hold high-risk scopes.')).toBeInTheDocument()
+  })
+
+  it('shows risky tenant-wide OAuth grants with red scopes and unresolved warning', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, oauth_grants: ok },
+      oauth_grants: {
+        total_all_principals_grants: 4,
+        risky_grants: [
+          {
+            client_id: 'sp-1',
+            app_id: 'app-1',
+            display_name: 'Vendor Sync',
+            high_risk_scopes: ['Mail.ReadWrite', 'Files.ReadWrite.All'],
+          },
+          {
+            client_id: 'sp-orphan',
+            display_name: 'sp-orphan',
+            high_risk_scopes: ['Directory.ReadWrite.All'],
+            unknown_client: true,
+          },
+        ],
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    const vendorRow = screen.getByRole('row', { name: /Vendor Sync/ })
+    expect(within(vendorRow).getByText('Mail.ReadWrite, Files.ReadWrite.All')).toHaveClass('text-critical')
+    const orphanRow = screen.getByRole('row', { name: /sp-orphan/ })
+    expect(within(orphanRow).getByText('Service principal not resolved')).toBeInTheDocument()
+    expect(within(orphanRow).getByText('Directory.ReadWrite.All')).toHaveClass('text-critical')
+  })
+
+  it('shows NotRead when oauth_grants was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, oauth_grants: { status: 'no_permission', detail: 'Grant Directory.Read.All.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByText(/Grant Directory\.Read\.All\./)).toBeInTheDocument()
+  })
+
   it('exports Microsoft 365 checks CSV from page actions', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:m365')
     URL.revokeObjectURL = vi.fn()

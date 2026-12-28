@@ -61,6 +61,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"pimPolicySummary":          pimPolicySummary,
 	"appManagementSummary":      appManagementSummary,
 	"appCertificateSummary":     appCertificateSummary,
+	"oauthGrantsSummary":        oauthGrantsSummary,
 	"deviceRegistrationSummary": deviceRegistrationSummary,
 	"crossTenantSummary":        crossTenantSummary,
 	"weakMethodSummary":         weakMethodSummary,
@@ -396,6 +397,17 @@ func appCertificateSummary(a m365.AppManagementSummary) string {
 		return "enabled, unrecognised certificate settings"
 	}
 	return "enabled without certificate restrictions"
+}
+
+func oauthGrantsSummary(og m365.OAuthGrantsSummary) string {
+	if len(og.RiskyGrants) > 0 {
+		names := make([]string, 0, len(og.RiskyGrants))
+		for _, g := range og.RiskyGrants {
+			names = append(names, fmt.Sprintf("%s (%s)", g.DisplayName, strings.Join(g.HighRiskScopes, ", ")))
+		}
+		return fmt.Sprintf("risky grants on %s", strings.Join(names, "; "))
+	}
+	return fmt.Sprintf("no risky non-Microsoft grants (%s checked)", choose(og.TotalAllPrincipalsGrants, "1 tenant-wide grant", fmt.Sprintf("%d tenant-wide grants", og.TotalAllPrincipalsGrants)))
 }
 
 func deviceRegistrationSummary(d m365.DeviceRegistrationSummary) string {

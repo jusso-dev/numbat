@@ -1051,6 +1051,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-INTUNE-CHECKIN-THRESHOLD":  "pass",
 		"M365-ENTRA-PASSWORD-EXPIRY":     "pass",
 		"M365-CA-NAMED-LOCATIONS-BROAD":  "pass",
+		"M365-ENTRA-OAUTH-RISKY-GRANTS":  "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -1061,8 +1062,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 71 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 71", failed, total)
+	if failed != 19 || total != 72 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 72", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -2017,6 +2018,68 @@ func TestNamedLocationsChecks(t *testing.T) {
 		}
 		if f := finding(snap, "M365-CA-NAMED-LOCATIONS-BROAD"); f.Status != "not_assessed" {
 			t.Fatalf("expected not_assessed on 403, got %+v", f)
+		}
+	})
+}
+
+func TestOAuthGrantsChecks(t *testing.T) {
+	const (
+		grantsPath = graph1 + "oauth2PermissionGrants"
+		spsPath    = graph1 + "servicePrincipals"
+	)
+	const msTenant = "f8cdef31-a31e-4b4a-93e4-5f571e91255a"
+
+	t.Run("third-party AllPrincipals high-risk scope fails", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			grantsPath: `{"value":[{"id":"g1","clientId":"sp-3p","consentType":"AllPrincipals","scope":"openid Mail.ReadWrite User.Read"}]}`,
+			spsPath:    `{"value":[{"id":"sp-3p","appId":"app-3p","displayName":"Vendor Sync","appOwnerOrganizationId":"11111111-1111-1111-1111-111111111111"}]}`,
+		}, nil)
+		f := finding(snap, "M365-ENTRA-OAUTH-RISKY-GRANTS")
+		if f.Status != "fail" || !strings.Contains(f.CurrentValue, "Vendor Sync") || !strings.Contains(f.CurrentValue, "Mail.ReadWrite") {
+			t.Fatalf("unexpected finding: %+v", f)
+		}
+		if len(snap.OAuthGrants.RiskyGrants) != 1 || snap.OAuthGrants.RiskyGrants[0].UnknownClient {
+			t.Fatalf("unexpected risky grants: %+v", snap.OAuthGrants)
+		}
+	})
+
+	t.Run("Microsoft first-party, single-user consent and benign scopes pass", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			grantsPath: `{"value":[
+				{"id":"g1","clientId":"sp-ms","consentType":"AllPrincipals","scope":"Mail.ReadWrite Directory.ReadWrite.All"},
+				{"id":"g2","clientId":"sp-user","consentType":"Principal","scope":"Mail.ReadWrite"},
+				{"id":"g3","clientId":"sp-benign","consentType":"AllPrincipals","scope":"openid profile User.Read"}
+			]}`,
+			spsPath: `{"value":[
+				{"id":"sp-ms","appId":"app-ms","displayName":"Microsoft Graph Command Line Tools","appOwnerOrganizationId":"` + msTenant + `"},
+				{"id":"sp-user","appId":"app-user","displayName":"Personal Mail App","appOwnerOrganizationId":"22222222-2222-2222-2222-222222222222"},
+				{"id":"sp-benign","appId":"app-benign","displayName":"Directory Reader Lite","appOwnerOrganizationId":"33333333-3333-3333-3333-333333333333"}
+			]}`,
+		}, nil)
+		f := finding(snap, "M365-ENTRA-OAUTH-RISKY-GRANTS")
+		if f.Status != "pass" || snap.OAuthGrants.TotalAllPrincipalsGrants != 2 || len(snap.OAuthGrants.RiskyGrants) != 0 {
+			t.Fatalf("unexpected finding/summary: %+v %+v", f, snap.OAuthGrants)
+		}
+	})
+
+	t.Run("unresolved clientId fails closed with UnknownClient", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			grantsPath: `{"value":[{"id":"g1","clientId":"sp-orphan","consentType":"AllPrincipals","scope":"Files.ReadWrite.All"}]}`,
+			spsPath:    `{"value":[]}`,
+		}, nil)
+		f := finding(snap, "M365-ENTRA-OAUTH-RISKY-GRANTS")
+		if f.Status != "fail" || len(snap.OAuthGrants.RiskyGrants) != 1 || !snap.OAuthGrants.RiskyGrants[0].UnknownClient || snap.OAuthGrants.RiskyGrants[0].DisplayName != "sp-orphan" {
+			t.Fatalf("expected fail with UnknownClient=true: %+v %+v", f, snap.OAuthGrants)
+		}
+	})
+
+	t.Run("403 returns no_permission and not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{grantsPath: ""}, nil)
+		if st := snap.Coverage[AreaOAuthGrants]; st.Status != AreaNoPermission || !strings.Contains(st.Detail, "Directory.Read.All") {
+			t.Fatalf("unexpected coverage: %+v", st)
+		}
+		if f := finding(snap, "M365-ENTRA-OAUTH-RISKY-GRANTS"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Directory.Read.All") {
+			t.Fatalf("expected not_assessed mentioning Directory.Read.All, got %+v", f)
 		}
 	})
 }

@@ -40,6 +40,7 @@ type Snapshot struct {
 	SharePoint         SharePointSummary         `json:"sharepoint"`
 	ExchangeEmail      ExchangeEmailSummary      `json:"exchange_email"`
 	ServicePrincipals  []ServicePrincipalRisk    `json:"service_principals,omitempty"`
+	OAuthGrants        OAuthGrantsSummary        `json:"oauth_grants"`
 	Findings           []M365Finding             `json:"findings"`
 }
 
@@ -75,13 +76,14 @@ const (
 	AreaCrossTenant        = "cross_tenant_access"
 	AreaSharePoint         = "sharepoint_settings"
 	AreaAppCredentials     = "app_credentials"
+	AreaOAuthGrants        = "oauth_grants"
 )
 
 // AllAreas lists every area in display order.
 var AllAreas = []string{
 	AreaSecureScore, AreaIntune, AreaIntuneSettings, AreaConditionalAccess, AreaNamedLocations, AreaSecurityDefaults, AreaMFA, AreaPrivilegedRoles, AreaPIMPolicy,
 	AreaEntraPolicies, AreaDomains, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaSharePoint, AreaEmailAuth, AreaExchange,
-	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaAppCredentials,
+	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaAppCredentials, AreaOAuthGrants,
 }
 
 // Area outcomes.
@@ -235,7 +237,11 @@ func (s *Snapshot) withoutNils() *Snapshot {
 	fill(&s.AuthMethods.WeakMethodsAllUsers)
 	fill(&s.ExchangeEmail.Domains)
 	fill(&s.ServicePrincipals)
+	fill(&s.OAuthGrants.RiskyGrants)
 	fill(&s.Findings)
+	for i := range s.OAuthGrants.RiskyGrants {
+		fill(&s.OAuthGrants.RiskyGrants[i].HighRiskScopes)
+	}
 	for i := range s.EntraMFA.Users {
 		fill(&s.EntraMFA.Users[i].Methods)
 	}

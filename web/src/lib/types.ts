@@ -559,6 +559,7 @@ export type M365Area =
   | 'defender_sensors'
   | 'defender_alerts'
   | 'app_credentials'
+  | 'oauth_grants'
 
 export interface M365AreaStatus {
   status: 'ok' | 'no_permission' | 'failed' | 'not_connected' | 'not_supported'
@@ -566,6 +567,14 @@ export interface M365AreaStatus {
 }
 
 export type M365Coverage = Partial<Record<M365Area, M365AreaStatus>>
+
+export interface RiskyOAuthGrant {
+  client_id: string
+  app_id?: string
+  display_name: string
+  high_risk_scopes: string[]
+  unknown_client?: boolean
+}
 
 export interface SecureScoreAction {
   control_name: string
@@ -832,6 +841,10 @@ export interface M365Snapshot {
     owner_email: string
     risk_summary: string
   }>
+  oauth_grants?: {
+    total_all_principals_grants?: number
+    risky_grants?: RiskyOAuthGrant[]
+  }
   findings: Array<{
     check_id: string
     domain: string

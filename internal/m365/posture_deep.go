@@ -93,6 +93,21 @@ type NamedLocationsSummary struct {
 	UnknownTrustedLocations []string `json:"unknown_trusted_locations"`
 }
 
+// RiskyOAuthGrant captures a non-Microsoft tenant-wide delegated OAuth grant holding high-risk scopes.
+type RiskyOAuthGrant struct {
+	ClientID       string   `json:"client_id"`
+	AppID          string   `json:"app_id,omitempty"`
+	DisplayName    string   `json:"display_name"`
+	HighRiskScopes []string `json:"high_risk_scopes"`
+	UnknownClient  bool     `json:"unknown_client,omitempty"`
+}
+
+// OAuthGrantsSummary summarises tenant-wide (AllPrincipals) OAuth delegated permission grants.
+type OAuthGrantsSummary struct {
+	TotalAllPrincipalsGrants int               `json:"total_all_principals_grants,omitempty"`
+	RiskyGrants              []RiskyOAuthGrant `json:"risky_grants"`
+}
+
 // AdminConsentSummary holds the Entra ID admin consent request workflow policy.
 type AdminConsentSummary struct {
 	IsEnabled             *bool `json:"is_enabled,omitempty"`
@@ -563,6 +578,137 @@ func (g graph) namedLocations(ctx context.Context, snap *Snapshot) error {
 	slices.Sort(sum.BroadTrustedRanges)
 	slices.Sort(sum.UnknownTrustedLocations)
 	snap.NamedLocations = sum
+	return nil
+}
+
+var microsoftFirstPartyTenants = map[string]bool{
+	"f8cdef31-a31e-4b4a-93e4-5f571e91255a": true, // Microsoft Services
+	"72f988bf-86f1-41af-91ab-2d7cd011db47": true, // Microsoft Corp
+	"33e01921-4d64-4f8c-a055-5bdaffd5e33d": true, // Microsoft First Party
+}
+
+var highRiskOAuthScopes = map[string]bool{
+	"directory.readwrite.all":            true,
+	"directory.accessasuser.all":         true,
+	"rolemanagement.readwrite.directory": true,
+	"approleassignment.readwrite.all":    true,
+	"application.readwrite.all":          true,
+	"mail.readwrite":                     true,
+	"mail.read":                          true,
+	"mail.send":                          true,
+	"mailboxsettings.readwrite":          true,
+	"files.readwrite.all":                true,
+	"sites.fullcontrol.all":              true,
+	"sites.readwrite.all":                true,
+	"user.readwrite.all":                 true,
+	"group.readwrite.all":                true,
+	"full_access_as_app":                 true,
+	"ews.accessasuser.all":               true,
+}
+
+type graphOAuthGrant struct {
+	ID          string `json:"id"`
+	ClientID    string `json:"clientId"`
+	ConsentType string `json:"consentType"`
+	Scope       string `json:"scope"`
+}
+
+type graphGrantSP struct {
+	ID                     string `json:"id"`
+	AppID                  string `json:"appId"`
+	DisplayName            string `json:"displayName"`
+	AppOwnerOrganizationID string `json:"appOwnerOrganizationId"`
+}
+
+func (g graph) oauthGrants(ctx context.Context, snap *Snapshot) error {
+	grants, err := getAll[graphOAuthGrant](ctx, g, "/v1.0/oauth2PermissionGrants?$select=id,clientId,consentType,scope&$top=999")
+	if err != nil {
+		return err
+	}
+	sps, err := getAll[graphGrantSP](ctx, g, "/v1.0/servicePrincipals?$select=id,appId,displayName,appOwnerOrganizationId&$top=999")
+	if err != nil {
+		return err
+	}
+	spByID := make(map[string]graphGrantSP, len(sps))
+	for _, sp := range sps {
+		if id := strings.ToLower(strings.TrimSpace(sp.ID)); id != "" {
+			spByID[id] = sp
+		}
+	}
+	type agg struct {
+		clientID      string
+		appID         string
+		displayName   string
+		unknownClient bool
+		scopes        map[string]string
+	}
+	byClient := map[string]*agg{}
+	sum := OAuthGrantsSummary{RiskyGrants: []RiskyOAuthGrant{}}
+	for _, gr := range grants {
+		if !strings.EqualFold(strings.TrimSpace(gr.ConsentType), "AllPrincipals") {
+			continue
+		}
+		sum.TotalAllPrincipalsGrants++
+		cid := strings.TrimSpace(gr.ClientID)
+		key := strings.ToLower(cid)
+		sp, found := spByID[key]
+		if found && microsoftFirstPartyTenants[strings.ToLower(strings.TrimSpace(sp.AppOwnerOrganizationID))] {
+			continue
+		}
+		var foundHigh []string
+		for _, tok := range strings.Fields(gr.Scope) {
+			low := strings.ToLower(strings.TrimSpace(tok))
+			if highRiskOAuthScopes[low] {
+				foundHigh = append(foundHigh, tok)
+			}
+		}
+		if len(foundHigh) == 0 {
+			continue
+		}
+		entry, exists := byClient[key]
+		if !exists {
+			name := cid
+			appID := ""
+			if found {
+				if dn := strings.TrimSpace(sp.DisplayName); dn != "" {
+					name = dn
+				}
+				appID = strings.TrimSpace(sp.AppID)
+			}
+			entry = &agg{
+				clientID:      cid,
+				appID:         appID,
+				displayName:   name,
+				unknownClient: !found,
+				scopes:        map[string]string{},
+			}
+			byClient[key] = entry
+		}
+		for _, sc := range foundHigh {
+			entry.scopes[strings.ToLower(sc)] = sc
+		}
+	}
+	for _, entry := range byClient {
+		scopes := make([]string, 0, len(entry.scopes))
+		for _, sc := range entry.scopes {
+			scopes = append(scopes, sc)
+		}
+		slices.Sort(scopes)
+		sum.RiskyGrants = append(sum.RiskyGrants, RiskyOAuthGrant{
+			ClientID:       entry.clientID,
+			AppID:          entry.appID,
+			DisplayName:    entry.displayName,
+			HighRiskScopes: scopes,
+			UnknownClient:  entry.unknownClient,
+		})
+	}
+	slices.SortFunc(sum.RiskyGrants, func(a, b RiskyOAuthGrant) int {
+		if len(a.HighRiskScopes) != len(b.HighRiskScopes) {
+			return len(b.HighRiskScopes) - len(a.HighRiskScopes)
+		}
+		return strings.Compare(a.DisplayName, b.DisplayName)
+	})
+	snap.OAuthGrants = sum
 	return nil
 }
 
@@ -2643,6 +2789,27 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaNamedLocations, "pass", "No trusted IP named locations are configured, so no broad IP ranges weaken Conditional Access or sign-in risk detection.", namedLocs)
 	default:
 		addWithState(AreaNamedLocations, "pass", fmt.Sprintf("All %s use tightly scoped CIDR ranges (/16 or narrower for IPv4, /32 or narrower for IPv6).", countOf(s.NamedLocations.TrustedLocationCount, "trusted IP named location", "trusted IP named locations")), namedLocs)
+	}
+
+	oauthRisky := M365Finding{
+		CheckID:     "M365-ENTRA-OAUTH-RISKY-GRANTS",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Review and remove overly broad tenant-wide OAuth delegated permission grants",
+		Remediation: "In Microsoft Entra ID, under Enterprise applications, review each listed application's Permissions, revoke unneeded tenant-wide admin consent grants, and scope remaining integrations to least privilege.",
+		Frameworks:  []string{"CIS M365 5.1.2", "Essential Eight: restrict administrative privileges"},
+	}
+	switch {
+	case s.Coverage[AreaOAuthGrants].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaOAuthGrants, oauthRisky))
+	case len(s.OAuthGrants.RiskyGrants) > 0:
+		labels := make([]string, 0, len(s.OAuthGrants.RiskyGrants))
+		for _, g := range s.OAuthGrants.RiskyGrants {
+			labels = append(labels, fmt.Sprintf("%s (%s)", g.DisplayName, strings.Join(g.HighRiskScopes, ", ")))
+		}
+		addWithState(AreaOAuthGrants, "fail", fmt.Sprintf("%s hold tenant-wide high-risk OAuth delegated grants: %s.", countOf(len(s.OAuthGrants.RiskyGrants), "non-Microsoft app", "non-Microsoft apps"), someOf(labels, len(labels))), oauthRisky)
+	default:
+		addWithState(AreaOAuthGrants, "pass", fmt.Sprintf("No non-Microsoft tenant-wide OAuth delegated grants hold high-risk mail, file or directory scopes (%s checked).", countOf(s.OAuthGrants.TotalAllPrincipalsGrants, "tenant-wide grant", "tenant-wide grants")), oauthRisky)
 	}
 
 	return findings

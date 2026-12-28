@@ -945,6 +945,10 @@ func buildDemoSnapshot() *Snapshot {
 				RiskSummary:              "Hardened read-only Azure Managed Identity with zero static secrets.",
 			},
 		},
+		OAuthGrants: OAuthGrantsSummary{
+			TotalAllPrincipalsGrants: 3,
+			RiskyGrants:              []RiskyOAuthGrant{},
+		},
 	}
 	snap.Coverage = fullCoverage()
 	snap.Findings = evaluateM365Findings(snap)

@@ -812,5 +812,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fGrant, ok := failingM365Finding(in.M365, m365.AreaOAuthGrants, "M365-ENTRA-OAUTH-RISKY-GRANTS"); ok {
+		score := 84
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:oauth-grants"
+		vulnID := "vuln:m365:oauth-grants"
+		crownID := "crown:m365:oauth-grants-data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-OAUTH-GRANTS",
+			Title:           "Non-Microsoft OAuth apps hold broad tenant-wide delegated permissions",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 mailboxes, files and directory data",
+			Likelihood:      fmt.Sprintf("At least one non-Microsoft application in %s holds tenant-wide high-risk OAuth delegated consent.", target),
+			BusinessRisk:    "A compromised third-party app or stolen refresh token can read mailboxes, modify files or change directory objects across every user without triggering interactive MFA.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Credential Access", "Lateral Movement", "Collection"},
+			MITRETechniques: []string{"T1528", "T1550.001", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised third-party OAuth app", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Tenant-wide high-risk OAuth grant", Sublabel: "AllPrincipals consent", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 mailboxes, files and directory data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1528", Label: "Abuse tenant-wide delegated OAuth tokens", Evidence: cloudSentence(fGrant.CurrentValue), Exploitability: 0.85},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read or modify mail, files and directory data", Evidence: fmt.Sprintf("Risky AllPrincipals grants found in %s", target), Exploitability: 0.84},
+			},
+			Steps: []string{
+				fmt.Sprintf("A non-Microsoft application in %s holds tenant-wide (AllPrincipals) admin consent for high-risk mail, file or directory scopes.", target),
+				"If the vendor or application token is compromised, the attacker obtains delegated API access on behalf of any user.",
+				"They access mailboxes, SharePoint files or directory settings across the tenant without signing in interactively.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fGrant, "Revoke broad tenant-wide OAuth delegated permission grants", "m365_ca", "CIS M365 5.1.2 / E8-P5"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(30d)\n| where OperationName has_any (\"Consent to application\", \"Add delegated permission grant\", \"Add OAuth2PermissionGrant\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result",
+		})
+	}
+
 	return paths
 }
