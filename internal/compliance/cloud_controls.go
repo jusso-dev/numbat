@@ -412,9 +412,9 @@ func checkCloudServiceFindings(f *facts, serviceID, serviceLabel string, ids []s
 
 func azurePerimeterAndPublicData(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-APPGW-WAF", "AZ-FRONTDOOR-WAF", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC", "AZ-WEB-REMOTE-DEBUG", "AZ-SQL-FIREWALL", "AZ-SQL-OUTBOUND", "AZ-LOGICAPP-TRIGGERS"},
+		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-APPGW-WAF", "AZ-FRONTDOOR-WAF", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC", "AZ-WEB-REMOTE-DEBUG", "AZ-SQL-FIREWALL", "AZ-SQL-OUTBOUND", "AZ-LOGICAPP-TRIGGERS", "AZ-OSSDB-FIREWALL", "AZ-ACI-PUBLIC"},
 		"Azure perimeter and public data",
-		"Azure: no open remote access or database rules, broad SQL firewall rules, unrestricted SQL outbound access, unrestricted Logic App HTTP triggers, unprotected public interfaces, Application Gateways or Front Door WAF policies without blocking WAF rules, anonymous storage access, anonymous container registry pulls, open AKS API servers, public managed disks or web apps with remote debugging were found.",
+		"Azure: no open remote access or database rules, broad SQL, PostgreSQL or MySQL firewall rules, unrestricted SQL outbound access, unrestricted Logic App HTTP triggers, unprotected public interfaces, Application Gateways or Front Door WAF policies without blocking WAF rules, anonymous storage access, anonymous container registry pulls, open AKS API servers, public Container Instances, public managed disks or web apps with remote debugging were found.",
 	)
 }
 

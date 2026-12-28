@@ -598,6 +598,8 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 		testCloudFinding("AZ-SQL-FIREWALL", "critical", cloud.Pass),
 		testCloudFinding("AZ-SQL-OUTBOUND", "medium", cloud.Pass),
 		testCloudFinding("AZ-LOGICAPP-TRIGGERS", "high", cloud.Pass),
+		testCloudFinding("AZ-OSSDB-FIREWALL", "critical", cloud.Pass),
+		testCloudFinding("AZ-ACI-PUBLIC", "high", cloud.Pass),
 	}
 	with := func(id, status string) []cloud.Finding {
 		out := append([]cloud.Finding(nil), allPass...)
@@ -618,7 +620,13 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 		{name: "azure connected with nil snapshot", services: []cloud.Service{testAzureService(true, "token expired")}, want: StatusNotAssessed},
 		{name: "missing sql firewall finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:10]...), allPass[11:]...)...)}, want: StatusNotAssessed},
 		{name: "missing sql outbound finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:11]...), allPass[12:]...)...)}, want: StatusNotAssessed},
-		{name: "missing logic app triggers finding", services: []cloud.Service{testAzureService(true, "", allPass[:12]...)}, want: StatusNotAssessed},
+		{name: "missing logic app triggers finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:12]...), allPass[13:]...)...)}, want: StatusNotAssessed},
+		{name: "missing ossdb firewall finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:13]...), allPass[14:]...)...)}, want: StatusNotAssessed},
+		{name: "missing aci public finding", services: []cloud.Service{testAzureService(true, "", allPass[:14]...)}, want: StatusNotAssessed},
+		{name: "ossdb firewall not_assessed when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-OSSDB-FIREWALL", cloud.NotKnown)...)}, want: StatusNotAssessed},
+		{name: "ossdb firewall fails when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-OSSDB-FIREWALL", cloud.Fail)...)}, want: StatusFail},
+		{name: "aci public not_assessed when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-ACI-PUBLIC", cloud.NotKnown)...)}, want: StatusNotAssessed},
+		{name: "aci public fails when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-ACI-PUBLIC", cloud.Fail)...)}, want: StatusFail},
 		{name: "missing web remote debug finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:9]...), allPass[10:]...)...)}, want: StatusNotAssessed},
 		{name: "sql firewall not_assessed when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-SQL-FIREWALL", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "sql firewall fails when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-SQL-FIREWALL", cloud.Fail)...)}, want: StatusFail},
@@ -650,8 +658,10 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 			testCloudFinding("AZ-SQL-FIREWALL", "critical", cloud.Nothing),
 			testCloudFinding("AZ-SQL-OUTBOUND", "medium", cloud.Nothing),
 			testCloudFinding("AZ-LOGICAPP-TRIGGERS", "high", cloud.Nothing),
+			testCloudFinding("AZ-OSSDB-FIREWALL", "critical", cloud.Nothing),
+			testCloudFinding("AZ-ACI-PUBLIC", "high", cloud.Nothing),
 		)}, want: StatusNotAssessed},
-		{name: "one pass twelve not_applicable", services: []cloud.Service{testAzureService(true, "",
+		{name: "one pass fourteen not_applicable", services: []cloud.Service{testAzureService(true, "",
 			testCloudFinding("AZ-NETWORK-REMOTE", "high", cloud.Pass),
 			testCloudFinding("AZ-NETWORK-DATABASE", "high", cloud.Nothing),
 			testCloudFinding("AZ-NETWORK-NO-NSG", "high", cloud.Nothing),
@@ -665,8 +675,10 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 			testCloudFinding("AZ-SQL-FIREWALL", "critical", cloud.Nothing),
 			testCloudFinding("AZ-SQL-OUTBOUND", "medium", cloud.Nothing),
 			testCloudFinding("AZ-LOGICAPP-TRIGGERS", "high", cloud.Nothing),
+			testCloudFinding("AZ-OSSDB-FIREWALL", "critical", cloud.Nothing),
+			testCloudFinding("AZ-ACI-PUBLIC", "high", cloud.Nothing),
 		)}, want: StatusPass},
-		{name: "all thirteen pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
+		{name: "all fifteen pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

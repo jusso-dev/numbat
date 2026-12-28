@@ -2048,6 +2048,106 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-OSSDB-FIREWALL"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "firewall rule", "firewall rules")
+		score := 90
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "A PostgreSQL or MySQL firewall rule opens a database to the internet", "PostgreSQL or MySQL firewall rules open databases to the internet")
+		entryID := "entry:cloud:azure-ossdb-fw"
+		vulnID := "vuln:cloud:az-ossdb-fw"
+		crownID := "crown:cloud:azure-ossdb-data"
+		step := "One or more PostgreSQL or MySQL flexible server firewall rules allow 0.0.0.0 (all Azure services) or the entire internet."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Broad firewall rules allow external access through %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Broad firewall rules allow external access through %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-OSSDB-FIREWALL",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "PostgreSQL and MySQL databases in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Firewall rule %s allows connections from the internet or any Azure customer.", names), svc),
+			BusinessRisk:    "Outsiders can probe the database login directly from anywhere on the internet or from any other Azure tenant.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Initial Access", "Collection"},
+			MITRETechniques: []string{"T1595", "T1190", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet or any Azure tenant", Sublabel: "0.0.0.0 rule", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Broad database firewall rule", Sublabel: cloudNames(f, 2, "rule", "rules"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "PostgreSQL and MySQL databases in Azure", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Reach database port past broad rule", Evidence: f.Found, Exploitability: 0.90},
+				{From: vulnID, To: crownID, TechniqueID: "T1190", Label: "Attack login or read database records", Evidence: fmt.Sprintf("Broad firewall rules: %s", names), Exploitability: 0.88},
+			},
+			Steps: []string{
+				step,
+				"Anyone on the internet or inside another Azure tenant can connect to the database endpoint.",
+				"An attacker tests stolen or guessed database credentials to read or alter stored records.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Remove broad 0.0.0.0 firewall rules on PostgreSQL and MySQL servers", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(14d)\n| where ResourceType =~ \"FLEXIBLESERVERS\" and Category has_any (\"PostgreSQLLogs\", \"MySqlAuditLogs\")\n| extend Server = tostring(column_ifexists(\"Resource\", \"\")), Message = tostring(column_ifexists(\"Message\", \"\"))\n| summarize Events=count() by Server, Category",
+		})
+	}
+
+	if f, ok := failed["AZ-ACI-PUBLIC"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "container group", "container groups")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Container Instances group exposes a public IP address", "Azure Container Instances groups expose public IP addresses")
+		entryID := "entry:cloud:azure-aci-public"
+		vulnID := "vuln:cloud:az-aci-public"
+		crownID := "crown:cloud:azure-aci-workloads"
+		step := "One or more Azure Container Instances groups expose a public IP address directly to the internet."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("A public IP address is exposed on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("A public IP address is exposed on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-ACI-PUBLIC",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Containerised workloads and secrets in Azure Container Instances",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("A public IP address makes %s directly reachable from the internet.", names), svc),
+			BusinessRisk:    "Outsiders can scan and exploit open container ports without passing through your private network or web firewall.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Initial Access"},
+			MITRETechniques: []string{"T1595", "T1190"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Direct container IP", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Public Container Instances IP", Sublabel: cloudNames(f, 2, "group", "groups"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Containerised workloads and secrets in Azure Container Instances", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Scan public container IP and ports", Evidence: f.Found, Exploitability: 0.84},
+				{From: vulnID, To: crownID, TechniqueID: "T1190", Label: "Exploit exposed container service", Evidence: fmt.Sprintf("Public IP exposed on %s", names), Exploitability: 0.80},
+			},
+			Steps: []string{
+				step,
+				"Anyone on the internet can discover and connect to the container group's public IP address and ports.",
+				"An attacker exploits an exposed service or weak secret to run code inside the container.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Move Azure Container Instances to a private virtual network IP", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.ContainerInstance/containerGroups/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
 	return paths
 }
 

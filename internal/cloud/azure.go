@@ -60,6 +60,10 @@ var azureAreas = []azureArea{
 		", publicDataEndpoint = properties.publicDataEndpointEnabled, entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
 	{"PostgreSQL and MySQL servers", "resources | where type in~ ('microsoft.dbforpostgresql/flexibleservers', 'microsoft.dbformysql/flexibleservers') | project " + thisResource +
 		", resourceType = tolower(type), network = tostring(properties.network.publicNetworkAccess), pgEntraAuth = tostring(properties.authConfig.activeDirectoryAuth), pgPasswordAuth = tostring(properties.authConfig.passwordAuth), backupRetentionDays = toint(properties.backup.backupRetentionDays), geoRedundantBackup = tostring(properties.backup.geoRedundantBackup)"},
+	{"PostgreSQL and MySQL firewall rules", "resources | where type in~ ('microsoft.dbforpostgresql/flexibleservers/firewallrules', 'microsoft.dbformysql/flexibleservers/firewallrules') | project " + thisResource +
+		", startIp = tostring(properties.startIpAddress), endIp = tostring(properties.endIpAddress)"},
+	{"Container Instances", "resources | where type =~ 'microsoft.containerinstance/containergroups' | project " + thisResource +
+		", ipAddressType = tostring(properties.ipAddress.type), hasIPAddress = isnotnull(properties.ipAddress)"},
 	{"Cosmos DB accounts", "resources | where type =~ 'microsoft.documentdb/databaseaccounts' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minimalTlsVersion), disableMetaWrite = properties.disableKeyBasedMetadataWriteAccess"},
 	{"Redis caches", "resources | where type =~ 'microsoft.cache/redis' | project " + thisResource +
@@ -222,6 +226,8 @@ type azureRow struct {
 	DisablePasswordAuth *bool             `json:"disablePasswordAuth"`
 	StartIP             string            `json:"startIp"`
 	EndIP               string            `json:"endIp"`
+	IPAddressType       string            `json:"ipAddressType"`
+	HasIPAddress        *bool             `json:"hasIPAddress"`
 	SoftDeleteState     string            `json:"softDeleteState"`
 	ImmutabilityState   string            `json:"immutabilityState"`
 	SKUTier             string            `json:"skuTier"`
@@ -547,6 +553,18 @@ func (d *azureData) findings() []Finding {
 	activeSQLRules := slices.DeleteFunc(slices.Clone(d.rows["SQL firewall rules"]), func(r azureRow) bool {
 		parent := sqlRuleParentServerID(r.ID)
 		return parent != "" && sqlDisabled[parent]
+	})
+	ossDBDisabled := map[string]bool{}
+	if d.failed["PostgreSQL and MySQL servers"] == nil {
+		for _, s := range d.rows["PostgreSQL and MySQL servers"] {
+			if strings.EqualFold(strings.TrimSpace(s.Network), "Disabled") && s.ID != "" {
+				ossDBDisabled[strings.ToLower(strings.TrimRight(s.ID, "/"))] = true
+			}
+		}
+	}
+	activeOSSDBRules := slices.DeleteFunc(slices.Clone(d.rows["PostgreSQL and MySQL firewall rules"]), func(r azureRow) bool {
+		parent := sqlRuleParentServerID(r.ID)
+		return parent != "" && ossDBDisabled[parent]
 	})
 	linuxVMs := slices.DeleteFunc(slices.Clone(d.rows["virtual machines"]), func(r azureRow) bool { return !isLinuxRow(r) })
 	linuxVMSS := slices.DeleteFunc(slices.Clone(d.rows["virtual machine scale sets"]), func(r azureRow) bool { return !isLinuxRow(r) })
@@ -1255,21 +1273,13 @@ func (d *azureData) findings() []Finding {
 		look(registryExport, "container registry", "container registries", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.ExportPolicy, []string{"disabled"}, []string{"enabled"}, r)
 		}),
-		judge(sqlFirewall, "SQL firewall rule", "SQL firewall rules", activeSQLRules, d.failed["SQL firewall rules"], func(r azureRow) (verdict, Resource) {
-			start, sErr := netip.ParseAddr(strings.TrimSpace(r.StartIP))
-			end, eErr := netip.ParseAddr(strings.TrimSpace(r.EndIP))
-			if sErr != nil || eErr != nil {
-				return unsure, d.at(r, "")
-			}
-			s, e := start.Unmap(), end.Unmap()
-			switch {
-			case s.String() == "0.0.0.0" && e.String() == "0.0.0.0":
-				return wrong, d.at(r, "Allows all Azure services across any tenant (0.0.0.0)")
-			case s.String() == "0.0.0.0" && e.String() == "255.255.255.255":
-				return wrong, d.at(r, "Allows the entire internet (0.0.0.0 to 255.255.255.255)")
-			default:
+		judge(sqlFirewall, "SQL firewall rule", "SQL firewall rules", activeSQLRules, d.failed["SQL firewall rules"], d.broadFirewallRule),
+		judge(ossDBFirewall, "PostgreSQL or MySQL firewall rule", "PostgreSQL and MySQL firewall rules", activeOSSDBRules, d.failed["PostgreSQL and MySQL firewall rules"], d.broadFirewallRule),
+		look(aciPublic, "Container Instances group", "Container Instances", func(r azureRow) (verdict, Resource) {
+			if r.HasIPAddress != nil && !*r.HasIPAddress {
 				return good, Resource{}
 			}
+			return d.oneOf(r.IPAddressType, []string{"Private"}, []string{"Public"}, r)
 		}),
 		judge(vmSSHPassword, "Linux virtual machine", "Linux virtual machines", linuxVMs, d.failed["virtual machines"], d.sshPasswordAuth),
 		judge(vmssSSHPassword, "Linux virtual machine scale set", "Linux virtual machine scale sets", linuxVMSS, d.failed["virtual machine scale sets"], d.sshPasswordAuth),
@@ -1283,6 +1293,23 @@ func isLinuxRow(r azureRow) bool {
 
 func (d *azureData) sshPasswordAuth(r azureRow) (verdict, Resource) {
 	return d.must(r.DisablePasswordAuth, true, unsure, r, "SSH password authentication is enabled")
+}
+
+func (d *azureData) broadFirewallRule(r azureRow) (verdict, Resource) {
+	start, sErr := netip.ParseAddr(strings.TrimSpace(r.StartIP))
+	end, eErr := netip.ParseAddr(strings.TrimSpace(r.EndIP))
+	if sErr != nil || eErr != nil {
+		return unsure, d.at(r, "")
+	}
+	s, e := start.Unmap(), end.Unmap()
+	switch {
+	case s.String() == "0.0.0.0" && e.String() == "0.0.0.0":
+		return wrong, d.at(r, "Allows all Azure services across any tenant (0.0.0.0)")
+	case s.String() == "0.0.0.0" && e.String() == "255.255.255.255":
+		return wrong, d.at(r, "Allows the entire internet (0.0.0.0 to 255.255.255.255)")
+	default:
+		return good, Resource{}
+	}
 }
 
 func sqlRuleParentServerID(ruleID string) string {

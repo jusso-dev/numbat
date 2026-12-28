@@ -2001,3 +2001,50 @@ func TestAzureStorageKeyRotationInfraEncryptionAndSQLOutbound(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureOSSDBFirewallAndACIPublic(t *testing.T) {
+	const pgOpenID = "/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.DBforPostgreSQL/flexibleServers/pg-open"
+	const pgClosedID = "/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.DBforPostgreSQL/flexibleServers/pg-closed"
+	f := newFakeAzure(t)
+	f.rows["microsoft.dbforpostgresql/flexibleservers"] = strings.Join([]string{
+		`{"id":"` + pgOpenID + `","name":"pg-open","group":"rg1","subscription":"s1","network":"Enabled"}`,
+		`{"id":"` + pgClosedID + `","name":"pg-closed","group":"rg1","subscription":"s1","network":"Disabled"}`,
+	}, ",")
+	f.rows["microsoft.dbforpostgresql/flexibleservers/firewallrules"] = strings.Join([]string{
+		`{"id":"` + pgOpenID + `/firewallRules/allow-azure","name":"allow-azure","group":"rg1","subscription":"s1","startIp":"0.0.0.0","endIp":"0.0.0.0"}`,
+		`{"id":"` + pgOpenID + `/firewallRules/allow-world","name":"allow-world","group":"rg1","subscription":"s1","startIp":"0.0.0.0","endIp":"255.255.255.255"}`,
+		`{"id":"` + pgOpenID + `/firewallRules/allow-office","name":"allow-office","group":"rg1","subscription":"s1","startIp":"203.0.113.10","endIp":"203.0.113.10"}`,
+		`{"id":"` + pgOpenID + `/firewallRules/bad-ip","name":"bad-ip","group":"rg1","subscription":"s1","startIp":"bad","endIp":"bad"}`,
+		`{"id":"` + pgClosedID + `/firewallRules/ignored","name":"ignored","group":"rg1","subscription":"s1","startIp":"0.0.0.0","endIp":"255.255.255.255"}`,
+	}, ",")
+	f.rows["microsoft.containerinstance/containergroups"] = strings.Join([]string{
+		`{"name":"aci-pub","group":"rg1","subscription":"s1","hasIPAddress":true,"ipAddressType":"Public"}`,
+		`{"name":"aci-priv","group":"rg1","subscription":"s1","hasIPAddress":true,"ipAddressType":"Private"}`,
+		`{"name":"aci-none","group":"rg1","subscription":"s1","hasIPAddress":false}`,
+		`{"name":"aci-unknown","group":"rg1","subscription":"s1","hasIPAddress":true}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, ossDBFirewall.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", ossDBFirewall.ID, got)
+	}
+	if got := result(t, snap, aciPublic.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "aci-pub" || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", aciPublic.ID, got)
+	}
+
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.dbforpostgresql/flexibleservers/firewallrules"] = http.StatusForbidden
+	fFail.fails["microsoft.containerinstance/containergroups"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{ossDBFirewall.ID, aciPublic.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}
