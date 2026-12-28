@@ -1132,5 +1132,165 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fInc, ok := failingM365Finding(in.M365, m365.AreaSecurityIncidents, "M365-DEFENDER-XDR-INCIDENTS"); ok {
+		score := 90
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:xdr-incidents"
+		vulnID := "vuln:m365:xdr-incidents"
+		crownID := "crown:m365:xdr-incidents"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-DEFENDER-XDR-INCIDENTS",
+			Title:           "Active High or Critical Defender XDR incidents remain unresolved",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 mailboxes, identities and endpoints",
+			Likelihood:      fmt.Sprintf("Microsoft Defender XDR reports active High or Critical incidents in %s.", target),
+			BusinessRisk:    "Unresolved High or Critical security incidents indicate ongoing attacker activity that can escalate to privilege abuse or data theft.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Privilege Escalation"},
+			MITRETechniques: []string{"T1078.004", "T1098"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Defender XDR"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An active security incident", Sublabel: "High or Critical severity", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Unresolved Defender XDR incident", Sublabel: target, Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Identities, mail and endpoints", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Continue operating inside flagged accounts or hosts", Evidence: cloudSentence(fInc.CurrentValue), Exploitability: 0.90},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Escalate privileges or maintain persistence", Evidence: fmt.Sprintf("Active High or Critical Defender XDR incidents in %s", target), Exploitability: 0.88},
+			},
+			Steps: []string{
+				fmt.Sprintf("Microsoft Defender XDR holds active High or Critical incidents in %s.", target),
+				"Without timely triage and containment, an attacker keeps access across affected accounts or devices.",
+				"The intrusion can expand into privileged roles, mailboxes or sensitive files.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fInc, "Triage and resolve active High and Critical Defender XDR incidents", "cloud_config", "ISO 27001 A.8.16 / NIST DE.CM-09"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\" and RiskLevelDuringSignIn in~ (\"high\", \"medium\")\n| project TimeGenerated, UserPrincipalName, AppDisplayName, IPAddress, Location, RiskLevelDuringSignIn, ConditionalAccessStatus, ResultType\n| order by TimeGenerated desc",
+		})
+	}
+
+	if fAuto, ok := failingM365Finding(in.M365, m365.AreaCrossTenantPartners, "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT"); ok {
+		score := 78
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:partner-auto-consent"
+		vulnID := "vuln:m365:partner-auto-consent"
+		crownID := "crown:m365:partner-auto-consent"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-PARTNER-AUTO-CONSENT",
+			Title:           "Cross-tenant partner overrides allow automatic user consent",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 user profiles and shared resources",
+			Likelihood:      fmt.Sprintf("Cross-tenant access partner overrides in %s allow inbound automatic user consent.", target),
+			BusinessRisk:    "External partner tenants can establish B2B access without interactive consent prompts, hiding cross-organisation data sharing.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Credential Access"},
+			MITRETechniques: []string{"T1078.004", "T1528"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An external partner tenant", Sublabel: "Auto-consent enabled", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Inbound automatic user consent", Sublabel: "Cross-tenant override", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Shared Microsoft 365 data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Skip interactive user consent prompts", Evidence: cloudSentence(fAuto.CurrentValue), Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1528", Label: "Obtain cross-tenant session access silently", Evidence: fmt.Sprintf("Partner automatic user consent enabled in %s", target), Exploitability: 0.76},
+			},
+			Steps: []string{
+				fmt.Sprintf("One or more Entra ID cross-tenant partner overrides in %s set automaticUserConsentSettings.inboundAllowed to true.", target),
+				"An attacker in a partner tenant initiates access without requiring local users to review a consent dialog.",
+				"The silent cross-tenant trust widens exposure to shared Teams, SharePoint and directory data.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fAuto, "Disable inbound automatic user consent on Entra ID cross-tenant partner overrides", "m365_ca", "CIS M365 5.1.6 / ISM-1508"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(30d)\n| where OperationName has_any (\"Add cross-tenant access policy partner\", \"Update cross-tenant access policy partner\") or tostring(TargetResources) has \"CrossTenantAccessPolicy\"\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
+	if fExt, ok := failingM365Finding(in.M365, m365.AreaAuthFlows, "M365-ENTRA-EXT-SELFSERVICE"); ok {
+		score := 76
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:ext-selfservice"
+		vulnID := "vuln:m365:ext-selfservice"
+		crownID := "crown:m365:ext-selfservice"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-EXT-SELFSERVICE",
+			Title:           "External Identities self-service guest sign-up is enabled",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Microsoft Entra ID directory and guest access boundary",
+			Likelihood:      fmt.Sprintf("External Identities self-service sign-up flows are enabled in %s.", target),
+			BusinessRisk:    "Outsiders can self-enrol guest accounts without administrator invitations, expanding the external user attack surface.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Persistence", "Initial Access"},
+			MITRETechniques: []string{"T1098", "T1078.004"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An external user on the internet", Sublabel: "Self-service sign-up", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "External self-service sign-up enabled", Sublabel: "Authentication flows policy", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Directory and guest access", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1098", Label: "Self-create a guest account", Evidence: cloudSentence(fExt.CurrentValue), Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Authenticate as an unvetted external identity", Evidence: fmt.Sprintf("Self-service guest sign-up enabled in %s", target), Exploitability: 0.74},
+			},
+			Steps: []string{
+				fmt.Sprintf("External Identities self-service sign-up is enabled in %s via authenticationFlowsPolicy.", target),
+				"An external actor enrols an account without administrator approval or invitation.",
+				"They gain a foothold inside the guest boundary to probe shared resources or directory visibility.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fExt, "Disable External Identities self-service sign-up in Entra ID", "m365_ca", "CIS M365 5.1.6 / ISM-1508"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(30d)\n| where OperationName has_any (\"Invite external user\", \"Redeem external user invite\", \"Add user\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
+	if fSPOLeg, ok := failingM365Finding(in.M365, m365.AreaSharePoint, "M365-SPO-LEGACY-AUTH"); ok {
+		score := 80
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:spo-legacy-auth"
+		vulnID := "vuln:m365:spo-legacy-auth"
+		crownID := "crown:m365:spo-legacy-auth"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-SPO-LEGACY-AUTH",
+			Title:           "SharePoint Online still accepts legacy authentication protocols",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "SharePoint and OneDrive files",
+			Likelihood:      fmt.Sprintf("SharePoint Online in %s permits legacy authentication protocols.", target),
+			BusinessRisk:    "Legacy protocols cannot enforce modern MFA challenges, exposing document libraries to password spraying and stolen credential replay.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "SharePoint and OneDrive"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A stolen password", Sublabel: "Legacy protocol client", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Legacy authentication allowed", Sublabel: "SharePoint Online", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "SharePoint and OneDrive files", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Authenticate via legacy SharePoint client", Evidence: cloudSentence(fSPOLeg.CurrentValue), Exploitability: 0.82},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Download files without modern MFA", Evidence: fmt.Sprintf("SharePoint legacy auth enabled in %s", target), Exploitability: 0.80},
+			},
+			Steps: []string{
+				fmt.Sprintf("SharePoint Online tenant settings in %s keep legacyAuthProtocolsEnabled set to true.", target),
+				"An attacker uses stolen credentials with a legacy client or script that bypasses modern MFA prompts.",
+				"They enumerate and download internal SharePoint and OneDrive files.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fSPOLeg, "Disable legacy authentication protocols in SharePoint Online", "cloud_config", "CIS M365 7.2 / E8-MFA"),
+			},
+			DefenderKQL: "OfficeActivity\n| where TimeGenerated > ago(14d)\n| where OfficeWorkload in (\"SharePoint\", \"OneDrive\")\n| where Operation in (\"FileAccessed\", \"FileDownloaded\", \"FileSyncDownloadedFull\")\n| project TimeGenerated, Operation, UserId, ClientIP, Site_Url, SourceFileName, OfficeObjectId",
+		})
+	}
+
 	return paths
 }

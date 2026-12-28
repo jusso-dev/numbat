@@ -610,7 +610,7 @@ test.describe('Numbat', () => {
     await page.getByRole('tab', { name: 'Hunting queries' }).click()
     await page.getByText('Apps with powerful secrets, and where they sign in from', { exact: true }).click()
     await expect(page.getByText(/AADServicePrincipalSignInLogs/).first()).toBeVisible()
-    const [queries] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all 36' }).click()])
+    const [queries] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all 38' }).click()])
     expect(queries.suggestedFilename()).toBe('numbat-hunting-queries.kql')
 
     await page.getByRole('button', { name: 'Read Microsoft 365 again' }).click()

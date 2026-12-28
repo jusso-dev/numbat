@@ -459,6 +459,23 @@ AuditLogs
 | project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result
 | order by TimeGenerated desc`
 
+	q37 := `// Numbat: Entra ID Temporary Access Pass issued or policy changed
+// Looks for Temporary Access Pass creation, updates or authentication methods policy edits over the last 30 days.
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName has_any ("Temporary Access Pass", "Update authentication methods policy", "Authentication methods policy") or tostring(TargetResources) has "TemporaryAccessPass"
+| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result
+| order by TimeGenerated desc`
+
+	q38 := `// Numbat: Microsoft Admin Portals and Azure Management sign-ins without MFA
+// Looks for successful sign-ins to Microsoft Admin Portals or Azure Management without MFA over the last 14 days.
+SigninLogs
+| where TimeGenerated > ago(14d)
+| where ResultType == "0" and AppDisplayName has_any ("Windows Azure Service Management", "Microsoft Entra admin center", "Microsoft 365 Admin", "Microsoft Intune", "Exchange admin center")
+| where AuthenticationRequirement !~ "multiFactorAuthentication"
+| project TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, IPAddress, Location, ConditionalAccessStatus, ResultType
+| order by TimeGenerated desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -711,6 +728,20 @@ AuditLogs
 			Target:      "Microsoft Sentinel",
 			Description: "Additions or updates to partner-specific cross-tenant access settings over the last 30 days.",
 			KQL:         q36,
+		},
+		{
+			ID:          "KQL-ENTRA-TAP-ISSUED",
+			Title:       "Entra ID Temporary Access Pass issued or policy changed",
+			Target:      "Microsoft Sentinel",
+			Description: "Temporary Access Pass creation, updates or authentication methods policy edits over the last 30 days.",
+			KQL:         q37,
+		},
+		{
+			ID:          "KQL-ENTRA-ADMIN-PORTALS-NO-MFA",
+			Title:       "Microsoft Admin Portals and Azure Management sign-ins without MFA",
+			Target:      "Microsoft Sentinel",
+			Description: "Successful sign-ins to Microsoft Admin Portals or Azure Management without MFA over the last 14 days.",
+			KQL:         q38,
 		},
 	}, nil
 }

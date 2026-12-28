@@ -4781,6 +4781,66 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	fMDE, hasMDE := failed["AZ-DEFENDER-MDE"]
+	fMDA, hasMDA := failed["AZ-DEFENDER-MDA"]
+	if hasMDE || hasMDA {
+		var active []cloud.Finding
+		var gaps, steps []string
+		var actions []RemediationAction
+		blast := 0
+		if hasMDE {
+			active = append(active, fMDE)
+			blast += maxInt(cloudCount(fMDE), 1)
+			names := cloudNames(fMDE, 3, "subscription", "subscriptions")
+			steps = append(steps, fmt.Sprintf("Defender for Endpoint integration (WDATP) is turned off on %s.", names))
+			gaps = append(gaps, cloudGapPhrase(fMDE.Problem))
+			actions = append(actions, cloudAction(cloud.Azure, fMDE, "Enable Defender for Endpoint integration on Azure subscriptions", "cloud_config", "CIS-AZURE-3 / ISM-1405"))
+		}
+		if hasMDA {
+			active = append(active, fMDA)
+			blast += maxInt(cloudCount(fMDA), 1)
+			names := cloudNames(fMDA, 3, "subscription", "subscriptions")
+			steps = append(steps, fmt.Sprintf("Defender for Cloud Apps integration (MCAS) is turned off on %s.", names))
+			gaps = append(gaps, cloudGapPhrase(fMDA.Problem))
+			actions = append(actions, cloudAction(cloud.Azure, fMDA, "Enable Defender for Cloud Apps integration on Azure subscriptions", "cloud_config", "CIS-AZURE-3 / ISM-1405"))
+		}
+		score := 76
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:cloud:azure-defender-integrations"
+		vulnID := "vuln:cloud:az-defender-integrations"
+		crownID := "crown:cloud:azure-defender-integrations"
+		steps = append(steps,
+			"Cross-domain signals between Azure subscriptions, endpoints and cloud apps are not correlated automatically.",
+			"An attacker pivoting from an endpoint or cloud session into Azure control-plane APIs draws fewer unified alerts.",
+		)
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-DEFENDER-INTEGRATIONS",
+			Title:           "Azure subscriptions disable Defender security integrations",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Cross-domain threat detection and server onboarding",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("In Azure, %s.", andList(gaps)), svc),
+			BusinessRisk:    "Disabled WDATP or MCAS integrations leave blind spots across compromised servers, cloud app sessions and Azure Resource Manager activity.",
+			BlastRadius:     blast,
+			MITRETactics:    []string{"Defense Evasion", "Initial Access"},
+			MITRETechniques: []string{"T1070", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, active, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A cross-domain intrusion", Sublabel: "Uncorrelated telemetry", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Defender integrations disabled", Sublabel: countOf(len(active), "integration", "integrations"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Azure and endpoint detections", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1070", Label: "Evade correlated endpoint and cloud app alerts", Evidence: andList(gaps), Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Pivot across workloads undetected", Evidence: fmt.Sprintf("Defender integrations missing across %s", countOf(len(active), "setting", "settings")), Exploitability: 0.74},
+			},
+			Steps:         steps,
+			BreakTheChain: actions,
+			DefenderKQL:   "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Security/settings/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 

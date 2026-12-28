@@ -287,7 +287,9 @@ func entraNoWeakMFAMethods(f *facts) assessment {
 		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-FIDO2-ENABLED", label: "FIDO2 security keys and passkeys"},
 		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-EMAIL-OTP", label: "Email one-time passcode authentication"},
 		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-REG-CAMPAIGN", label: "Microsoft Authenticator registration campaign"},
-	}, "Microsoft Entra ID: SMS and Voice MFA are not enabled for all users, migration to the unified authentication methods policy is complete, Microsoft Authenticator displays app name and location context for all users with the registration campaign enabled, FIDO2 security keys and passkeys are enabled, and email one-time passcodes are disabled.")
+		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-SYSTEM-PREFERRED-MFA", label: "System-preferred MFA"},
+		{area: m365.AreaAuthMethods, checkID: "M365-ENTRA-TAP-POLICY", label: "Temporary Access Pass hardening"},
+	}, "Microsoft Entra ID: SMS and Voice MFA are not enabled for all users, migration to the unified authentication methods policy is complete, Microsoft Authenticator displays app name and location context for all users with the registration campaign enabled, system-preferred MFA is enabled for all users, Temporary Access Pass is disabled or restricted to one-time use and 480 minutes or less, FIDO2 security keys and passkeys are enabled, and email one-time passcodes are disabled.")
 }
 
 func defenderSensorsAndAlerts(f *facts) assessment {

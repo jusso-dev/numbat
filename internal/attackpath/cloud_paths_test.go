@@ -1759,6 +1759,71 @@ func TestAzureDatabaseEntraAndVaultRBACAttackPaths(t *testing.T) {
 	assertCloudPathInvariants(t, emptyRes)
 }
 
+func TestAzureDefenderIntegrationsAttackPath(t *testing.T) {
+	cases := []struct {
+		id, problem, fix, target string
+	}{
+		{"AZ-DEFENDER-MDE", "Defender for Cloud integration with Microsoft Defender for Endpoint is turned off", "Enable WDATP.", "sub-nomde-01"},
+		{"AZ-DEFENDER-MDA", "Defender for Cloud integration with Microsoft Defender for Cloud Apps is turned off", "Enable MCAS.", "sub-nomda-01"},
+	}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, tc := range cases {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: tc.id}, Status: st})
+		}
+		if res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}}); len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	var discFindings []cloud.Finding
+	for _, tc := range cases {
+		discFindings = append(discFindings, failFinding(tc.id, tc.problem, tc.fix, tc.target))
+	}
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.Azure, Name: "Azure", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: discFindings},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, "AP-CLOUD-AZURE-DEFENDER-INTEGRATIONS")
+			if p.Severity != "high" || len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: unexpected path %+v", tc.id, p)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected 0 remaining paths, got %d", tc.id, sim.After.TotalPaths)
+			}
+			if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+				t.Fatalf("%s KQL problems: %v", tc.id, probs)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+
+	combined := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		failFinding(cases[0].id, cases[0].problem, cases[0].fix, cases[0].target),
+		failFinding(cases[1].id, cases[1].problem, cases[1].fix, cases[1].target),
+	)}})
+	cp := findPath(t, combined, "AP-CLOUD-AZURE-DEFENDER-INTEGRATIONS")
+	if len(cp.BreakTheChain) != 2 || cp.BreakTheChain[0].Breaks || cp.BreakTheChain[1].Breaks {
+		t.Fatalf("expected neither single fix to close combined Defender integrations path, got %+v", cp.BreakTheChain)
+	}
+	id0, id1 := cp.BreakTheChain[0].ID, cp.BreakTheChain[1].ID
+	if !slices.Contains(cp.NeedsAll, id0) || !slices.Contains(cp.NeedsAll, id1) {
+		t.Fatalf("expected NeedsAll to contain %q and %q, got %v", id0, id1, cp.NeedsAll)
+	}
+	if simOne := Simulate(combined, []string{id0}); simOne.After.TotalPaths != 1 {
+		t.Fatalf("fixing one should leave path open, got %d", simOne.After.TotalPaths)
+	}
+	if simBoth := Simulate(combined, []string{id0, id1}); simBoth.After.TotalPaths != 0 {
+		t.Fatalf("fixing both should close path, got %d", simBoth.After.TotalPaths)
+	}
+	assertCloudPathInvariants(t, combined)
+}
+
 func TestAzureAKSNodeOSImageCleanerAndCosmosBackupAttackPaths(t *testing.T) {
 	cases := []struct {
 		id, problem, fix, target, wantID string
