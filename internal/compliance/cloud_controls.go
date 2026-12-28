@@ -256,6 +256,18 @@ func entraAzureMgmtMFA(f *facts) assessment {
 	}, "Microsoft Entra ID: Conditional Access requires MFA for all users accessing Microsoft Azure Management.")
 }
 
+func entraMobileAppProtection(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaConditionalAccess, checkID: "M365-CA-MOBILE-APP-PROTECTION", label: "Conditional Access mobile app protection policy"},
+	}, "Microsoft Entra ID: Conditional Access requires an Intune App Protection Policy or compliant device for iOS and Android mobile apps.")
+}
+
+func entraUnknownPlatformsBlocked(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaConditionalAccess, checkID: "M365-CA-BLOCK-UNKNOWN-PLATFORMS", label: "Conditional Access block unknown device platforms"},
+	}, "Microsoft Entra ID: Conditional Access blocks sign-ins from unknown or unsupported device platforms.")
+}
+
 func entraJoinLocalAdmin(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaDeviceRegistration, checkID: "M365-ENTRA-JOIN-LOCAL-ADMIN", label: "Local administrator assignment on Entra ID join"},

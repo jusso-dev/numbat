@@ -508,6 +508,22 @@ AuditLogs
 | project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result
 | order by TimeGenerated desc`
 
+	q43 := `// Numbat: Successful sign-ins from unknown or unsupported device platforms
+// Looks for successful sign-ins where the device operating system is blank or unrecognised over the last 14 days.
+SigninLogs
+| where TimeGenerated > ago(14d)
+| where ResultType == "0" and (isempty(tostring(DeviceDetail.operatingSystem)) or not(tostring(DeviceDetail.operatingSystem) has_any ("Windows", "MacOs", "macOS", "iOS", "Android", "Linux")))
+| project TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, IPAddress, Location, ConditionalAccessStatus, ResultType
+| order by TimeGenerated desc`
+
+	q44 := `// Numbat: Azure Storage account copy scope and configuration changes
+// Looks for storage account updates that can alter allowedCopyScope or tenant restrictions over the last 30 days.
+AzureActivity
+| where TimeGenerated > ago(30d)
+| where OperationNameValue has "Microsoft.Storage/storageAccounts/write"
+| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId
+| order by TimeGenerated desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -802,6 +818,20 @@ AuditLogs
 			Target:      "Microsoft Sentinel",
 			Description: "Updates to the default cross-tenant access policy over the last 30 days.",
 			KQL:         q42,
+		},
+		{
+			ID:          "KQL-ENTRA-UNKNOWN-PLATFORM-SIGNINS",
+			Title:       "Successful sign-ins from unknown or unsupported device platforms",
+			Target:      "Microsoft Sentinel",
+			Description: "Successful sign-ins where the device operating system is blank or unrecognised over the last 14 days.",
+			KQL:         q43,
+		},
+		{
+			ID:          "KQL-AZURE-STORAGE-COPY-SCOPE-CHANGE",
+			Title:       "Azure Storage account copy scope and configuration changes",
+			Target:      "Microsoft Sentinel",
+			Description: "Storage account updates that can alter allowedCopyScope or tenant restrictions over the last 30 days.",
+			KQL:         q44,
 		},
 	}, nil
 }

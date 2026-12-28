@@ -1664,5 +1664,125 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fUnk, ok := failingM365Finding(in.M365, m365.AreaConditionalAccess, "M365-CA-BLOCK-UNKNOWN-PLATFORMS"); ok {
+		score := 74
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:unknown-platforms"
+		vulnID := "vuln:m365:unknown-platforms"
+		crownID := "crown:m365:unknown-platforms"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-M365-UNKNOWN-PLATFORMS",
+			Title:           "Unknown or unsupported device platforms are allowed to sign in",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "endpoint",
+			CrownJewel:      "Microsoft 365 mailboxes, files and cloud apps",
+			Likelihood:      fmt.Sprintf("No enabled Conditional Access policy in %s blocks sign-ins from unknown or unsupported device platforms.", target),
+			BusinessRisk:    "Attackers or unmanaged devices can spoof user-agent strings or sign in from unmonitored operating systems to bypass platform-scoped Conditional Access policies.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An unsupported or spoofed OS", Sublabel: "Unknown platform", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Unknown platforms not blocked", Sublabel: "Conditional Access", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Authenticate from an unrecognised device platform", Evidence: cloudSentence(fUnk.CurrentValue), Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Access email and documents past platform rules", Evidence: fmt.Sprintf("Unknown device platforms allowed in %s", target), Exploitability: 0.74},
+			},
+			Steps: []string{
+				fmt.Sprintf("Conditional Access in %s does not block unknown or unsupported device platforms.", target),
+				"An attacker signs in using a stolen credential from an unsupported OS or modified user-agent header.",
+				"Because unknown platforms are not blocked, platform-targeted controls fail to stop access.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fUnk, "Block unknown or unsupported device platforms in Conditional Access", "m365_ca", "CIS M365 5.2.2.13 / ISM-1872"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\" and (isempty(tostring(DeviceDetail.operatingSystem)) or not(tostring(DeviceDetail.operatingSystem) has_any (\"Windows\", \"MacOs\", \"macOS\", \"iOS\", \"Android\", \"Linux\")))\n| project TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, IPAddress, Location, ConditionalAccessStatus, ResultType\n| order by TimeGenerated desc",
+		})
+	}
+
+	if fMSOL, ok := failingM365Finding(in.M365, m365.AreaEntraPolicies, "M365-ENTRA-MSOL-BLOCK"); ok {
+		score := 74
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:msol-block"
+		vulnID := "vuln:m365:msol-block"
+		crownID := "crown:m365:msol-block"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-MSOL-BLOCK",
+			Title:           "Legacy MSOnline PowerShell module access is still allowed",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft Entra ID directory configuration and accounts",
+			Likelihood:      fmt.Sprintf("Entra ID authorisation policy in %s still permits legacy MSOnline PowerShell module access.", target),
+			BusinessRisk:    "Legacy MSOnline cmdlets widen the scripting surface for automated directory reconnaissance and weaken modern Graph audit and permission boundaries.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Execution", "Initial Access"},
+			MITRETechniques: []string{"T1059", "T1078.004"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised Entra ID account", Sublabel: "MSOnline PowerShell", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Legacy MSOnline access allowed", Sublabel: "Entra authorisation policy", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Directory settings and accounts", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Authenticate with legacy MSOnline client", Evidence: cloudSentence(fMSOL.CurrentValue), Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1059", Label: "Run automated PowerShell directory queries or changes", Evidence: fmt.Sprintf("MSOnline PowerShell allowed in %s", target), Exploitability: 0.74},
+			},
+			Steps: []string{
+				fmt.Sprintf("Entra ID in %s leaves blockMsolPowerShell disabled in the authorisation policy.", target),
+				"An attacker runs scripts using the deprecated MSOnline PowerShell module.",
+				"They enumerate directory objects or make automated tenant changes outside modern Microsoft Graph scopes.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fMSOL, "Block legacy MSOnline PowerShell access in the Entra ID authorisation policy", "m365_ca", "CIS M365 / ISM-1508"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(30d)\n| where OperationName has_any (\"Update authorization policy\", \"Set directory feature\", \"Update policy\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
+	if fSync, ok := failingM365Finding(in.M365, m365.AreaSharePoint, "M365-SPO-UNMANAGED-SYNC"); ok {
+		score := 76
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:spo-unmanaged-sync"
+		vulnID := "vuln:m365:spo-unmanaged-sync"
+		crownID := "crown:m365:spo-unmanaged-sync"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-SPO-UNMANAGED-SYNC",
+			Title:           "Unmanaged devices can sync SharePoint and OneDrive libraries",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "endpoint",
+			CrownJewel:      "SharePoint and OneDrive document libraries",
+			Likelihood:      fmt.Sprintf("SharePoint Online in %s does not restrict the OneDrive sync client to domain-joined or managed devices.", target),
+			BusinessRisk:    "Personal or unmanaged PCs can download complete SharePoint and OneDrive libraries locally outside BitLocker, Defender and wipe controls.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Collection"},
+			MITRETechniques: []string{"T1530", "T1005"},
+			AffectedHosts:   uniqueStrings([]string{target, "SharePoint and OneDrive"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An unmanaged workstation", Sublabel: "OneDrive sync client", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Unmanaged sync unrestricted", Sublabel: "SharePoint Online", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Synced corporate libraries", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1530", Label: "Synchronise SharePoint and OneDrive folders", Evidence: cloudSentence(fSync.CurrentValue), Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1005", Label: "Store unmonitored local copies off-device", Evidence: fmt.Sprintf("Unmanaged sync allowed in %s", target), Exploitability: 0.76},
+			},
+			Steps: []string{
+				fmt.Sprintf("SharePoint Online tenant settings in %s allow unmanaged devices to sync document libraries.", target),
+				"A user or attacker links the OneDrive sync client on a personal or unmonitored PC.",
+				"Full document libraries copy onto local storage outside endpoint encryption and wipe enforcement.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fSync, "Restrict OneDrive and SharePoint sync to managed domain-joined devices", "cloud_config", "CIS M365 7.2 / ISO 27001 A.8.1"),
+			},
+			DefenderKQL: "OfficeActivity\n| where TimeGenerated > ago(14d)\n| where OfficeWorkload in (\"SharePoint\", \"OneDrive\")\n| where Operation in (\"FileSyncDownloadedFull\", \"FileDownloaded\")\n| project TimeGenerated, Operation, UserId, ClientIP, Site_Url, SourceFileName, OfficeObjectId",
+		})
+	}
+
 	return paths
 }

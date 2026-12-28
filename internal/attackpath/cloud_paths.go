@@ -5649,6 +5649,106 @@ func discoverDevOpsPaths(svc cloud.Service, failed map[string]cloud.Finding) []D
 		})
 	}
 
+	if f, ok := failed["DO-REPO-BUILD"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "repository", "repositories")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure DevOps repository skips build validation on merges", "Azure DevOps repositories skip build validation on merges")
+		entryID := "entry:cloud:devops-build-validation"
+		vulnID := "vuln:cloud:do-repo-build"
+		crownID := "crown:cloud:devops-build-validation"
+		step := "One or more Azure DevOps repositories allow pull requests to merge without a required build validation policy."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Pull requests can merge without required build validation in %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Pull requests can merge without required build validation in %s in Azure DevOps.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-DEVOPS-BUILD-VALIDATION",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Protected default branches and release builds",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Required build validation checks are missing on %s.", names), svc),
+			BusinessRisk:    "Unchecked code changes or broken security tests can merge straight to default branches and flow into production builds.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Persistence"},
+			MITRETechniques: []string{"T1078.004", "T1098"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure DevOps"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised developer account", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "No required build validation", Sublabel: cloudNames(f, 2, "repo", "repos"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Default branch and releases", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Open a pull request skipping automated build checks", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Merge unverified changes to the default branch", Evidence: fmt.Sprintf("Build validation missing on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"A developer or hijacked account merges a pull request without automated build or security checks running.",
+				"Malicious or untested code reaches the default branch and subsequent deployment pipelines.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.DevOps, f, "Require a blocking build validation policy on Azure DevOps default branches", "cloud_config", "ISO 27001 A.8.25 / ISM-1546"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(14d)\n| where tostring(TargetResources) has_any (\"Azure DevOps\", \"Visual Studio\") or OperationName has_any (\"Update policy\", \"Update application\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["DO-PIPELINE-BADGES"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "project", "projects")
+		score := 64
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure DevOps project exposes pipeline status badges publicly", "Azure DevOps projects expose pipeline status badges publicly")
+		entryID := "entry:cloud:devops-public-badges"
+		vulnID := "vuln:cloud:do-pipeline-badges"
+		crownID := "crown:cloud:devops-public-badges"
+		step := "One or more Azure DevOps projects allow anonymous access to pipeline status badges."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Pipeline status badges are visible without signing in for %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Pipeline status badges are visible without signing in for %s in Azure DevOps.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-DEVOPS-PUBLIC-BADGES",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Internal build status and release timing metadata",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Anonymous status badge access is enabled on %s.", names), svc),
+			BusinessRisk:    "Outsiders can monitor build health, release cadence and pipeline identifiers without signing in.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Collection"},
+			MITRETechniques: []string{"T1595", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure DevOps"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Anonymous badge URL", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Public pipeline status badges", Sublabel: cloudNames(f, 2, "project", "projects"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Build status and identifiers", Sublabel: target, Severity: "medium"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Request unauthenticated pipeline badge endpoints", Evidence: f.Found, Exploitability: 0.66},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Collect build health and release timing metadata", Evidence: fmt.Sprintf("Public badges enabled on %s", names), Exploitability: 0.64},
+			},
+			Steps: []string{
+				step,
+				"An outsider queries the badge URL without authenticating.",
+				"They track deployment timing, failing builds and pipeline names for targeted attacks.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.DevOps, f, "Require sign-in for Azure DevOps pipeline status badges", "cloud_config", "ISO 27001 A.8.25"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(14d)\n| where tostring(TargetResources) has_any (\"Azure DevOps\", \"Visual Studio\") or OperationName has_any (\"Update policy\", \"Update application\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 
