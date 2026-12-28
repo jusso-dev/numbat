@@ -686,7 +686,51 @@ func weakMethodSummary(a m365.AuthMethodsSummary) string {
 			regCampaign = "Unrecognised (" + raw + ")"
 		}
 	}
-	return fmt.Sprintf("SMS: %s. Voice: %s. Unified policy migration: %s. Authenticator context: %s. FIDO2/passkeys: %s. Email OTP: %s. Registration campaign: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers), migration, authCtx, fido2, emailOTP, regCampaign)
+	sysPref := notReported
+	if raw := strings.TrimSpace(a.SystemPreferredState); raw != "" {
+		switch strings.ToLower(raw) {
+		case "disabled":
+			sysPref = "disabled"
+		case "default":
+			sysPref = "Microsoft-managed default"
+		case "enabled":
+			switch {
+			case a.SystemPreferredAllUsers == nil:
+				sysPref = "enabled (incomplete targeting)"
+			case *a.SystemPreferredAllUsers:
+				sysPref = "enabled for all users"
+			default:
+				sysPref = "enabled with exclusions"
+			}
+		default:
+			sysPref = "Unrecognised (" + raw + ")"
+		}
+	}
+	tap := notReported
+	if raw := strings.TrimSpace(a.TAPState); raw != "" {
+		switch strings.ToLower(raw) {
+		case "disabled":
+			tap = "disabled"
+		case "enabled":
+			reusable := a.TAPUsableOnce != nil && !*a.TAPUsableOnce
+			tooLong := a.TAPMaxLifetimeMinutes != nil && (*a.TAPMaxLifetimeMinutes > 480 || *a.TAPMaxLifetimeMinutes <= 0)
+			switch {
+			case reusable && tooLong:
+				tap = fmt.Sprintf("allows reuse / max %d min", *a.TAPMaxLifetimeMinutes)
+			case reusable:
+				tap = "allows reuse"
+			case tooLong:
+				tap = fmt.Sprintf("max %d min", *a.TAPMaxLifetimeMinutes)
+			case a.TAPUsableOnce == nil || a.TAPMaxLifetimeMinutes == nil:
+				tap = "enabled (incomplete settings)"
+			default:
+				tap = fmt.Sprintf("one-time use (max %d min)", *a.TAPMaxLifetimeMinutes)
+			}
+		default:
+			tap = "Unrecognised (" + raw + ")"
+		}
+	}
+	return fmt.Sprintf("SMS: %s. Voice: %s. Unified policy migration: %s. Authenticator context: %s. FIDO2/passkeys: %s. Email OTP: %s. Registration campaign: %s. System-preferred MFA: %s. Temporary Access Pass: %s.", state(a.SMSEnabledAllUsers), state(a.VoiceEnabledAllUsers), migration, authCtx, fido2, emailOTP, regCampaign, sysPref, tap)
 }
 
 func crossTenantSettingWording(accessType string, allUsersTarget *bool, isServiceDefault *bool, defaultText string) string {

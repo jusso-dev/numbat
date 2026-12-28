@@ -1092,5 +1092,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fAdmPortals, ok := failingM365Finding(in.M365, m365.AreaConditionalAccess, "M365-CA-ADMIN-PORTALS-MFA"); ok {
+		score := 84
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:admin-portals-mfa"
+		vulnID := "vuln:m365:admin-portals-mfa"
+		crownID := "crown:m365:admin-portals"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-M365-ADMIN-PORTALS-MFA",
+			Title:           "Microsoft Admin Portals are reachable without enforced MFA",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 and Entra ID admin portals",
+			Likelihood:      fmt.Sprintf("No enabled Conditional Access policy enforces MFA for Microsoft Admin Portals across all users in %s.", target),
+			BusinessRisk:    "An attacker with a stolen password can open Microsoft Entra, Exchange, Intune or Microsoft 365 admin portals and alter tenant security settings without completing MFA.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Privilege Escalation"},
+			MITRETechniques: []string{"T1078.004", "T1098"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A stolen administrator or staff password", Sublabel: "Without MFA", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Admin Portals skip MFA", Sublabel: "Conditional Access", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 and Entra ID admin portals", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in to admin portals without MFA", Evidence: cloudSentence(fAdmPortals.CurrentValue), Exploitability: 0.86},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Change tenant policies, roles or mail rules", Evidence: fmt.Sprintf("Conditional Access in %s does not require MFA for Microsoft Admin Portals", target), Exploitability: 0.85},
+			},
+			Steps: []string{
+				fmt.Sprintf("Conditional Access in %s does not require MFA for all users accessing Microsoft Admin Portals.", target),
+				"An attacker obtains a password for an account with access to a Microsoft administration portal.",
+				"They sign in without an MFA challenge and modify directory, mail or device management settings.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fAdmPortals, "Require MFA for Microsoft Admin Portals in Conditional Access", "m365_ca", "CIS M365 5.2.2.4 / ISM-1872"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\" and AppDisplayName has_any (\"Microsoft Entra admin center\", \"Microsoft 365 Admin\", \"Microsoft Intune\", \"Exchange admin center\")\n| where AuthenticationRequirement !~ \"multiFactorAuthentication\"\n| project TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, IPAddress, Location, ConditionalAccessStatus, ResultType\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }

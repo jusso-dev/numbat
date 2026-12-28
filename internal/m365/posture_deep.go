@@ -173,20 +173,26 @@ type DeviceRegistrationSummary struct {
 
 // AuthMethodsSummary holds tenant-wide Entra ID authentication method policy findings.
 type AuthMethodsSummary struct {
-	ConfiguredMethodsFound       int      `json:"configured_methods_found,omitempty"`
-	PolicyMigrationState         string   `json:"policy_migration_state,omitempty"`
-	SMSEnabledAllUsers           *bool    `json:"sms_enabled_all_users,omitempty"`
-	VoiceEnabledAllUsers         *bool    `json:"voice_enabled_all_users,omitempty"`
-	SMSExcludedGroups            int      `json:"sms_excluded_groups,omitempty"`
-	VoiceExcludedGroups          int      `json:"voice_excluded_groups,omitempty"`
-	WeakMethodsAllUsers          []string `json:"weak_methods_all_users"`
-	AuthenticatorState           string   `json:"authenticator_state,omitempty"`
-	AuthenticatorAppContext      *bool    `json:"authenticator_app_context,omitempty"`
-	AuthenticatorLocationContext *bool    `json:"authenticator_location_context,omitempty"`
-	Fido2State                   string   `json:"fido2_state,omitempty"`
-	EmailOTPState                string   `json:"email_otp_state,omitempty"`
-	EmailOTPExternalState        string   `json:"email_otp_external_state,omitempty"`
-	RegistrationCampaignState    string   `json:"registration_campaign_state,omitempty"`
+	ConfiguredMethodsFound        int      `json:"configured_methods_found,omitempty"`
+	PolicyMigrationState          string   `json:"policy_migration_state,omitempty"`
+	SMSEnabledAllUsers            *bool    `json:"sms_enabled_all_users,omitempty"`
+	VoiceEnabledAllUsers          *bool    `json:"voice_enabled_all_users,omitempty"`
+	SMSExcludedGroups             int      `json:"sms_excluded_groups,omitempty"`
+	VoiceExcludedGroups           int      `json:"voice_excluded_groups,omitempty"`
+	WeakMethodsAllUsers           []string `json:"weak_methods_all_users"`
+	AuthenticatorState            string   `json:"authenticator_state,omitempty"`
+	AuthenticatorAppContext       *bool    `json:"authenticator_app_context,omitempty"`
+	AuthenticatorLocationContext  *bool    `json:"authenticator_location_context,omitempty"`
+	Fido2State                    string   `json:"fido2_state,omitempty"`
+	EmailOTPState                 string   `json:"email_otp_state,omitempty"`
+	EmailOTPExternalState         string   `json:"email_otp_external_state,omitempty"`
+	RegistrationCampaignState     string   `json:"registration_campaign_state,omitempty"`
+	SystemPreferredState          string   `json:"system_preferred_state,omitempty"`
+	SystemPreferredAllUsers       *bool    `json:"system_preferred_all_users,omitempty"`
+	SystemPreferredExcludedGroups int      `json:"system_preferred_excluded_groups,omitempty"`
+	TAPState                      string   `json:"tap_state,omitempty"`
+	TAPUsableOnce                 *bool    `json:"tap_usable_once,omitempty"`
+	TAPMaxLifetimeMinutes         *int     `json:"tap_max_lifetime_minutes,omitempty"`
 }
 
 // SharePointSummary holds tenant-wide SharePoint and OneDrive sharing, legacy auth, idle sign-out and sync settings.
@@ -1173,6 +1179,17 @@ func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error
 				State string `json:"state"`
 			} `json:"authenticationMethodsRegistrationCampaign"`
 		} `json:"registrationEnforcement"`
+		SystemCredentialPreferences *struct {
+			State          string `json:"state"`
+			IncludeTargets *[]struct {
+				ID         string `json:"id"`
+				TargetType string `json:"targetType"`
+			} `json:"includeTargets"`
+			ExcludeTargets []struct {
+				ID         string `json:"id"`
+				TargetType string `json:"targetType"`
+			} `json:"excludeTargets"`
+		} `json:"systemCredentialPreferences"`
 		AuthenticationMethodConfigurations []struct {
 			ID             string `json:"id"`
 			State          string `json:"state"`
@@ -1189,6 +1206,8 @@ func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error
 				DisplayLocationInformationRequiredState *authMethodFeatureConfig `json:"displayLocationInformationRequiredState"`
 			} `json:"featureSettings"`
 			AllowExternalIdToUseEmailOtp string `json:"allowExternalIdToUseEmailOtp"`
+			IsUsableOnce                 *bool  `json:"isUsableOnce"`
+			MaximumLifetimeInMinutes     *int   `json:"maximumLifetimeInMinutes"`
 		} `json:"authenticationMethodConfigurations"`
 	}
 	if err := g.get(ctx, "/v1.0/policies/authenticationMethodsPolicy", &resp); err != nil {
@@ -1200,6 +1219,34 @@ func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error
 	}
 	if resp.RegistrationEnforcement != nil && resp.RegistrationEnforcement.AuthenticationMethodsRegistrationCampaign != nil {
 		sum.RegistrationCampaignState = strings.TrimSpace(resp.RegistrationEnforcement.AuthenticationMethodsRegistrationCampaign.State)
+	}
+	if sp := resp.SystemCredentialPreferences; sp != nil {
+		sum.SystemPreferredState = strings.TrimSpace(sp.State)
+		if strings.EqualFold(sum.SystemPreferredState, "enabled") && sp.IncludeTargets != nil {
+			allUsersIncluded := false
+			for _, t := range *sp.IncludeTargets {
+				if strings.EqualFold(strings.TrimSpace(t.ID), "all_users") {
+					allUsersIncluded = true
+					break
+				}
+			}
+			allUsersExcluded := false
+			excludedGroups := 0
+			for _, t := range sp.ExcludeTargets {
+				tid := strings.TrimSpace(t.ID)
+				if tid == "" || tid == "00000000-0000-0000-0000-000000000000" {
+					continue
+				}
+				if strings.EqualFold(tid, "all_users") {
+					allUsersExcluded = true
+					continue
+				}
+				excludedGroups++
+			}
+			allUsers := allUsersIncluded && !allUsersExcluded && excludedGroups == 0
+			sum.SystemPreferredAllUsers = &allUsers
+			sum.SystemPreferredExcludedGroups = excludedGroups
+		}
 	}
 	for _, cfg := range resp.AuthenticationMethodConfigurations {
 		id := strings.ToLower(strings.TrimSpace(cfg.ID))
@@ -1218,6 +1265,12 @@ func (g graph) entraAuthMethodsPolicy(ctx context.Context, snap *Snapshot) error
 		if id == "email" {
 			sum.EmailOTPState = strings.TrimSpace(cfg.State)
 			sum.EmailOTPExternalState = strings.TrimSpace(cfg.AllowExternalIdToUseEmailOtp)
+			continue
+		}
+		if id == "temporaryaccesspass" {
+			sum.TAPState = strings.TrimSpace(cfg.State)
+			sum.TAPUsableOnce = cfg.IsUsableOnce
+			sum.TAPMaxLifetimeMinutes = cfg.MaximumLifetimeInMinutes
 			continue
 		}
 		if id != "sms" && id != "voice" {
@@ -2738,6 +2791,105 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 			regCampaign.CurrentValue = fmt.Sprintf("Microsoft Graph returned an unrecognised registration campaign state (%s).", raw)
 			regCampaign.Remediation = "Check the Microsoft Authenticator registration campaign setting in Entra ID Authentication methods."
 			findings = append(findings, regCampaign)
+		}
+	}
+
+	// 2c-v. System-preferred multifactor authentication enabled for all users.
+	sysPref := M365Finding{
+		CheckID:     "M365-ENTRA-SYSTEM-PREFERRED-MFA",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Enable system-preferred MFA for all users",
+		Remediation: "In Microsoft Entra admin centre, under Protection > Authentication methods > Settings, set System-preferred multifactor authentication to Enabled targeting All users with no exclusions.",
+		Frameworks:  []string{"Essential Eight: multi-factor authentication", "CIS M365 5.2.3"},
+	}
+	switch {
+	case s.Coverage[AreaAuthMethods].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaAuthMethods, sysPref))
+	default:
+		raw := strings.TrimSpace(s.AuthMethods.SystemPreferredState)
+		switch strings.ToLower(raw) {
+		case "disabled":
+			addWithState(AreaAuthMethods, "fail", "System-preferred MFA is disabled, so users with strong methods can still be prompted with weaker defaults.", sysPref)
+		case "enabled":
+			switch {
+			case s.AuthMethods.SystemPreferredAllUsers == nil:
+				sysPref.Status = "not_assessed"
+				sysPref.CurrentValue = "System-preferred MFA is enabled, but Microsoft Graph did not return includeTargets."
+				sysPref.Remediation = "Verify the app has Policy.Read.All (or Policy.Read.AuthenticationMethod) with admin consent, then sync again."
+				findings = append(findings, sysPref)
+			case !*s.AuthMethods.SystemPreferredAllUsers:
+				msg := "System-preferred MFA is enabled, but does not target all users."
+				if n := s.AuthMethods.SystemPreferredExcludedGroups; n > 0 {
+					msg = fmt.Sprintf("System-preferred MFA is enabled, but leaves out %s.", countOf(n, "group", "groups"))
+				}
+				addWithState(AreaAuthMethods, "fail", msg, sysPref)
+			default:
+				addWithState(AreaAuthMethods, "pass", "System-preferred MFA is explicitly enabled for all users.", sysPref)
+			}
+		case "default":
+			sysPref.Status = "not_assessed"
+			sysPref.CurrentValue = "System-preferred MFA is set to Microsoft-managed default rather than explicitly enabled for all users."
+			sysPref.Remediation = "Explicitly enable system-preferred MFA for all users so your setting does not depend on Microsoft defaults."
+			findings = append(findings, sysPref)
+		case "":
+			sysPref.Status = "not_assessed"
+			sysPref.CurrentValue = "Microsoft Graph did not return systemCredentialPreferences.state."
+			sysPref.Remediation = "Verify the app has Policy.Read.All (or Policy.Read.AuthenticationMethod) with admin consent, then sync again."
+			findings = append(findings, sysPref)
+		default:
+			sysPref.Status = "not_assessed"
+			sysPref.CurrentValue = fmt.Sprintf("Microsoft Graph returned an unrecognised system-preferred MFA state (%s).", raw)
+			sysPref.Remediation = "Review system-preferred MFA in Entra ID Authentication methods settings."
+			findings = append(findings, sysPref)
+		}
+	}
+
+	// 2c-vi. Temporary Access Pass restricted to one-time use and 480 minutes or less.
+	tap := M365Finding{
+		CheckID:     "M365-ENTRA-TAP-POLICY",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Restrict Temporary Access Pass to one-time use and 8 hours or less",
+		Remediation: "In Microsoft Entra admin centre, under Protection > Authentication methods > Temporary Access Pass, set One-time to Yes and Maximum lifetime to 480 minutes (8 hours) or less, or disable TAP if not needed.",
+		Frameworks:  []string{"CIS M365 5.2.3", "ISM-1872"},
+	}
+	switch {
+	case s.Coverage[AreaAuthMethods].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaAuthMethods, tap))
+	default:
+		raw := strings.TrimSpace(s.AuthMethods.TAPState)
+		switch strings.ToLower(raw) {
+		case "disabled":
+			addWithState(AreaAuthMethods, "pass", "Temporary Access Pass is disabled in the authentication methods policy.", tap)
+		case "enabled":
+			reusable := s.AuthMethods.TAPUsableOnce != nil && !*s.AuthMethods.TAPUsableOnce
+			tooLong := s.AuthMethods.TAPMaxLifetimeMinutes != nil && (*s.AuthMethods.TAPMaxLifetimeMinutes > 480 || *s.AuthMethods.TAPMaxLifetimeMinutes <= 0)
+			switch {
+			case reusable && tooLong:
+				addWithState(AreaAuthMethods, "fail", fmt.Sprintf("Temporary Access Pass allows reuse and has a maximum lifetime of %d minutes (recommended: one-time use, 480 minutes or less).", *s.AuthMethods.TAPMaxLifetimeMinutes), tap)
+			case reusable:
+				addWithState(AreaAuthMethods, "fail", "Temporary Access Pass allows multiple uses instead of being restricted to one-time use.", tap)
+			case tooLong:
+				addWithState(AreaAuthMethods, "fail", fmt.Sprintf("Temporary Access Pass maximum lifetime is %d minutes (recommended: 480 minutes or less).", *s.AuthMethods.TAPMaxLifetimeMinutes), tap)
+			case s.AuthMethods.TAPUsableOnce == nil || s.AuthMethods.TAPMaxLifetimeMinutes == nil:
+				tap.Status = "not_assessed"
+				tap.CurrentValue = "Temporary Access Pass is enabled, but Microsoft Graph did not return complete one-time use and maximum lifetime settings."
+				tap.Remediation = "Verify the app has Policy.Read.All (or Policy.Read.AuthenticationMethod) with admin consent, then sync again."
+				findings = append(findings, tap)
+			default:
+				addWithState(AreaAuthMethods, "pass", fmt.Sprintf("Temporary Access Pass is restricted to one-time use with a maximum lifetime of %d minutes.", *s.AuthMethods.TAPMaxLifetimeMinutes), tap)
+			}
+		case "":
+			tap.Status = "not_assessed"
+			tap.CurrentValue = "Microsoft Graph did not return a TemporaryAccessPass authentication method state."
+			tap.Remediation = "Verify the app has Policy.Read.All (or Policy.Read.AuthenticationMethod) with admin consent, then sync again."
+			findings = append(findings, tap)
+		default:
+			tap.Status = "not_assessed"
+			tap.CurrentValue = fmt.Sprintf("Microsoft Graph returned an unrecognised Temporary Access Pass state (%s).", raw)
+			tap.Remediation = "Review Temporary Access Pass in Entra ID Authentication methods."
+			findings = append(findings, tap)
 		}
 	}
 

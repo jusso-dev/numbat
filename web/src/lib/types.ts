@@ -887,6 +887,12 @@ export interface M365Snapshot {
     email_otp_state?: string
     email_otp_external_state?: string
     registration_campaign_state?: string
+    system_preferred_state?: string
+    system_preferred_all_users?: boolean
+    system_preferred_excluded_groups?: number
+    tap_state?: string
+    tap_usable_once?: boolean
+    tap_max_lifetime_minutes?: number
   }
   cross_tenant?: {
     is_service_default?: boolean

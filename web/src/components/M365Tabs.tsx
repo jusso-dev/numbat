@@ -141,6 +141,46 @@ function renderFido2State(raw: string | undefined): ReactNode {
   return <span className={warn}>Unrecognised ({trimmed})</span>
 }
 
+function renderSystemPreferredMFA(am: M365Snapshot['auth_methods']): ReactNode {
+  const trimmed = am?.system_preferred_state?.trim()
+  if (!trimmed) return notReported
+  const lower = trimmed.toLowerCase()
+  if (lower === 'disabled') return <span className={bad}>Disabled</span>
+  if (lower === 'default') return <span className={warn}>Microsoft-managed default</span>
+  if (lower === 'enabled') {
+    if (am?.system_preferred_all_users === true) return 'Enabled for all users'
+    if (am?.system_preferred_all_users === false) {
+      const excluded = am.system_preferred_excluded_groups ?? 0
+      return (
+        <span className={bad}>
+          {excluded > 0 ? `Enabled with ${plural(excluded, 'excluded group')}` : 'Enabled (not all users)'}
+        </span>
+      )
+    }
+    return <span className={warn}>Enabled (incomplete targeting)</span>
+  }
+  return <span className={warn}>Unrecognised ({trimmed})</span>
+}
+
+function renderTAPPolicy(am: M365Snapshot['auth_methods']): ReactNode {
+  const trimmed = am?.tap_state?.trim()
+  if (!trimmed) return notReported
+  const lower = trimmed.toLowerCase()
+  if (lower === 'disabled') return 'Disabled'
+  if (lower === 'enabled') {
+    const once = am?.tap_usable_once
+    const max = am?.tap_max_lifetime_minutes
+    const reusable = once === false
+    const tooLong = typeof max === 'number' && (max > 480 || max <= 0)
+    if (reusable && tooLong) return <span className={bad}>Reusable (max {max} min)</span>
+    if (reusable) return <span className={bad}>Allows reuse</span>
+    if (tooLong) return <span className={bad}>Max {max} min (over 480 min)</span>
+    if (once === true && typeof max === 'number') return `One-time use (max ${max} min)`
+    return <span className={warn}>Enabled (incomplete settings)</span>
+  }
+  return <span className={warn}>Unrecognised ({trimmed})</span>
+}
+
 function renderEmailOTPState(am: M365Snapshot['auth_methods']): ReactNode {
   const stRaw = am?.email_otp_state?.trim() ?? ''
   const extRaw = am?.email_otp_external_state?.trim() ?? ''
@@ -1303,6 +1343,14 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Authenticator registration campaign</td>
                   <td data-label="Current state">{renderRegCampaignState(authMethods?.registration_campaign_state)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">System-preferred MFA</td>
+                  <td data-label="Current state">{renderSystemPreferredMFA(authMethods)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Temporary Access Pass</td>
+                  <td data-label="Current state">{renderTAPPolicy(authMethods)}</td>
                 </tr>
               </Table>
             )}

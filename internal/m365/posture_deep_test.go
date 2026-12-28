@@ -1000,68 +1000,70 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		}
 	}
 	wantDemo := map[string]string{
-		"M365-ENTRA-USER-APP-REG":        "pass",
-		"M365-ENTRA-TENANT-CREATE":       "pass",
-		"M365-ENTRA-SECURITY-GROUPS":     "pass",
-		"M365-ENTRA-MSOL-BLOCK":          "pass",
-		"M365-ENTRA-BITLOCKER-KEYS":      "pass",
-		"M365-ENTRA-SELF-SERVICE-SIGNUP": "pass",
-		"M365-ENTRA-USER-CONSENT":        "fail",
-		"M365-ENTRA-RISKY-CONSENT":       "pass",
-		"M365-ENTRA-ADMIN-CONSENT":       "pass",
-		"M365-ENTRA-APP-CRED-POLICY":     "pass",
-		"M365-ENTRA-APP-CERT-POLICY":     "pass",
-		"M365-ENTRA-DEVICE-JOIN-MFA":     "pass",
-		"M365-ENTRA-LAPS":                "pass",
-		"M365-ENTRA-JOIN-LOCAL-ADMIN":    "pass",
-		"M365-ENTRA-JOIN-SCOPE":          "pass",
-		"M365-ENTRA-DEVICE-QUOTA":        "pass",
-		"M365-ENTRA-GUEST-ACCESS":        "pass",
-		"M365-ENTRA-WEAK-MFA-METHODS":    "fail",
-		"M365-ENTRA-AUTH-MIGRATION":      "pass",
-		"M365-ENTRA-AUTH-CONTEXT":        "pass",
-		"M365-ENTRA-FIDO2-ENABLED":       "pass",
-		"M365-ENTRA-EMAIL-OTP":           "pass",
-		"M365-ENTRA-REG-CAMPAIGN":        "pass",
-		"M365-ENTRA-GUEST-ADMINS":        "pass",
-		"M365-DEFENDER-SENSORS":          "fail",
-		"M365-DEFENDER-ALERTS":           "fail",
-		"M365-DEFENDER-XDR-INCIDENTS":    "pass",
-		"M365-ENTRA-RISKY-USERS":         "pass",
-		"M365-ENTRA-RISKY-WORKLOADS":     "pass",
-		"M365-ENTRA-APP-SECRET-AGE":      "fail",
-		"M365-ENTRA-APP-CERT-AGE":        "pass",
-		"M365-SPO-ANONYMOUS-LINKS":       "fail",
-		"M365-SPO-GUEST-RESHARING":       "fail",
-		"M365-SPO-INVITED-USER-MATCH":    "pass",
-		"M365-SPO-DOMAIN-RESTRICTION":    "pass",
-		"M365-SPO-LEGACY-AUTH":           "pass",
-		"M365-SPO-IDLE-SIGNOUT":          "pass",
-		"M365-SPO-UNMANAGED-SYNC":        "pass",
-		"M365-ENTRA-CROSS-TENANT-B2B":    "pass",
-		"M365-ENTRA-CROSS-TENANT-DIRECT": "pass",
-		"M365-ENTRA-CROSS-TENANT-TRUST":  "pass",
-		"M365-INTUNE-ENCRYPTION":         "fail",
-		"M365-INTUNE-STALE":              "pass",
-		"M365-INTUNE-JAILBROKEN":         "pass",
-		"M365-CA-TOKEN-PROTECTION":       "fail",
-		"M365-CA-AZURE-MGMT-MFA":         "pass",
-		"M365-CA-ADMIN-PORTALS-MFA":      "pass",
-		"M365-ENTRA-SECURITY-DEFAULTS":   "pass",
-		"M365-ENTRA-PIM-GA-MFA":          "pass",
-		"M365-ENTRA-PIM-GA-APPROVAL":     "pass",
-		"M365-ENTRA-PIM-GA-DURATION":     "pass",
-		"M365-ENTRA-PIM-GA-NO-PERM":      "pass",
-		"M365-INTUNE-SECURE-BY-DEFAULT":  "pass",
-		"M365-INTUNE-CHECKIN-THRESHOLD":  "pass",
-		"M365-ENTRA-PASSWORD-EXPIRY":     "pass",
-		"M365-CA-NAMED-LOCATIONS-BROAD":  "pass",
-		"M365-ENTRA-OAUTH-RISKY-GRANTS":  "pass",
-		"M365-INTUNE-PERSONAL-ENROL":     "pass",
-		"M365-INTUNE-ANDROID-DA":         "pass",
-		"M365-ENTRA-GROUP-CREATION":      "pass",
-		"M365-ENTRA-GROUP-GUESTS":        "pass",
-		"M365-ENTRA-PASSWORD-PROTECTION": "pass",
+		"M365-ENTRA-USER-APP-REG":         "pass",
+		"M365-ENTRA-TENANT-CREATE":        "pass",
+		"M365-ENTRA-SECURITY-GROUPS":      "pass",
+		"M365-ENTRA-MSOL-BLOCK":           "pass",
+		"M365-ENTRA-BITLOCKER-KEYS":       "pass",
+		"M365-ENTRA-SELF-SERVICE-SIGNUP":  "pass",
+		"M365-ENTRA-USER-CONSENT":         "fail",
+		"M365-ENTRA-RISKY-CONSENT":        "pass",
+		"M365-ENTRA-ADMIN-CONSENT":        "pass",
+		"M365-ENTRA-APP-CRED-POLICY":      "pass",
+		"M365-ENTRA-APP-CERT-POLICY":      "pass",
+		"M365-ENTRA-DEVICE-JOIN-MFA":      "pass",
+		"M365-ENTRA-LAPS":                 "pass",
+		"M365-ENTRA-JOIN-LOCAL-ADMIN":     "pass",
+		"M365-ENTRA-JOIN-SCOPE":           "pass",
+		"M365-ENTRA-DEVICE-QUOTA":         "pass",
+		"M365-ENTRA-GUEST-ACCESS":         "pass",
+		"M365-ENTRA-WEAK-MFA-METHODS":     "fail",
+		"M365-ENTRA-AUTH-MIGRATION":       "pass",
+		"M365-ENTRA-AUTH-CONTEXT":         "pass",
+		"M365-ENTRA-FIDO2-ENABLED":        "pass",
+		"M365-ENTRA-EMAIL-OTP":            "pass",
+		"M365-ENTRA-REG-CAMPAIGN":         "pass",
+		"M365-ENTRA-GUEST-ADMINS":         "pass",
+		"M365-DEFENDER-SENSORS":           "fail",
+		"M365-DEFENDER-ALERTS":            "fail",
+		"M365-DEFENDER-XDR-INCIDENTS":     "pass",
+		"M365-ENTRA-RISKY-USERS":          "pass",
+		"M365-ENTRA-RISKY-WORKLOADS":      "pass",
+		"M365-ENTRA-APP-SECRET-AGE":       "fail",
+		"M365-ENTRA-APP-CERT-AGE":         "pass",
+		"M365-SPO-ANONYMOUS-LINKS":        "fail",
+		"M365-SPO-GUEST-RESHARING":        "fail",
+		"M365-SPO-INVITED-USER-MATCH":     "pass",
+		"M365-SPO-DOMAIN-RESTRICTION":     "pass",
+		"M365-SPO-LEGACY-AUTH":            "pass",
+		"M365-SPO-IDLE-SIGNOUT":           "pass",
+		"M365-SPO-UNMANAGED-SYNC":         "pass",
+		"M365-ENTRA-CROSS-TENANT-B2B":     "pass",
+		"M365-ENTRA-CROSS-TENANT-DIRECT":  "pass",
+		"M365-ENTRA-CROSS-TENANT-TRUST":   "pass",
+		"M365-INTUNE-ENCRYPTION":          "fail",
+		"M365-INTUNE-STALE":               "pass",
+		"M365-INTUNE-JAILBROKEN":          "pass",
+		"M365-CA-TOKEN-PROTECTION":        "fail",
+		"M365-CA-AZURE-MGMT-MFA":          "pass",
+		"M365-CA-ADMIN-PORTALS-MFA":       "pass",
+		"M365-ENTRA-SECURITY-DEFAULTS":    "pass",
+		"M365-ENTRA-PIM-GA-MFA":           "pass",
+		"M365-ENTRA-PIM-GA-APPROVAL":      "pass",
+		"M365-ENTRA-PIM-GA-DURATION":      "pass",
+		"M365-ENTRA-PIM-GA-NO-PERM":       "pass",
+		"M365-INTUNE-SECURE-BY-DEFAULT":   "pass",
+		"M365-INTUNE-CHECKIN-THRESHOLD":   "pass",
+		"M365-ENTRA-PASSWORD-EXPIRY":      "pass",
+		"M365-CA-NAMED-LOCATIONS-BROAD":   "pass",
+		"M365-ENTRA-OAUTH-RISKY-GRANTS":   "pass",
+		"M365-INTUNE-PERSONAL-ENROL":      "pass",
+		"M365-INTUNE-ANDROID-DA":          "pass",
+		"M365-ENTRA-GROUP-CREATION":       "pass",
+		"M365-ENTRA-GROUP-GUESTS":         "pass",
+		"M365-ENTRA-PASSWORD-PROTECTION":  "pass",
+		"M365-ENTRA-SYSTEM-PREFERRED-MFA": "pass",
+		"M365-ENTRA-TAP-POLICY":           "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -1072,8 +1074,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 86 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 86", failed, total)
+	if failed != 19 || total != 88 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 88", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -3021,4 +3023,54 @@ func TestLiveSyncCrossTenantPartners(t *testing.T) {
 			t.Fatalf("expected untrusted nextLink rejection, got %+v", st)
 		}
 	})
+}
+
+func TestSystemPreferredMFAAndTAPPolicyFailClosed(t *testing.T) {
+	const authPath = graph1 + "policies/authenticationMethodsPolicy"
+
+	sysPrefCases := []struct {
+		name, body, want, has string
+	}{
+		{"enabled all_users passes", `{"systemCredentialPreferences":{"state":"enabled","includeTargets":[{"id":"all_users","targetType":"group"}],"excludeTargets":[]}}`, "pass", "explicitly enabled for all users"},
+		{"enabled all_users with zero UUID exclusion passes", `{"systemCredentialPreferences":{"state":"enabled","includeTargets":[{"id":"all_users","targetType":"group"}],"excludeTargets":[{"id":"00000000-0000-0000-0000-000000000000","targetType":"group"}]}}`, "pass", ""},
+		{"enabled with group exclusion fails", `{"systemCredentialPreferences":{"state":"enabled","includeTargets":[{"id":"all_users","targetType":"group"}],"excludeTargets":[{"id":"grp-1","targetType":"group"}]}}`, "fail", "1 group"},
+		{"enabled not all_users fails", `{"systemCredentialPreferences":{"state":"enabled","includeTargets":[{"id":"grp-1","targetType":"group"}],"excludeTargets":[]}}`, "fail", "does not target all users"},
+		{"enabled missing includeTargets is not_assessed", `{"systemCredentialPreferences":{"state":"enabled"}}`, "not_assessed", "includeTargets"},
+		{"disabled fails", `{"systemCredentialPreferences":{"state":"disabled"}}`, "fail", "disabled"},
+		{"default is not_assessed", `{"systemCredentialPreferences":{"state":"default"}}`, "not_assessed", "Microsoft-managed default"},
+		{"unrecognised is not_assessed", `{"systemCredentialPreferences":{"state":"futureMode"}}`, "not_assessed", "unrecognised"},
+		{"missing is not_assessed", `{}`, "not_assessed", "did not return"},
+	}
+	for _, tc := range sysPrefCases {
+		t.Run("systemPreferred/"+tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{authPath: tc.body}, nil)
+			f := finding(snap, "M365-ENTRA-SYSTEM-PREFERRED-MFA")
+			if f.Status != tc.want || (tc.has != "" && !strings.Contains(f.CurrentValue, tc.has)) {
+				t.Errorf("%s: got %s (%s), want %s containing %q", tc.name, f.Status, f.CurrentValue, tc.want, tc.has)
+			}
+		})
+	}
+
+	tapCases := []struct {
+		name, body, want, has string
+	}{
+		{"disabled passes", `{"authenticationMethodConfigurations":[{"id":"TemporaryAccessPass","state":"disabled"}]}`, "pass", "disabled"},
+		{"enabled one-time 60m passes", `{"authenticationMethodConfigurations":[{"id":"TemporaryAccessPass","state":"enabled","isUsableOnce":true,"maximumLifetimeInMinutes":60}]}`, "pass", "60 minutes"},
+		{"enabled one-time 480m passes", `{"authenticationMethodConfigurations":[{"id":"TemporaryAccessPass","state":"enabled","isUsableOnce":true,"maximumLifetimeInMinutes":480}]}`, "pass", "480 minutes"},
+		{"enabled reusable fails", `{"authenticationMethodConfigurations":[{"id":"TemporaryAccessPass","state":"enabled","isUsableOnce":false,"maximumLifetimeInMinutes":60}]}`, "fail", "multiple uses"},
+		{"enabled over 480m fails", `{"authenticationMethodConfigurations":[{"id":"TemporaryAccessPass","state":"enabled","isUsableOnce":true,"maximumLifetimeInMinutes":720}]}`, "fail", "720 minutes"},
+		{"reusable beats missing max lifetime", `{"authenticationMethodConfigurations":[{"id":"TemporaryAccessPass","state":"enabled","isUsableOnce":false}]}`, "fail", "multiple uses"},
+		{"enabled missing fields is not_assessed", `{"authenticationMethodConfigurations":[{"id":"TemporaryAccessPass","state":"enabled"}]}`, "not_assessed", "complete one-time use"},
+		{"unrecognised state is not_assessed", `{"authenticationMethodConfigurations":[{"id":"TemporaryAccessPass","state":"custom"}]}`, "not_assessed", "unrecognised"},
+		{"missing TAP config is not_assessed", `{"authenticationMethodConfigurations":[]}`, "not_assessed", "did not return"},
+	}
+	for _, tc := range tapCases {
+		t.Run("tap/"+tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{authPath: tc.body}, nil)
+			f := finding(snap, "M365-ENTRA-TAP-POLICY")
+			if f.Status != tc.want || (tc.has != "" && !strings.Contains(f.CurrentValue, tc.has)) {
+				t.Errorf("%s: got %s (%s), want %s containing %q", tc.name, f.Status, f.CurrentValue, tc.want, tc.has)
+			}
+		})
+	}
 }

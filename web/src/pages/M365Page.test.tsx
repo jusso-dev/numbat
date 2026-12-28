@@ -1323,6 +1323,58 @@ describe('M365Page', () => {
     expect(within(screen.getByRole('row', { name: /Email one-time passcode/ })).getByText('Enabled for external ID (default)')).toHaveClass('text-critical')
   })
 
+  it('shows healthy System-preferred MFA and Temporary Access Pass states', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, authentication_methods: ok },
+      auth_methods: {
+        system_preferred_state: 'enabled',
+        system_preferred_all_users: true,
+        tap_state: 'enabled',
+        tap_usable_once: true,
+        tap_max_lifetime_minutes: 60,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /System-preferred MFA/ })).getByText('Enabled for all users')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Temporary Access Pass/ })).getByText('One-time use (max 60 min)')).not.toHaveClass('text-critical')
+  })
+
+  it('flags unhealthy System-preferred MFA and Temporary Access Pass states', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, authentication_methods: ok },
+      auth_methods: {
+        system_preferred_state: 'enabled',
+        system_preferred_all_users: false,
+        system_preferred_excluded_groups: 2,
+        tap_state: 'enabled',
+        tap_usable_once: false,
+        tap_max_lifetime_minutes: 720,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /System-preferred MFA/ })).getByText('Enabled with 2 excluded groups')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Temporary Access Pass/ })).getByText('Reusable (max 720 min)')).toHaveClass('text-critical')
+  })
+
+  it('warns on unrecognised or missing System-preferred MFA and Temporary Access Pass states', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, authentication_methods: ok },
+      auth_methods: {
+        system_preferred_state: 'default',
+        tap_state: 'customMode',
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /System-preferred MFA/ })).getByText('Microsoft-managed default')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Temporary Access Pass/ })).getByText('Unrecognised (customMode)')).toHaveClass('text-warning')
+  })
+
   it('shows Security Defaults enabled', async () => {
     const snap = snapshot()
     show({

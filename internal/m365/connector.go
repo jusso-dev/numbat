@@ -641,6 +641,9 @@ func buildDemoSnapshot() *Snapshot {
 	smsAllUsers := true
 	voiceAllUsers := false
 	authCtxOn := true
+	sysPrefAll := true
+	tapOnce := true
+	tapMax := 60
 	spoResharing := true
 	spoInvitedMatch := true
 	spoLegacyAuth := false
@@ -899,6 +902,11 @@ func buildDemoSnapshot() *Snapshot {
 			EmailOTPState:                "disabled",
 			EmailOTPExternalState:        "disabled",
 			RegistrationCampaignState:    "enabled",
+			SystemPreferredState:         "enabled",
+			SystemPreferredAllUsers:      &sysPrefAll,
+			TAPState:                     "enabled",
+			TAPUsableOnce:                &tapOnce,
+			TAPMaxLifetimeMinutes:        &tapMax,
 		},
 		CrossTenant: CrossTenantSummary{
 			IsServiceDefault:                    &ctServiceDefault,
