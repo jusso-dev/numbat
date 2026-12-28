@@ -184,6 +184,19 @@ func entraSecurityDefaults(f *facts) assessment {
 	}, "Microsoft Entra ID: Security Defaults is enabled, or Conditional Access policies are active.")
 }
 
+func entraPasswordExpiry(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaDomains, checkID: "M365-ENTRA-PASSWORD-EXPIRY", label: "Cloud-managed domain password expiration"},
+	}, "Microsoft Entra ID: verified cloud-managed domains are configured so passwords do not expire periodically.")
+}
+
+func intuneSecureByDefault(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaIntuneSettings, checkID: "M365-INTUNE-SECURE-BY-DEFAULT", label: "Intune default compliance setting for unassigned devices"},
+		{area: m365.AreaIntuneSettings, checkID: "M365-INTUNE-CHECKIN-THRESHOLD", label: "Intune compliance validity period"},
+	}, "Microsoft Intune: unassigned devices are marked non-compliant by default and compliance status expires within 30 days.")
+}
+
 func entraPIMRolePolicy(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaPIMPolicy, checkID: "M365-ENTRA-PIM-GA-MFA", label: "Global Administrator PIM activation MFA"},
@@ -402,9 +415,9 @@ func cloudEncryptionInTransit(f *facts) assessment {
 
 func azureBackupProtection(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-BACKUP-SOFTDELETE", "AZ-BACKUP-IMMUTABLE", "AZ-BACKUPVAULT-SOFTDELETE", "AZ-BACKUPVAULT-IMMUTABLE", "AZ-PGMYSQL-BACKUP"},
+		[]string{"AZ-BACKUP-SOFTDELETE", "AZ-BACKUP-IMMUTABLE", "AZ-BACKUPVAULT-SOFTDELETE", "AZ-BACKUPVAULT-IMMUTABLE", "AZ-PGMYSQL-BACKUP", "AZ-OSSDB-GEO-BACKUP"},
 		"Azure backup protection",
-		"Azure: Recovery Services vaults and Backup vaults keep soft delete turned on and enable backup immutability, and PostgreSQL and MySQL flexible servers retain backups for at least 14 days.",
+		"Azure: Recovery Services vaults and Backup vaults keep soft delete turned on and enable backup immutability, and PostgreSQL and MySQL flexible servers retain backups for at least 14 days with geo-redundant backups enabled.",
 	)
 }
 
@@ -418,9 +431,9 @@ func azureKeyVaultSecurity(f *facts) assessment {
 
 func azureDefenderForCloud(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-DEFENDER-PLANS", "AZ-DEFENDER-ARM", "AZ-DEFENDER-CSPM"},
+		[]string{"AZ-DEFENDER-PLANS", "AZ-DEFENDER-ARM", "AZ-DEFENDER-CSPM", "AZ-DEFENDER-CONTACTS"},
 		"Microsoft Defender for Cloud",
-		"Azure: Microsoft Defender for Cloud workload plans, Defender for Resource Manager and Defender CSPM are enabled on every subscription.",
+		"Azure: Microsoft Defender for Cloud workload plans, Defender for Resource Manager, Defender CSPM and security contact email notifications are enabled on every subscription.",
 	)
 }
 

@@ -1024,9 +1024,9 @@ func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
 		ids      []string
 	}{
 		"cis-benchmarks": {
-			total:    36,
-			coverage: "Numbat checks 8 of 153 safeguards, 19 M365 and 9 Azure checks",
-			ids:      []string{"CIS-M365-2.1", "CIS-M365-5.1.1", "CIS-M365-5.1.2", "CIS-M365-5.1.4.1", "CIS-M365-5.1.4.2", "CIS-M365-5.1.4.3", "CIS-M365-5.1.4.4", "CIS-M365-5.1.6", "CIS-M365-5.2.2.6", "CIS-M365-5.2.2.7", "CIS-M365-5.2.2.8", "CIS-M365-5.2.2.10", "CIS-M365-5.2.2.12", "CIS-M365-5.2.2.16", "CIS-M365-5.2.3", "CIS-M365-5.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2", "CIS-AZURE-3", "CIS-AZURE-4", "CIS-AZURE-5", "CIS-AZURE-6", "CIS-AZURE-7", "CIS-AZURE-8", "CIS-AZURE-9"},
+			total:    37,
+			coverage: "Numbat checks 8 of 153 safeguards, 20 M365 and 9 Azure checks",
+			ids:      []string{"CIS-M365-1.3.2", "CIS-M365-2.1", "CIS-M365-5.1.1", "CIS-M365-5.1.2", "CIS-M365-5.1.4.1", "CIS-M365-5.1.4.2", "CIS-M365-5.1.4.3", "CIS-M365-5.1.4.4", "CIS-M365-5.1.6", "CIS-M365-5.2.2.6", "CIS-M365-5.2.2.7", "CIS-M365-5.2.2.8", "CIS-M365-5.2.2.10", "CIS-M365-5.2.2.12", "CIS-M365-5.2.2.16", "CIS-M365-5.2.3", "CIS-M365-5.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2", "CIS-AZURE-3", "CIS-AZURE-4", "CIS-AZURE-5", "CIS-AZURE-6", "CIS-AZURE-7", "CIS-AZURE-8", "CIS-AZURE-9"},
 		},
 		"iso-27001": {
 			total:    12,
@@ -1087,6 +1087,7 @@ func TestAzureBackupAndKeyVaultFailClosed(t *testing.T) {
 			testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Pass),
 			testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Pass),
 			testCloudFinding("AZ-PGMYSQL-BACKUP", "medium", cloud.Pass),
+			testCloudFinding("AZ-OSSDB-GEO-BACKUP", "medium", cloud.Pass),
 		}
 		cases := []struct {
 			name     string
@@ -1098,12 +1099,14 @@ func TestAzureBackupAndKeyVaultFailClosed(t *testing.T) {
 			{name: "missing backup vault checks", services: []cloud.Service{testAzureService(true, "", allPass[:2]...)}, want: StatusNotAssessed},
 			{name: "missing backup vault immutable", services: []cloud.Service{testAzureService(true, "", allPass[:3]...)}, want: StatusNotAssessed},
 			{name: "missing pgmysql backup", services: []cloud.Service{testAzureService(true, "", allPass[:4]...)}, want: StatusNotAssessed},
+			{name: "missing ossdb geo backup", services: []cloud.Service{testAzureService(true, "", allPass[:5]...)}, want: StatusNotAssessed},
 			{name: "partial not_known", services: []cloud.Service{testAzureService(true, "",
 				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass),
 				testCloudFinding("AZ-BACKUP-IMMUTABLE", "medium", cloud.NotKnown),
 				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Pass),
 				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Pass),
 				testCloudFinding("AZ-PGMYSQL-BACKUP", "medium", cloud.Pass),
+				testCloudFinding("AZ-OSSDB-GEO-BACKUP", "medium", cloud.Pass),
 			)}, want: StatusNotAssessed},
 			{name: "backup vault soft delete not_known", services: []cloud.Service{testAzureService(true, "",
 				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass),
@@ -1111,6 +1114,7 @@ func TestAzureBackupAndKeyVaultFailClosed(t *testing.T) {
 				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.NotKnown),
 				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Pass),
 				testCloudFinding("AZ-PGMYSQL-BACKUP", "medium", cloud.Pass),
+				testCloudFinding("AZ-OSSDB-GEO-BACKUP", "medium", cloud.Pass),
 			)}, want: StatusNotAssessed},
 			{name: "pgmysql backup not_known", services: []cloud.Service{testAzureService(true, "",
 				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass),
@@ -1118,6 +1122,15 @@ func TestAzureBackupAndKeyVaultFailClosed(t *testing.T) {
 				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Pass),
 				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Pass),
 				testCloudFinding("AZ-PGMYSQL-BACKUP", "medium", cloud.NotKnown),
+				testCloudFinding("AZ-OSSDB-GEO-BACKUP", "medium", cloud.Pass),
+			)}, want: StatusNotAssessed},
+			{name: "ossdb geo backup not_known", services: []cloud.Service{testAzureService(true, "",
+				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass),
+				testCloudFinding("AZ-BACKUP-IMMUTABLE", "medium", cloud.Pass),
+				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Pass),
+				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Pass),
+				testCloudFinding("AZ-PGMYSQL-BACKUP", "medium", cloud.Pass),
+				testCloudFinding("AZ-OSSDB-GEO-BACKUP", "medium", cloud.NotKnown),
 			)}, want: StatusNotAssessed},
 			{name: "all not_applicable", services: []cloud.Service{testAzureService(true, "",
 				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Nothing),
@@ -1125,6 +1138,7 @@ func TestAzureBackupAndKeyVaultFailClosed(t *testing.T) {
 				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Nothing),
 				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Nothing),
 				testCloudFinding("AZ-PGMYSQL-BACKUP", "medium", cloud.Nothing),
+				testCloudFinding("AZ-OSSDB-GEO-BACKUP", "medium", cloud.Nothing),
 			)}, want: StatusNotAssessed},
 			{name: "fail overrides not_known", services: []cloud.Service{testAzureService(true, "",
 				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Fail),
@@ -1132,6 +1146,7 @@ func TestAzureBackupAndKeyVaultFailClosed(t *testing.T) {
 				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Pass),
 				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Pass),
 				testCloudFinding("AZ-PGMYSQL-BACKUP", "medium", cloud.Pass),
+				testCloudFinding("AZ-OSSDB-GEO-BACKUP", "medium", cloud.Pass),
 			)}, want: StatusFail},
 			{name: "backup vault immutable fail overrides pass", services: []cloud.Service{testAzureService(true, "",
 				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass),
@@ -1139,6 +1154,7 @@ func TestAzureBackupAndKeyVaultFailClosed(t *testing.T) {
 				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Pass),
 				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Fail),
 				testCloudFinding("AZ-PGMYSQL-BACKUP", "medium", cloud.Pass),
+				testCloudFinding("AZ-OSSDB-GEO-BACKUP", "medium", cloud.Pass),
 			)}, want: StatusFail},
 			{name: "pgmysql backup fail overrides pass", services: []cloud.Service{testAzureService(true, "",
 				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass),
@@ -1146,8 +1162,17 @@ func TestAzureBackupAndKeyVaultFailClosed(t *testing.T) {
 				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Pass),
 				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Pass),
 				testCloudFinding("AZ-PGMYSQL-BACKUP", "medium", cloud.Fail),
+				testCloudFinding("AZ-OSSDB-GEO-BACKUP", "medium", cloud.Pass),
 			)}, want: StatusFail},
-			{name: "all five pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
+			{name: "ossdb geo backup fail overrides pass", services: []cloud.Service{testAzureService(true, "",
+				testCloudFinding("AZ-BACKUP-SOFTDELETE", "high", cloud.Pass),
+				testCloudFinding("AZ-BACKUP-IMMUTABLE", "medium", cloud.Pass),
+				testCloudFinding("AZ-BACKUPVAULT-SOFTDELETE", "high", cloud.Pass),
+				testCloudFinding("AZ-BACKUPVAULT-IMMUTABLE", "medium", cloud.Pass),
+				testCloudFinding("AZ-PGMYSQL-BACKUP", "medium", cloud.Pass),
+				testCloudFinding("AZ-OSSDB-GEO-BACKUP", "medium", cloud.Fail),
+			)}, want: StatusFail},
+			{name: "all six pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1209,7 +1234,7 @@ func TestCISAzureControlsThreeToSixFailClosed(t *testing.T) {
 		fn   func(*facts) assessment
 		ids  []string
 	}{
-		{"CIS-AZURE-3 defender", azureDefenderForCloud, []string{"AZ-DEFENDER-PLANS", "AZ-DEFENDER-ARM", "AZ-DEFENDER-CSPM"}},
+		{"CIS-AZURE-3 defender", azureDefenderForCloud, []string{"AZ-DEFENDER-PLANS", "AZ-DEFENDER-ARM", "AZ-DEFENDER-CSPM", "AZ-DEFENDER-CONTACTS"}},
 		{"CIS-AZURE-4 access", azureSubscriptionAccess, []string{"AZ-ACCESS-OWNERS", "AZ-ACCESS-APPS"}},
 		{"CIS-AZURE-5 compute and AKS", azureComputeAndAKSHardening, []string{"AZ-VM-SSH-PASSWORD", "AZ-VMSS-SSH-PASSWORD", "AZ-DISK-ENTRA-AUTH", "AZ-AKS-RBAC", "AZ-AKS-AZURE-RBAC", "AZ-AKS-LOCAL-ACCOUNTS", "AZ-AKS-NET-POLICY", "AZ-AKS-AZURE-POLICY"}},
 		{"CIS-AZURE-6 logging", azureLoggingSecurity, []string{"AZ-LOGS-RETENTION", "AZ-LOGS-AUTH"}},
@@ -1394,6 +1419,57 @@ func TestCISSecurityDefaultsAndPIMPolicyFailClosed(t *testing.T) {
 			t.Fatalf("fail overrides not_assessed: got %q", got.Status)
 		}
 		if got := entraPIMRolePolicy(&facts{m365: buildSnap(m365.AreaOK, "pass", "pass", "pass", "pass")}); got.Status != StatusPass {
+			t.Fatalf("all pass: got %q", got.Status)
+		}
+	})
+
+	t.Run("CIS-M365-1.3.2 domain password expiry", func(t *testing.T) {
+		snap := func(cov, status string) *m365.Snapshot {
+			return &m365.Snapshot{
+				Coverage: map[string]m365.AreaStatus{m365.AreaDomains: {Status: cov}},
+				Findings: []m365.M365Finding{{CheckID: "M365-ENTRA-PASSWORD-EXPIRY", Status: status, CurrentValue: "v", Remediation: "r"}},
+			}
+		}
+		if got := entraPasswordExpiry(&facts{}); got.Status != StatusNotAssessed {
+			t.Fatalf("disconnected: got %q", got.Status)
+		}
+		if got := entraPasswordExpiry(&facts{m365: snap(m365.AreaNoPermission, "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("unread: got %q", got.Status)
+		}
+		if got := entraPasswordExpiry(&facts{m365: snap(m365.AreaOK, "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("not_assessed: got %q", got.Status)
+		}
+		if got := entraPasswordExpiry(&facts{m365: snap(m365.AreaOK, "fail")}); got.Status != StatusFail {
+			t.Fatalf("fail: got %q", got.Status)
+		}
+		if got := entraPasswordExpiry(&facts{m365: snap(m365.AreaOK, "pass")}); got.Status != StatusPass {
+			t.Fatalf("pass: got %q", got.Status)
+		}
+	})
+
+	t.Run("ISO 27001 A.8.1 intune default compliance settings", func(t *testing.T) {
+		buildSnap := func(cov, s1, s2 string) *m365.Snapshot {
+			return &m365.Snapshot{
+				Coverage: map[string]m365.AreaStatus{m365.AreaIntuneSettings: {Status: cov}},
+				Findings: []m365.M365Finding{
+					{CheckID: "M365-INTUNE-SECURE-BY-DEFAULT", Status: s1, CurrentValue: "v", Remediation: "r"},
+					{CheckID: "M365-INTUNE-CHECKIN-THRESHOLD", Status: s2, CurrentValue: "v", Remediation: "r"},
+				},
+			}
+		}
+		if got := intuneSecureByDefault(&facts{}); got.Status != StatusNotAssessed {
+			t.Fatalf("disconnected: got %q", got.Status)
+		}
+		if got := intuneSecureByDefault(&facts{m365: buildSnap(m365.AreaNoPermission, "not_assessed", "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("unread: got %q", got.Status)
+		}
+		if got := intuneSecureByDefault(&facts{m365: buildSnap(m365.AreaOK, "pass", "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("partial not_assessed: got %q", got.Status)
+		}
+		if got := intuneSecureByDefault(&facts{m365: buildSnap(m365.AreaOK, "fail", "not_assessed")}); got.Status != StatusFail {
+			t.Fatalf("fail overrides not_assessed: got %q", got.Status)
+		}
+		if got := intuneSecureByDefault(&facts{m365: buildSnap(m365.AreaOK, "pass", "pass")}); got.Status != StatusPass {
 			t.Fatalf("all pass: got %q", got.Status)
 		}
 	})

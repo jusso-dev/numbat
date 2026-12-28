@@ -85,7 +85,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			"SQL servers":                  {{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Sql/servers/sql-citizen-portal", Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true), TLS: "1.2"}},
 			"SQL firewall rules":           {{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Sql/servers/sql-citizen-portal/firewallRules/office-gateway", Name: "office-gateway", Group: "rg-web", Subscription: prod, StartIP: "203.0.113.10", EndIP: "203.0.113.10"}},
 			"SQL Managed Instances":        {{Name: "sqlmi-civic-core", Group: "rg-data", Subscription: prod, PublicDataEndpoint: yes(false), Entra: yes(true), TLS: "1.2"}},
-			"PostgreSQL and MySQL servers": {{Name: "pg-analytics-prod", Group: "rg-data", Subscription: prod, ResourceType: "microsoft.dbforpostgresql/flexibleservers", Network: "Disabled", PGEntraAuth: "Enabled", PGPasswordAuth: "Disabled", BackupRetentionDays: intPtr(14)}},
+			"PostgreSQL and MySQL servers": {{Name: "pg-analytics-prod", Group: "rg-data", Subscription: prod, ResourceType: "microsoft.dbforpostgresql/flexibleservers", Network: "Disabled", PGEntraAuth: "Enabled", PGPasswordAuth: "Disabled", BackupRetentionDays: intPtr(14), GeoRedundantBackup: "Enabled"}},
 			"Cosmos DB accounts":           {{Name: "cosmos-citizen-events", Group: "rg-data", Subscription: prod, Network: "Disabled", DisableLocalAuth: yes(true), TLS: "Tls12", DisableMetaWrite: yes(true)}},
 			"Redis caches":                 {{Name: "redis-portal-prod", Group: "rg-data", Subscription: prod, NonSSL: yes(false), TLS: "1.2", Network: "Disabled", DisableLocalAuth: yes(true)}},
 			"Redis Enterprise clusters":    {{Name: "redise-civic-session", Group: "rg-data", Subscription: prod, TLS: "1.2", Network: "Disabled"}},
@@ -146,6 +146,10 @@ func sampleAzure(now time.Time) *Snapshot {
 				{Subscription: prod, Name: "OpenSourceRelationalDatabases", Tier: "Standard"}, {Subscription: prod, Name: "CosmosDbs", Tier: "Standard"},
 				{Subscription: prod, Name: "AppServices", Tier: "Free"}, {Subscription: prod, Name: "Api", Tier: "Standard"}, {Subscription: prod, Name: "Containers", Tier: "Standard"}, {Subscription: prod, Name: "VirtualMachines", Tier: "Standard"}, {Subscription: prod, Name: "Arm", Tier: "Standard"}, {Subscription: prod, Name: "CloudPosture", Tier: "Standard"},
 				{Subscription: dev, Name: "StorageAccounts", Tier: "Free"}, {Subscription: dev, Name: "KeyVaults", Tier: "Free"}, {Subscription: dev, Name: "AppServices", Tier: "Free"}, {Subscription: dev, Name: "Arm", Tier: "Standard"}, {Subscription: dev, Name: "CloudPosture", Tier: "Standard"},
+			},
+			"Defender security contacts": {
+				{Subscription: prod, Name: "default", ContactEnabled: yes(true), ContactEmails: "secops@southerncross.gov.au", NotifySources: &[]azureNotifySource{{SourceType: "Alert", MinimalSeverity: "High"}}},
+				{Subscription: dev, Name: "default", ContactEnabled: yes(true), ContactEmails: "secops@southerncross.gov.au", NotifySources: &[]azureNotifySource{{SourceType: "Alert", MinimalSeverity: "High"}}},
 			},
 			"recommendations": {
 				{Title: "Machines should have vulnerability findings resolved", Severity: "high", Resources: 2},

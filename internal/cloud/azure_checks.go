@@ -363,6 +363,9 @@ var (
 	pgMySQLBackup = Check{ID: "AZ-PGMYSQL-BACKUP", Service: Azure, Area: "Backups", Severity: "medium", Title: "PostgreSQL and MySQL servers retain backups for at least 14 days", Problem: "PostgreSQL or MySQL servers keep backups for fewer than 14 days",
 		Why: "Short backup retention leaves too little time to spot silent corruption or ransomware before clean recovery points expire.",
 		Fix: "In the PostgreSQL or MySQL flexible server, under Settings, Backup and restore, increase backup retention to at least 14 days.", Learn: "https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-backup-restore"}
+	ossDBGeoBackup = Check{ID: "AZ-OSSDB-GEO-BACKUP", Service: Azure, Area: "Backups", Severity: "medium", Title: "PostgreSQL and MySQL servers enable geo-redundant backups", Problem: "PostgreSQL or MySQL servers have geo-redundant backups turned off",
+		Why: "Locally redundant backups alone cannot recover your database if an entire Azure region experiences an outage or disaster.",
+		Fix: "In the PostgreSQL or MySQL flexible server, under Settings, Backup and restore, enable geo-redundant backups (backup.geoRedundantBackup = Enabled).", Learn: "https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-backup-restore"}
 	registryExport = Check{ID: "AZ-REGISTRY-EXPORT", Service: Azure, Area: "Containers", Severity: "medium", Title: "Container registries disable image export policy", Problem: "Container registries allow image export",
 		Why: "Leaving exportPolicy enabled allows an attacker with registry access to export private images and embedded configuration outside your network boundary.",
 		Fix: "On Premium container registries, disable the export policy (exportPolicy.status = disabled) alongside disabling public network access.", Learn: "https://learn.microsoft.com/azure/container-registry/data-loss-prevention"}
@@ -403,4 +406,7 @@ var (
 	defenderCSPM = Check{ID: "AZ-DEFENDER-CSPM", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender Cloud Security Posture Management is enabled on every subscription", Problem: "Defender Cloud Security Posture Management is on the Free tier",
 		Why: "Without the Standard CloudPosture plan, Defender for Cloud does not provide attack-path analysis, agentless scanning or data-aware posture alerts across the subscription.",
 		Fix: "In Defender for Cloud, under Environment settings, turn on Defender CSPM (CloudPosture) for each subscription.", Learn: "https://learn.microsoft.com/azure/defender-for-cloud/concept-cloud-security-posture-management"}
+	defenderContacts = Check{ID: "AZ-DEFENDER-CONTACTS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud has security contact email notifications enabled", Problem: "Defender for Cloud has no security contact or alert notifications turned off",
+		Why: "Without an active security contact and alert notifications, high-severity security alerts and compromise warnings may go unnoticed.",
+		Fix: "In Defender for Cloud, under Environment settings, Email notifications, configure a monitored security email address (or Owner role notifications) and enable alert notifications.", Learn: "https://learn.microsoft.com/azure/defender-for-cloud/configure-email-notifications"}
 )

@@ -1788,3 +1788,66 @@ func TestAzureRedisAuthAndStorageSASPolicyChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureDefenderContactsAndOSSDBGeoBackupChecks(t *testing.T) {
+	t.Run("OSS DB geo-redundant backups", func(t *testing.T) {
+		f := newFakeAzure(t)
+		f.rows["microsoft.dbforpostgresql/flexibleservers"] = strings.Join([]string{
+			`{"name":"pg-geo-on","group":"rg1","subscription":"s1","geoRedundantBackup":"Enabled"}`,
+			`{"name":"pg-geo-off","group":"rg1","subscription":"s1","geoRedundantBackup":"Disabled"}`,
+			`{"name":"pg-geo-missing","group":"rg1","subscription":"s1"}`,
+			`{"name":"pg-geo-weird","group":"rg1","subscription":"s1","geoRedundantBackup":"Custom"}`,
+		}, ",")
+		snap, err := f.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := result(t, snap, ossDBGeoBackup.ID)
+		if got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "pg-geo-off" || got.UnsureTotal != 2 {
+			t.Fatalf("%s: unexpected finding %+v", ossDBGeoBackup.ID, got)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		rows string
+		want string
+	}{
+		{"missing contact fails", ``, Fail},
+		{"disabled contact fails", `{"name":"default","subscription":"s1","contactEnabled":false,"contactEmails":"sec@example.org","notifySources":[{"sourceType":"Alert","minimalSeverity":"High"}]}`, Fail},
+		{"no email and no role fails", `{"name":"default","subscription":"s1","contactEnabled":true,"contactEmails":"","notifySources":[{"sourceType":"Alert","minimalSeverity":"High"}]}`, Fail},
+		{"modern notificationsSources Alert High passes", `{"name":"default","subscription":"s1","contactEnabled":true,"contactEmails":"sec@example.org","notifySources":[{"sourceType":"Alert","minimalSeverity":"High"}]}`, Pass},
+		{"modern notificationsSources Alert Low passes", `{"name":"default","subscription":"s1","contactEnabled":true,"contactEmails":"sec@example.org","notifySources":[{"sourceType":"Alert","minimalSeverity":"Low"}]}`, Pass},
+		{"empty notificationsSources fails", `{"name":"default","subscription":"s1","contactEnabled":true,"contactEmails":"sec@example.org","notifySources":[]}`, Fail},
+		{"legacy alertNotifications On High passes", `{"name":"default","subscription":"s1","contactEmails":"sec@example.org","alertState":"On","alertMinSev":"High"}`, Pass},
+		{"legacy alertNotifications Off fails", `{"name":"default","subscription":"s1","contactEmails":"sec@example.org","alertState":"Off","alertMinSev":"High"}`, Fail},
+		{"owner role without email passes with Alert High", `{"name":"default","subscription":"s1","contactEnabled":true,"roleNotifyState":"On","notifyRoles":["Owner"],"notifySources":[{"sourceType":"Alert","minimalSeverity":"Medium"}]}`, Pass},
+		{"omitted notification fields is not_known", `{"name":"default","subscription":"s1","contactEnabled":true,"contactEmails":"sec@example.org"}`, NotKnown},
+	} {
+		t.Run("contacts/"+tc.name, func(t *testing.T) {
+			f := newFakeAzure(t)
+			if tc.rows != "" {
+				f.rows["microsoft.security/securitycontacts"] = tc.rows
+			}
+			snap, err := f.read(t, "right")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := result(t, snap, defenderContacts.ID); got.Status != tc.want {
+				t.Fatalf("%s: got %s (%+v), want %s", tc.name, got.Status, got, tc.want)
+			}
+		})
+	}
+
+	t.Run("403 returns NotKnown", func(t *testing.T) {
+		fFail := newFakeAzure(t)
+		fFail.fails["microsoft.security/securitycontacts"] = http.StatusForbidden
+		snapFail, err := fFail.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := result(t, snapFail, defenderContacts.ID); got.Status != NotKnown {
+			t.Fatalf("%s on 403: got %s, want not_known", defenderContacts.ID, got.Status)
+		}
+	})
+}

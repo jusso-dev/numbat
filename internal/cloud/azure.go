@@ -59,7 +59,7 @@ var azureAreas = []azureArea{
 	{"SQL Managed Instances", "resources | where type =~ 'microsoft.sql/managedinstances' | project " + thisResource +
 		", publicDataEndpoint = properties.publicDataEndpointEnabled, entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
 	{"PostgreSQL and MySQL servers", "resources | where type in~ ('microsoft.dbforpostgresql/flexibleservers', 'microsoft.dbformysql/flexibleservers') | project " + thisResource +
-		", resourceType = tolower(type), network = tostring(properties.network.publicNetworkAccess), pgEntraAuth = tostring(properties.authConfig.activeDirectoryAuth), pgPasswordAuth = tostring(properties.authConfig.passwordAuth), backupRetentionDays = toint(properties.backup.backupRetentionDays)"},
+		", resourceType = tolower(type), network = tostring(properties.network.publicNetworkAccess), pgEntraAuth = tostring(properties.authConfig.activeDirectoryAuth), pgPasswordAuth = tostring(properties.authConfig.passwordAuth), backupRetentionDays = toint(properties.backup.backupRetentionDays), geoRedundantBackup = tostring(properties.backup.geoRedundantBackup)"},
 	{"Cosmos DB accounts", "resources | where type =~ 'microsoft.documentdb/databaseaccounts' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minimalTlsVersion), disableMetaWrite = properties.disableKeyBasedMetadataWriteAccess"},
 	{"Redis caches", "resources | where type =~ 'microsoft.cache/redis' | project " + thisResource +
@@ -135,6 +135,7 @@ var azureAreas = []azureArea{
 	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
 		" | where role in ('" + ownerRole + "', '" + accessAdminRole + "') | project id, name, role, scope = tolower(tostring(properties.scope)), who = tostring(properties.principalId), kind = tostring(properties.principalType)"},
 	{"Defender plans", "securityresources | where type =~ 'microsoft.security/pricings' | project id, name, subscription = subscriptionId, tier = tostring(properties.pricingTier)"},
+	{"Defender security contacts", "securityresources | where type =~ 'microsoft.security/securitycontacts' | project id, name, subscription = subscriptionId, contactEnabled = properties.isEnabled, contactEmails = tostring(properties.emails), alertState = tostring(properties.alertNotifications.state), alertMinSev = tostring(properties.alertNotifications.minimalSeverity), notifySources = properties.notificationsSources, roleNotifyState = tostring(properties.notificationsByRole.state), notifyRoles = properties.notificationsByRole.roles"},
 	{"recommendations", "securityresources | where type =~ 'microsoft.security/assessments' and tostring(properties.status.code) =~ 'Unhealthy'" +
 		" | summarize resources = dcount(tostring(properties.resourceDetails.Id)) by title = tostring(properties.displayName), severity = tolower(tostring(properties.metadata.severity))"},
 }
@@ -163,6 +164,7 @@ type azureRow struct {
 	SASPeriod           string                       `json:"sasPeriod"`
 	SASAction           string                       `json:"sasAction"`
 	BackupRetentionDays *int                         `json:"backupRetentionDays"`
+	GeoRedundantBackup  string                       `json:"geoRedundantBackup"`
 	ExportPolicy        string                       `json:"exportPolicy"`
 	Purge               *bool                        `json:"purge"`
 	SoftDelete          *bool                        `json:"softDelete"`
@@ -236,11 +238,18 @@ type azureRow struct {
 	PrivateCluster      *bool             `json:"privateCluster"`
 	AuthRanges          []string          `json:"authRanges"`
 
-	Role  string `json:"role"`
-	Scope string `json:"scope"`
-	Who   string `json:"who"`
-	Kind  string `json:"kind"`
-	Tier  string `json:"tier"`
+	Role            string               `json:"role"`
+	Scope           string               `json:"scope"`
+	Who             string               `json:"who"`
+	Kind            string               `json:"kind"`
+	Tier            string               `json:"tier"`
+	ContactEnabled  *bool                `json:"contactEnabled"`
+	ContactEmails   string               `json:"contactEmails"`
+	AlertState      string               `json:"alertState"`
+	AlertMinSev     string               `json:"alertMinSev"`
+	NotifySources   *[]azureNotifySource `json:"notifySources"`
+	RoleNotifyState string               `json:"roleNotifyState"`
+	NotifyRoles     []string             `json:"notifyRoles"`
 
 	Parents []struct {
 		Name string `json:"name"`
@@ -280,6 +289,11 @@ type azureLogicTriggerAccess struct {
 type azureLogicTrigger struct {
 	Type string `json:"type"`
 	Kind string `json:"kind"`
+}
+
+type azureNotifySource struct {
+	SourceType      string `json:"sourceType"`
+	MinimalSeverity string `json:"minimalSeverity"`
 }
 
 type azureRule struct {
@@ -1190,6 +1204,9 @@ func (d *azureData) findings() []Finding {
 			}
 			return good, Resource{}
 		}),
+		look(ossDBGeoBackup, "PostgreSQL or MySQL server", "PostgreSQL and MySQL servers", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.GeoRedundantBackup, []string{"Enabled"}, []string{"Disabled"}, r)
+		}),
 		look(registryExport, "container registry", "container registries", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.ExportPolicy, []string{"disabled"}, []string{"enabled"}, r)
 		}),
@@ -1474,7 +1491,106 @@ func (d *azureData) access() []Finding {
 				return unsure, at
 			}
 		}),
+		judge(defenderContacts, "subscription", "subscriptions", ids, d.failed["Defender security contacts"], func(id string) (verdict, Resource) {
+			at := Resource{ID: "/subscriptions/" + id, Name: d.subscriptions[id]}
+			var contacts []azureRow
+			for _, r := range d.rows["Defender security contacts"] {
+				if strings.EqualFold(r.Subscription, id) {
+					contacts = append(contacts, r)
+				}
+			}
+			if len(contacts) == 0 {
+				at.Note = "No Defender for Cloud security contact is configured"
+				return wrong, at
+			}
+			sawUnsure := false
+			unsureNote := ""
+			wrongNote := ""
+			for _, r := range contacts {
+				v, note := judgeSecurityContact(r)
+				switch v {
+				case good:
+					return good, at
+				case unsure:
+					if !sawUnsure {
+						sawUnsure, unsureNote = true, note
+					}
+				default:
+					if wrongNote == "" {
+						wrongNote = note
+					}
+				}
+			}
+			if sawUnsure {
+				at.Note = unsureNote
+				return unsure, at
+			}
+			at.Note = wrongNote
+			return wrong, at
+		}),
 	}
+}
+
+func judgeSecurityContact(r azureRow) (verdict, string) {
+	if r.ContactEnabled != nil && !*r.ContactEnabled {
+		return wrong, "Security contact is disabled"
+	}
+	hasEmail := false
+	for _, part := range strings.FieldsFunc(r.ContactEmails, func(ch rune) bool { return ch == ';' || ch == ',' }) {
+		if strings.Contains(strings.TrimSpace(part), "@") {
+			hasEmail = true
+			break
+		}
+	}
+	hasRoleRecipient := false
+	if strings.EqualFold(strings.TrimSpace(r.RoleNotifyState), "On") {
+		for _, role := range r.NotifyRoles {
+			if strings.TrimSpace(role) != "" {
+				hasRoleRecipient = true
+				break
+			}
+		}
+	}
+	if !hasEmail && !hasRoleRecipient {
+		return wrong, "No notification email address or role recipient is configured"
+	}
+	validAlertSev := func(sev string) bool {
+		switch strings.ToLower(strings.TrimSpace(sev)) {
+		case "low", "medium", "high":
+			return true
+		default:
+			return false
+		}
+	}
+	if r.NotifySources != nil {
+		for _, src := range *r.NotifySources {
+			if strings.EqualFold(strings.TrimSpace(src.SourceType), "Alert") {
+				if validAlertSev(src.MinimalSeverity) {
+					return good, ""
+				}
+				return unsure, "Unrecognised alert minimal severity: " + strings.TrimSpace(src.MinimalSeverity)
+			}
+		}
+		return wrong, "Alert notifications are turned off"
+	}
+	if state := strings.TrimSpace(r.AlertState); state != "" {
+		switch {
+		case strings.EqualFold(state, "Off"):
+			return wrong, "Alert notifications are turned off"
+		case strings.EqualFold(state, "On"):
+			sev := strings.TrimSpace(r.AlertMinSev)
+			if sev == "" {
+				return unsure, "Alert notification minimal severity was not reported"
+			}
+			if validAlertSev(sev) {
+				return good, ""
+			}
+			return unsure, "Unrecognised alert minimal severity: " + sev
+		default:
+			return unsure, "Unrecognised alert notification state: " + state
+		}
+	}
+	return unsure, "Alert notification configuration was not reported"
 }
 
 func (d *azureData) advice() []Advice {
