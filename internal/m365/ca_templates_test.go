@@ -74,6 +74,7 @@ func TestAPolicyIsNotBelievedBecauseOfItsName(t *testing.T) {
 	snap.ConditionalAccess.RegSecurityInfoEnforced = false
 	snap.ConditionalAccess.UserRiskEnforced = false
 	snap.ConditionalAccess.DeviceCodeFlowBlocked = false
+	snap.ConditionalAccess.TokenProtectionEnforced = false
 	snap.ConditionalAccess.Policies = append(snap.ConditionalAccess.Policies,
 		CAPolicy{ID: "ca-info-name", DisplayName: "Security Info Registration Policy", State: "enabled"},
 		CAPolicy{ID: "ca-freq-name", DisplayName: "Admin Sign-In Frequency Policy", State: "enabled"},
@@ -95,13 +96,10 @@ func TestAPolicyIsNotBelievedBecauseOfItsName(t *testing.T) {
 	if got := status("CA-BASE-02").StatusInTenant; got != "report_only" {
 		t.Errorf("the report-only policy for administrators was reported as %s", got)
 	}
-	for _, id := range []string{"CA-BASE-04", "CA-BASE-05", "CA-BASE-08", "CA-BASE-09", "CA-BASE-10"} {
+	for _, id := range []string{"CA-BASE-04", "CA-BASE-05", "CA-BASE-06", "CA-BASE-08", "CA-BASE-09", "CA-BASE-10"} {
 		if got := status(id).StatusInTenant; got != "missing" {
 			t.Errorf("%s was trusted by name instead of real judging: %s", id, got)
 		}
-	}
-	if got := status("CA-BASE-06"); got.StatusInTenant != "similar" || got.SimilarPolicy == "" {
-		t.Errorf("a policy with a similar name should be named, not trusted: %+v", got)
 	}
 	snap.Coverage[AreaConditionalAccess] = AreaStatus{Status: AreaNoPermission}
 	for _, id := range []string{"CA-BASE-01", "CA-BASE-04", "CA-BASE-05", "CA-BASE-06", "CA-BASE-08", "CA-BASE-09", "CA-BASE-10"} {
@@ -140,9 +138,12 @@ func TestTheTemplatesDoWhatTheySay(t *testing.T) {
 			t.Errorf("%s does not pass its own check: %+v", id, f)
 		}
 	}
-	// CA-BASE-08 has session controls only, so emergency accounts are recognised from an accompanying grant-control policy.
+	// CA-BASE-08 and CA-BASE-06 have session controls only, so emergency accounts are recognised from an accompanying grant-control policy.
 	if f := finding(turnOn("CA-BASE-02", "CA-BASE-08"), "M365-CA-ADMIN-SESSION"); f.Status != "pass" {
 		t.Errorf("CA-BASE-08 does not pass its own check alongside CA-BASE-02: %+v", f)
+	}
+	if f := finding(turnOn("CA-BASE-02", "CA-BASE-06"), "M365-CA-TOKEN-PROTECTION"); f.Status != "pass" {
+		t.Errorf("CA-BASE-06 does not pass its own check alongside CA-BASE-02: %+v", f)
 	}
 
 	for _, tpl := range BuildConditionalAccessTemplates(nil) {

@@ -523,4 +523,52 @@ func TestConditionalAccessAdminSessionAndSecurityInfoReg(t *testing.T) {
 			}
 		})
 	}
+
+	tpPolicy := func(id, name, state, clients, apps, plats, enabled, exclude string) string {
+		excl := ""
+		if exclude != "" {
+			excl = `,"excludeUsers":[` + exclude + `]`
+		}
+		sess := ""
+		if enabled != "" {
+			sess = `,"sessionControls":{"secureSignInSession":{"isEnabled":` + enabled + `}}`
+		}
+		return `{"id":"` + id + `","displayName":"` + name + `","state":"` + state + `","conditions":{"clientAppTypes":[` + clients + `],"applications":{"includeApplications":[` + apps + `]},"platforms":{"includePlatforms":[` + plats + `]},"users":{"includeUsers":["All"]` + excl + `}}` + sess + `}`
+	}
+	const (
+		officeApps = `"` + exchangeAppID + `","` + sharePointAppID + `","cc15fd57-2c6c-4117-a88c-83b1d56b4bbe"`
+		betaCAPath = "/beta/identity/conditionalAccess/policies"
+	)
+	tpCases := []struct {
+		name     string
+		routes   map[string]string
+		want     string
+		contains string
+	}{
+		{"windows desktop exchange sharepoint teams passes", map[string]string{caPath: policies(tpPolicy("tp-1", "TP", "enabled", `"mobileAppsAndDesktopClients"`, officeApps, `"windows"`, "true", ""))}, "pass", ""},
+		{"v1.0 policy merged with beta secureSignInSession passes", map[string]string{
+			caPath:     policies(tpPolicy("tp-merge", "TP", "enabled", `"mobileAppsAndDesktopClients"`, officeApps, `"windows"`, "", "")),
+			betaCAPath: policies(tpPolicy("tp-merge", "TP", "enabled", `"mobileAppsAndDesktopClients"`, officeApps, `"windows"`, "true", "")),
+		}, "pass", ""},
+		{"beta-only policy is not_assessed citing preview conditions", map[string]string{
+			caPath:     policies(),
+			betaCAPath: policies(tpPolicy("tp-beta", "Beta TP", "enabled", `"mobileAppsAndDesktopClients"`, officeApps, `"windows"`, "true", "")),
+		}, "not_assessed", "preview conditions"},
+		{"browser only fails", map[string]string{caPath: policies(tpPolicy("tp-b", "TP Browser", "enabled", `"browser"`, officeApps, `"windows"`, "true", ""))}, "fail", "No policy"},
+		{"macOS only fails", map[string]string{caPath: policies(tpPolicy("tp-m", "TP Mac", "enabled", `"mobileAppsAndDesktopClients"`, officeApps, `"macOS"`, "true", ""))}, "fail", "No policy"},
+		{"exchange only without sharepoint fails", map[string]string{caPath: policies(tpPolicy("tp-e", "TP EXO", "enabled", `"mobileAppsAndDesktopClients"`, `"`+exchangeAppID+`"`, `"windows"`, "true", ""))}, "fail", "No policy"},
+		{"disabled session control fails", map[string]string{caPath: policies(tpPolicy("tp-d", "TP Off", "enabled", `"mobileAppsAndDesktopClients"`, officeApps, `"windows"`, "false", ""))}, "fail", "No policy"},
+		{"report-only fails with report note", map[string]string{caPath: policies(tpPolicy("tp-r", "TP RO", "enabledForReportingButNotEnforced", `"mobileAppsAndDesktopClients"`, officeApps, `"windows"`, "true", ""))}, "fail", "only reports"},
+		{"security defaults fail", map[string]string{graph1 + "policies/identitySecurityDefaultsEnforcementPolicy": `{"isEnabled":true}`}, "fail", "No policy"},
+		{"excluding user is not_assessed", map[string]string{caPath: policies(tpPolicy("tp-x", "TP Excl", "enabled", `"mobileAppsAndDesktopClients"`, officeApps, `"windows"`, "true", `"alice"`))}, "not_assessed", "1 person"},
+	}
+	for _, tc := range tpCases {
+		t.Run("tokenProtection/"+tc.name, func(t *testing.T) {
+			snap := syncTenant(t, tc.routes, nil)
+			f := finding(snap, "M365-CA-TOKEN-PROTECTION")
+			if f.Status != tc.want || (tc.contains != "" && !strings.Contains(f.CurrentValue, tc.contains)) {
+				t.Errorf("%s: got %s (%s), want %s containing %q", tc.name, f.Status, f.CurrentValue, tc.want, tc.contains)
+			}
+		})
+	}
 }

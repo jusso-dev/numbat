@@ -71,8 +71,7 @@ var roleNames = map[string]string{
 // BuildConditionalAccessTemplates inspects the synced Entra ID Conditional Access posture and emits
 // safe Report-Only Microsoft Graph JSON templates for every baseline policy gap or verification check.
 func BuildConditionalAccessTemplates(snap *Snapshot) []ConditionalAccessTemplate {
-	// detected is for policies Numbat can recognise by what they do, and names one that leaves something out. For the others
-	// it can only point to one with a similar name, because a name proves nothing.
+	// detected is for policies Numbat can recognise by what they do, and names one that leaves something out.
 	detected := func(enforced bool, r Reach) (status, name string) {
 		switch {
 		case !snap.Covers(AreaConditionalAccess):
@@ -83,17 +82,6 @@ func BuildConditionalAccessTemplates(snap *Snapshot) []ConditionalAccessTemplate
 			return "similar", r.Policy
 		case r.ReportOnly:
 			return "report_only", ""
-		}
-		return "missing", ""
-	}
-	similar := func(words string) (status, name string) {
-		if !snap.Covers(AreaConditionalAccess) {
-			return "unknown", ""
-		}
-		for _, p := range snap.ConditionalAccess.Policies {
-			if strings.Contains(strings.ToLower(p.DisplayName), words) {
-				return "similar", p.DisplayName
-			}
 		}
 		return "missing", ""
 	}
@@ -109,7 +97,7 @@ func BuildConditionalAccessTemplates(snap *Snapshot) []ConditionalAccessTemplate
 	riskStatus, riskName := detected(ca.SignInRiskEnforced, ca.SignInRisk)
 	userRiskStatus, userRiskName := detected(ca.UserRiskEnforced, ca.UserRisk)
 	infoStatus, infoName := detected(ca.RegSecurityInfoEnforced, ca.RegSecurityInfo)
-	tokenStatus, tokenName := similar("token protection")
+	tokenStatus, tokenName := detected(ca.TokenProtectionEnforced, ca.TokenProtection)
 	againStatus, againName := detected(ca.AdminSessionEnforced, ca.AdminSession)
 	deviceCodeStatus, deviceCodeName := detected(ca.DeviceCodeFlowBlocked, ca.DeviceCodeFlow)
 

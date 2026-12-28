@@ -330,10 +330,17 @@ func (g graph) conditionalAccess(ctx context.Context, snap *Snapshot) (*tenantPo
 		// A policy that uses something new can be missing from that list. Without this one, Numbat would say that there is none.
 		all, _ := getAll[caPolicy](ctx, g, "/beta/identity/conditionalAccess/policies")
 		for _, p := range all {
-			if !slices.ContainsFunc(policies, func(q caPolicy) bool { return q.ID == p.ID }) {
-				p.preview = true
-				policies = append(policies, p)
+			if idx := slices.IndexFunc(policies, func(q caPolicy) bool { return q.ID == p.ID }); idx >= 0 {
+				if p.SessionControls != nil && p.SessionControls.SecureSignInSession != nil {
+					if policies[idx].SessionControls == nil {
+						policies[idx].SessionControls = &caSessionControls{}
+					}
+					policies[idx].SessionControls.SecureSignInSession = p.SessionControls.SecureSignInSession
+				}
+				continue
 			}
+			p.preview = true
+			policies = append(policies, p)
 		}
 	}
 	ca := &snap.ConditionalAccess

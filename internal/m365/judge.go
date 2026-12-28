@@ -10,7 +10,7 @@ import (
 
 // JudgingRules goes up when Conditional Access or MFA is judged differently. What an earlier version concluded is then not
 // shown, and the tenant is read again.
-const JudgingRules = 7
+const JudgingRules = 8
 
 // Reach is how far a requirement goes when it is not for everyone.
 type Reach struct {
@@ -138,21 +138,26 @@ type caPolicy struct {
 			Combinations []string `json:"allowedCombinations"`
 		} `json:"authenticationStrength"`
 	} `json:"grantControls"`
-	SessionControls *struct {
-		SignInFrequency *struct {
-			IsEnabled         bool   `json:"isEnabled"`
-			Type              string `json:"type"` // hours, days
-			Value             int    `json:"value"`
-			FrequencyInterval string `json:"frequencyInterval"` // timeBased, everyTime
-		} `json:"signInFrequency"`
-		PersistentBrowser *struct {
-			IsEnabled bool   `json:"isEnabled"`
-			Mode      string `json:"mode"` // always, never
-		} `json:"persistentBrowser"`
-	} `json:"sessionControls"`
+	SessionControls *caSessionControls `json:"sessionControls"`
 	// preview is set when only the beta version of Microsoft Graph has the policy, because it uses something new. Then there
 	// may be conditions in it that Numbat does not know.
 	preview bool
+}
+
+type caSessionControls struct {
+	SignInFrequency *struct {
+		IsEnabled         bool   `json:"isEnabled"`
+		Type              string `json:"type"` // hours, days
+		Value             int    `json:"value"`
+		FrequencyInterval string `json:"frequencyInterval"` // timeBased, everyTime
+	} `json:"signInFrequency"`
+	PersistentBrowser *struct {
+		IsEnabled bool   `json:"isEnabled"`
+		Mode      string `json:"mode"` // always, never
+	} `json:"persistentBrowser"`
+	SecureSignInSession *struct {
+		IsEnabled bool `json:"isEnabled"`
+	} `json:"secureSignInSession"`
 }
 
 const (
@@ -277,6 +282,10 @@ func (p *caPolicy) blocksPersistentBrowser() bool {
 	return pb.IsEnabled && strings.EqualFold(pb.Mode, "never")
 }
 
+func (p *caPolicy) enforcesTokenProtection() bool {
+	return p.SessionControls != nil && p.SessionControls.SecureSignInSession != nil && p.SessionControls.SecureSignInSession.IsEnabled
+}
+
 func (p *caPolicy) targetsDeviceCodeFlow() bool {
 	if p.Conditions.AuthenticationFlows == nil {
 		return false
@@ -346,12 +355,12 @@ func leftOver(all, include, exclude []string, everything string) []string {
 	return only(all, func(s string) bool { return has(exclude, s) || !(has(include, everything) || has(include, s)) })
 }
 
-func (p *caPolicy) platformsLeftOut() []string {
+func (p *caPolicy) platformsLeftOut(of []string) []string {
 	pl := p.Conditions.Platforms
 	if pl == nil {
 		return nil
 	}
-	return leftOver(platforms, pl.Include, pl.Exclude, "all")
+	return leftOver(of, pl.Include, pl.Exclude, "all")
 }
 
 func (p *caPolicy) clientsLeftOut(of []string) []string {
@@ -427,6 +436,14 @@ type requirement struct {
 	userRisk        bool                 // it targets high-risk users
 	deviceCodeFlow  bool                 // it targets OAuth device code sign-in flow
 	clients         []string             // the kinds of app that it is for
+	platforms       []string             // when set, only these platforms matter
+}
+
+func (r *requirement) targetPlatforms() []string {
+	if len(r.platforms) > 0 {
+		return r.platforms
+	}
+	return platforms
 }
 
 func (r *requirement) apps(p *caPolicy) bool {
@@ -443,7 +460,7 @@ func (r *requirement) apps(p *caPolicy) bool {
 func (r *requirement) candidate(p *caPolicy) bool {
 	u := p.Conditions.Users
 	who := p.everyone() || r.admins && (slices.ContainsFunc(u.IncludeRoles, isAdminRole) || len(u.IncludeGroups) > 0)
-	return who && r.apps(p) && len(p.clientsLeftOut(r.clients)) < len(r.clients)
+	return who && r.apps(p) && len(p.clientsLeftOut(r.clients)) < len(r.clients) && len(p.platformsLeftOut(r.targetPlatforms())) < len(r.targetPlatforms())
 }
 
 func isAdminRole(id string) bool { return has(minimumRoles, id) }
@@ -465,7 +482,7 @@ func (t *tenantPolicies) holes(p *caPolicy, r *requirement) []hole {
 			}})
 		}
 	}
-	if missing := p.platformsLeftOut(); len(missing) > 0 {
+	if missing := p.platformsLeftOut(r.targetPlatforms()); len(missing) > 0 {
 		out = append(out, hole{"platform", missing, func(left []string) (string, bool) {
 			return "devices that run " + joined(named(left), "or"), false
 		}})
@@ -541,7 +558,7 @@ func (t *tenantPolicies) covers(p *caPolicy, r *requirement, kind, id string) bo
 	case "app":
 		return r.candidateElsewhere(p) && !has(c.Applications.Exclude, id) && (p.allApps() || has(c.Applications.Include, id))
 	case "platform":
-		return r.candidate(p) && !has(p.platformsLeftOut(), id)
+		return r.candidate(p) && !has(p.platformsLeftOut(r.targetPlatforms()), id)
 	case "client":
 		return r.candidate(p) && !has(p.clientsLeftOut(r.clients), id)
 	case "device":
@@ -755,6 +772,13 @@ func (t *tenantPolicies) judgeAll(ca *ConditionalAccessSummary) {
 	ca.RegSecurityInfo, ca.RegSecurityInfoEnforced = ask(requirement{met: protectsReg, clients: modernClients, regSecurityInfo: true})
 
 	ca.DeviceCodeFlow, ca.DeviceCodeFlowBlocked = ask(requirement{met: (*caPolicy).blocks, clients: modernClients, deviceCodeFlow: true})
+
+	ca.TokenProtection, ca.TokenProtectionEnforced = ask(requirement{
+		met:       (*caPolicy).enforcesTokenProtection,
+		office:    true,
+		clients:   []string{"mobileAppsAndDesktopClients"},
+		platforms: []string{"windows"},
+	})
 }
 
 // AndList joins words the way people do, such as "guests, 2 apps and trusted locations".

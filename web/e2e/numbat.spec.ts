@@ -535,7 +535,7 @@ test.describe('Numbat', () => {
     await page.goto('/')
     await page.getByRole('button', { name: /Claire Henderson/i }).click()
     await openPage(page, 'Microsoft 365')
-    await expect(page.getByRole('heading', { name: /^18 of 61 checks need attention$/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^19 of 62 checks need attention$/ })).toBeVisible()
     await expect(page.getByTestId('failed-check').first()).toContainText('Critical')
     await expect(page.getByText('There is a policy, but it only reports. It does not stop anyone.').first()).toBeVisible()
     const m365Domain = page.locator('#m365-domain-filter')

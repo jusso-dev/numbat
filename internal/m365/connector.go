@@ -473,6 +473,13 @@ func evaluateM365Findings(s *Snapshot) []M365Finding {
 		Frameworks:  []string{"CIS M365 5.2.2.12", "ISM-1872"},
 	})
 
+	policy(ca.TokenProtectionEnforced, ca.TokenProtection, "enforces it", "Required for Windows desktop apps accessing Exchange Online and SharePoint.", "No policy requires token protection for Windows sign-in sessions.", M365Finding{
+		CheckID: "M365-CA-TOKEN-PROTECTION", Domain: "Entra ID", Severity: "medium",
+		Title:       "Require token protection for Windows sign-in sessions",
+		Remediation: "Add a Conditional Access policy for all users on Windows targeting mobileAppsAndDesktopClients for Exchange Online, SharePoint Online and Microsoft Teams with Require token protection for sign-in sessions enabled. Leave out only your emergency accounts and directory sync accounts.",
+		Frameworks:  []string{"Essential Eight: multi-factor authentication", "CIS M365 5.2.2.16"},
+	})
+
 	rules := "Every managed device does."
 	if s.Intune.NonCompliantCount > 0 || s.Intune.TotalDevices == 0 {
 		rules = fmt.Sprintf("%d of %d managed devices do not.", s.Intune.NonCompliantCount, s.Intune.TotalDevices)

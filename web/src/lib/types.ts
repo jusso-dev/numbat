@@ -645,6 +645,7 @@ export interface M365Snapshot {
     phishing_resistant_admins: boolean
     compliant_device_enforced: boolean
     device_code_flow_blocked?: boolean
+    token_protection_enforced?: boolean
     policies: Array<{
       id: string
       display_name: string
