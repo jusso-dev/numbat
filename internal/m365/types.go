@@ -27,6 +27,7 @@ type Snapshot struct {
 	Defender           DefenderSummary           `json:"defender"`
 	SecurityIncidents  SecurityIncidentsSummary  `json:"security_incidents"`
 	RiskyUsers         RiskyUsersSummary         `json:"risky_users"`
+	RiskyWorkloads     RiskyWorkloadsSummary     `json:"risky_workloads"`
 	EntraMFA           EntraMFASummary           `json:"entra_mfa"`
 	ConditionalAccess  ConditionalAccessSummary  `json:"conditional_access"`
 	NamedLocations     NamedLocationsSummary     `json:"named_locations"`
@@ -74,6 +75,7 @@ const (
 	AreaDefenderAlerts     = "defender_alerts"
 	AreaSecurityIncidents  = "security_incidents"
 	AreaRiskyUsers         = "risky_users"
+	AreaRiskyWorkloads     = "risky_workloads"
 	AreaEntraPolicies      = "entra_policies"
 	AreaGroupSettings      = "group_settings"
 	AreaDomains            = "domains"
@@ -91,7 +93,7 @@ const (
 var AllAreas = []string{
 	AreaSecureScore, AreaIntune, AreaIntuneSettings, AreaIntuneEnrollment, AreaConditionalAccess, AreaNamedLocations, AreaSecurityDefaults, AreaMFA, AreaPrivilegedRoles, AreaPIMPolicy,
 	AreaEntraPolicies, AreaGroupSettings, AreaDomains, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaSharePoint, AreaEmailAuth, AreaExchange,
-	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaSecurityIncidents, AreaRiskyUsers, AreaAppCredentials, AreaOAuthGrants,
+	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaSecurityIncidents, AreaRiskyUsers, AreaRiskyWorkloads, AreaAppCredentials, AreaOAuthGrants,
 }
 
 // Area outcomes.
@@ -238,6 +240,7 @@ func (s *Snapshot) withoutNils() *Snapshot {
 	fill(&s.Defender.Vulnerabilities)
 	fill(&s.SecurityIncidents.ActiveIncidents)
 	fill(&s.RiskyUsers.Users)
+	fill(&s.RiskyWorkloads.Workloads)
 	fill(&s.EntraMFA.Users)
 	fill(&s.ConditionalAccess.Policies)
 	fill(&s.NamedLocations.BroadTrustedRanges)
@@ -400,6 +403,27 @@ type RiskyUserRecord struct {
 	ID                      string `json:"id"`
 	UserPrincipalName       string `json:"user_principal_name"`
 	UserDisplayName         string `json:"user_display_name,omitempty"`
+	RiskLevel               string `json:"risk_level"`
+	RiskState               string `json:"risk_state"`
+	RiskDetail              string `json:"risk_detail,omitempty"`
+	RiskLastUpdatedDateTime string `json:"risk_last_updated_date_time,omitempty"`
+}
+
+type RiskyWorkloadsSummary struct {
+	ConfirmedCompromisedCount int                   `json:"confirmed_compromised_count"`
+	HighRiskCount             int                   `json:"high_risk_count"`
+	MediumRiskCount           int                   `json:"medium_risk_count"`
+	LowRiskCount              int                   `json:"low_risk_count,omitempty"`
+	UnknownRiskCount          int                   `json:"unknown_risk_count,omitempty"`
+	UnknownStateCount         int                   `json:"unknown_state_count,omitempty"`
+	Workloads                 []RiskyWorkloadRecord `json:"workloads"`
+}
+
+type RiskyWorkloadRecord struct {
+	ID                      string `json:"id"`
+	AppID                   string `json:"app_id,omitempty"`
+	DisplayName             string `json:"display_name"`
+	ServicePrincipalType    string `json:"service_principal_type,omitempty"`
 	RiskLevel               string `json:"risk_level"`
 	RiskState               string `json:"risk_state"`
 	RiskDetail              string `json:"risk_detail,omitempty"`

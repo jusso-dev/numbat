@@ -562,6 +562,7 @@ export type M365Area =
   | 'defender_alerts'
   | 'security_incidents'
   | 'risky_users'
+  | 'risky_workloads'
   | 'app_credentials'
   | 'oauth_grants'
 
@@ -686,6 +687,24 @@ export interface M365Snapshot {
       id: string
       user_principal_name: string
       user_display_name?: string
+      risk_level: string
+      risk_state: string
+      risk_detail?: string
+      risk_last_updated_date_time?: string
+    }>
+  }
+  risky_workloads?: {
+    confirmed_compromised_count: number
+    high_risk_count: number
+    medium_risk_count: number
+    low_risk_count?: number
+    unknown_risk_count?: number
+    unknown_state_count?: number
+    workloads?: Array<{
+      id: string
+      app_id?: string
+      display_name: string
+      service_principal_type?: string
       risk_level: string
       risk_state: string
       risk_detail?: string

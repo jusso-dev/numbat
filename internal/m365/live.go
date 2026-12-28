@@ -116,6 +116,7 @@ func (c *Connector) syncLiveGraph(ctx context.Context) (*Snapshot, error) {
 		AreaOAuthGrants:        {"Directory.Read.All", func() error { return g.oauthGrants(ctx, snap) }},
 		AreaSecurityIncidents:  {"SecurityIncident.Read.All", func() error { return g.securityIncidents(ctx, snap) }},
 		AreaRiskyUsers:         {"IdentityRiskyUser.Read.All", func() error { return g.riskyUsers(ctx, snap) }},
+		AreaRiskyWorkloads:     {"IdentityRiskyServicePrincipal.Read.All", func() error { return g.riskyWorkloads(ctx, snap) }},
 		AreaDefender: {"Vulnerability.Read.All and Score.Read.All on the Defender for Endpoint API", func() error {
 			tok, err := getDefenderToken()
 			if err != nil {

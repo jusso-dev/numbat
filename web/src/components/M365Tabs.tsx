@@ -1057,6 +1057,60 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
           </div>
 
           <div>
+            <h4 className="text-sm font-semibold text-ink">Entra ID risky workload identities</h4>
+            {!isCovered(snap.coverage, 'risky_workloads') ? (
+              <NotRead coverage={snap.coverage} area="risky_workloads" />
+            ) : (
+              <div className="space-y-3">
+                <Table head={['Measure', 'Workloads']}>
+                  <tr>
+                    <td className="text-ink">Confirmed compromised workloads</td>
+                    <td data-label="Workloads" className="tabular-nums">
+                      <span className={(snap.risky_workloads?.confirmed_compromised_count ?? 0) > 0 ? bad : undefined}>
+                        {formatNumber(snap.risky_workloads?.confirmed_compromised_count ?? 0)}
+                      </span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="text-ink">High-risk workloads</td>
+                    <td data-label="Workloads" className="tabular-nums">
+                      <span className={(snap.risky_workloads?.high_risk_count ?? 0) > 0 ? bad : undefined}>
+                        {formatNumber(snap.risky_workloads?.high_risk_count ?? 0)}
+                      </span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="text-ink">Medium-risk workloads</td>
+                    <td data-label="Workloads" className="tabular-nums">
+                      {formatNumber(snap.risky_workloads?.medium_risk_count ?? 0)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="text-ink">Workloads with unknown risk state or level</td>
+                    <td data-label="Workloads" className="tabular-nums">
+                      {(() => {
+                        const unknownTotal = (snap.risky_workloads?.unknown_risk_count ?? 0) + (snap.risky_workloads?.unknown_state_count ?? 0)
+                        return <span className={unknownTotal > 0 ? warn : undefined}>{formatNumber(unknownTotal)}</span>
+                      })()}
+                    </td>
+                  </tr>
+                </Table>
+                {(snap.risky_workloads?.workloads?.length ?? 0) > 0 && (
+                  <Table head={['Workload', 'Risk level', 'Risk state']}>
+                    {(snap.risky_workloads?.workloads ?? []).map((w) => (
+                      <tr key={w.id || w.display_name}>
+                        <td className="text-ink">{w.display_name}</td>
+                        <td data-label="Risk level">{w.risk_level}</td>
+                        <td data-label="Risk state">{w.risk_state}</td>
+                      </tr>
+                    ))}
+                  </Table>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div>
             <h4 className="text-sm font-semibold text-ink">Tenant-wide OAuth delegated grants</h4>
             {!isCovered(snap.coverage, 'oauth_grants') ? (
               <NotRead coverage={snap.coverage} area="oauth_grants" />

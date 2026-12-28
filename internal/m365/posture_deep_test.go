@@ -1028,6 +1028,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-DEFENDER-ALERTS":           "fail",
 		"M365-DEFENDER-XDR-INCIDENTS":    "pass",
 		"M365-ENTRA-RISKY-USERS":         "pass",
+		"M365-ENTRA-RISKY-WORKLOADS":     "pass",
 		"M365-ENTRA-APP-SECRET-AGE":      "fail",
 		"M365-ENTRA-APP-CERT-AGE":        "pass",
 		"M365-SPO-ANONYMOUS-LINKS":       "fail",
@@ -1069,8 +1070,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 79 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 79", failed, total)
+	if failed != 19 || total != 80 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 80", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -2615,6 +2616,148 @@ func TestLiveSyncRiskyUsers(t *testing.T) {
 			t.Fatal(err)
 		}
 		if st := snap2.Coverage[AreaRiskyUsers]; st.Status != AreaFailed || !strings.Contains(st.Detail, "different host") {
+			t.Fatalf("expected untrusted nextLink rejection, got %+v", st)
+		}
+	})
+}
+
+func TestLiveSyncRiskyWorkloads(t *testing.T) {
+	const riskyPath = graph1 + "identityProtection/riskyServicePrincipals"
+
+	t.Run("confirmedCompromised and high atRisk fail while remediated, dismissed, confirmedSafe and none are ignored", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			riskyPath: `{"value":[
+				{"id":"sp-1","appId":"app-1","displayName":"Payroll Sync","riskLevel":"high","riskState":"confirmedCompromised","riskLastUpdatedDateTime":"2026-12-28T01:00:00Z"},
+				{"id":"sp-2","appId":"app-2","displayName":"Billing Bot","riskLevel":"high","riskState":"atRisk","riskLastUpdatedDateTime":"2026-12-28T02:00:00Z"},
+				{"id":"sp-3","displayName":"Medium App","riskLevel":"medium","riskState":"atRisk"},
+				{"id":"sp-4","displayName":"Low App","riskLevel":"low","riskState":"atRisk"},
+				{"id":"sp-5","displayName":"Fixed App","riskLevel":"high","riskState":"remediated"},
+				{"id":"sp-6","displayName":"Dismissed App","riskLevel":"high","riskState":"dismissed"},
+				{"id":"sp-7","displayName":"Safe App","riskLevel":"none","riskState":"confirmedSafe"},
+				{"id":"sp-8","displayName":"None App","riskLevel":"none","riskState":"none"},
+				{"id":"SP-1","appId":"app-1","displayName":"Duplicate Payroll Sync","riskLevel":"high","riskState":"confirmedCompromised"}
+			]}`,
+		}, nil)
+		if !snap.Covers(AreaRiskyWorkloads) {
+			t.Fatalf("expected %s ok, got %+v", AreaRiskyWorkloads, snap.Coverage[AreaRiskyWorkloads])
+		}
+		rw := snap.RiskyWorkloads
+		if rw.ConfirmedCompromisedCount != 1 || rw.HighRiskCount != 1 || rw.MediumRiskCount != 1 || rw.LowRiskCount != 1 || len(rw.Workloads) != 2 {
+			t.Fatalf("unexpected summary: %+v", rw)
+		}
+		if rw.Workloads[0].ID != "sp-1" || rw.Workloads[1].ID != "sp-2" {
+			t.Errorf("expected confirmedCompromised before high atRisk, got %+v", rw.Workloads)
+		}
+		f := finding(snap, "M365-ENTRA-RISKY-WORKLOADS")
+		if f.Status != "fail" || !strings.Contains(f.CurrentValue, "Payroll Sync") || !strings.Contains(f.CurrentValue, "Billing Bot") {
+			t.Errorf("unexpected finding: %+v", f)
+		}
+	})
+
+	t.Run("403 returns no_permission naming IdentityRiskyServicePrincipal.Read.All", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{riskyPath: ""}, nil)
+		st := snap.Coverage[AreaRiskyWorkloads]
+		if st.Status != AreaNoPermission || !strings.Contains(st.Detail, "IdentityRiskyServicePrincipal.Read.All") {
+			t.Fatalf("unexpected coverage: %+v", st)
+		}
+		if f := finding(snap, "M365-ENTRA-RISKY-WORKLOADS"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "IdentityRiskyServicePrincipal.Read.All") {
+			t.Errorf("unexpected finding: %+v", f)
+		}
+	})
+
+	t.Run("clean with only medium risky workload passes", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			riskyPath: `{"value":[{"id":"sp-10","displayName":"Med App","riskLevel":"medium","riskState":"atRisk"},{"id":"sp-11","displayName":"Old App","riskLevel":"high","riskState":"remediated"}]}`,
+		}, nil)
+		f := finding(snap, "M365-ENTRA-RISKY-WORKLOADS")
+		if f.Status != "pass" || !strings.Contains(f.CurrentValue, "1 medium-risk workload identity") {
+			t.Errorf("unexpected finding: %+v", f)
+		}
+	})
+
+	t.Run("missing value array fails closed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{riskyPath: `{}`}, nil)
+		if st := snap.Coverage[AreaRiskyWorkloads]; st.Status != AreaFailed {
+			t.Fatalf("expected failed coverage, got %+v", st)
+		}
+		if f := finding(snap, "M365-ENTRA-RISKY-WORKLOADS"); f.Status != "not_assessed" {
+			t.Errorf("expected not_assessed, got %+v", f)
+		}
+	})
+
+	t.Run("hidden risk level or unknown risk state becomes not_assessed", func(t *testing.T) {
+		hidden := syncTenant(t, map[string]string{
+			riskyPath: `{"value":[{"id":"sp-20","displayName":"Hidden App","riskLevel":"hidden","riskState":"atRisk"}]}`,
+		}, nil)
+		if hidden.RiskyWorkloads.UnknownRiskCount != 1 {
+			t.Errorf("expected UnknownRiskCount=1, got %+v", hidden.RiskyWorkloads)
+		}
+		if f := finding(hidden, "M365-ENTRA-RISKY-WORKLOADS"); f.Status != "not_assessed" {
+			t.Errorf("hidden risk level: got %+v, want not_assessed", f)
+		}
+		unkState := syncTenant(t, map[string]string{
+			riskyPath: `{"value":[{"id":"sp-21","displayName":"Mystery App","riskLevel":"high","riskState":"unknownFutureValue"}]}`,
+		}, nil)
+		if unkState.RiskyWorkloads.UnknownStateCount != 1 {
+			t.Errorf("expected UnknownStateCount=1, got %+v", unkState.RiskyWorkloads)
+		}
+		if f := finding(unkState, "M365-ENTRA-RISKY-WORKLOADS"); f.Status != "not_assessed" {
+			t.Errorf("unknown risk state: got %+v, want not_assessed", f)
+		}
+	})
+
+	t.Run("follows nextLink and rejects untrusted nextLink host", func(t *testing.T) {
+		var srvURL string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token"):
+				_, _ = w.Write([]byte(`{"access_token":"t"}`))
+			case r.URL.Path == riskyPath && r.URL.Query().Get("page") == "":
+				_, _ = w.Write([]byte(`{"value":[{"id":"sp-a","displayName":"App A","riskLevel":"medium","riskState":"atRisk"}],"@odata.nextLink":"` + srvURL + riskyPath + `?page=2"}`))
+			case r.URL.Path == riskyPath && r.URL.Query().Get("page") == "2":
+				_, _ = w.Write([]byte(`{"value":[{"id":"sp-b","displayName":"App B","riskLevel":"high","riskState":"atRisk"}]}`))
+			default:
+				_, _ = w.Write([]byte(`{"value":[]}`))
+			}
+		}))
+		defer srv.Close()
+		srvURL = srv.URL
+		st, err := store.Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st.Close() }()
+		c := NewConnector(st, GraphConfig{TenantID: "tid", ClientID: "c", ClientSecret: "s", AuthorityURL: srv.URL, GraphBaseURL: srv.URL, DefenderBaseURL: srv.URL})
+		snap, err := c.Sync(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snap.RiskyWorkloads.HighRiskCount != 1 || snap.RiskyWorkloads.MediumRiskCount != 1 {
+			t.Fatalf("pagination failed: %+v", snap.RiskyWorkloads)
+		}
+
+		evilSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token"):
+				_, _ = w.Write([]byte(`{"access_token":"t"}`))
+			case r.URL.Path == riskyPath:
+				_, _ = w.Write([]byte(`{"value":[],"@odata.nextLink":"https://attacker.example/v1.0/identityProtection/riskyServicePrincipals?page=2"}`))
+			default:
+				_, _ = w.Write([]byte(`{"value":[]}`))
+			}
+		}))
+		defer evilSrv.Close()
+		st2, err := store.Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st2.Close() }()
+		c2 := NewConnector(st2, GraphConfig{TenantID: "tid", ClientID: "c", ClientSecret: "s", AuthorityURL: evilSrv.URL, GraphBaseURL: evilSrv.URL, DefenderBaseURL: evilSrv.URL})
+		snap2, err := c2.Sync(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st := snap2.Coverage[AreaRiskyWorkloads]; st.Status != AreaFailed || !strings.Contains(st.Detail, "different host") {
 			t.Fatalf("expected untrusted nextLink rejection, got %+v", st)
 		}
 	})

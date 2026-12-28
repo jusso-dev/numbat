@@ -932,5 +932,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fWorkload, ok := failingM365Finding(in.M365, m365.AreaRiskyWorkloads, "M365-ENTRA-RISKY-WORKLOADS"); ok {
+		score := 92
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:risky-workloads"
+		vulnID := "vuln:m365:risky-workloads"
+		crownID := "crown:m365:risky-workloads-data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-RISKY-WORKLOADS",
+			Title:           "Compromised or high-risk Entra ID workload identities remain active",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 and Azure APIs accessible to service principals",
+			Likelihood:      fmt.Sprintf("Microsoft Entra ID Protection flags confirmed compromised or high-risk workload identities in %s.", target),
+			BusinessRisk:    "Service principals authenticate without MFA; a compromised workload identity lets attackers keep non-interactive access to cloud APIs and data.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Credential Access"},
+			MITRETechniques: []string{"T1078.004", "T1528"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised workload identity", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Active high-risk service principal", Sublabel: "Entra ID Protection", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Cloud APIs and tenant data", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Authenticate non-interactively as a flagged app", Evidence: cloudSentence(fWorkload.CurrentValue), Exploitability: 0.92},
+				{From: vulnID, To: crownID, TechniqueID: "T1528", Label: "Call Graph or Azure APIs with app tokens", Evidence: fmt.Sprintf("Confirmed compromised or high-risk workload identities flagged in %s", target), Exploitability: 0.90},
+			},
+			Steps: []string{
+				fmt.Sprintf("Entra ID Protection has flagged one or more confirmed compromised or high-risk workload identities in %s.", target),
+				"Because service principals do not use interactive MFA, stolen secrets or certificates continue obtaining access tokens.",
+				"The attacker accesses Microsoft 365 or Azure resources granted to the service principal.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fWorkload, "Disable or rotate credentials for confirmed compromised and high-risk Entra ID workload identities", "m365_ca", "E8-P5 / ISO 27001 A.8.16"),
+			},
+			DefenderKQL: "AADServicePrincipalSignInLogs\n| where TimeGenerated > ago(14d)\n| summarize SignIns=count(), FailedSignIns=countif(ResultType != \"0\"), DistinctIPs=dcount(IPAddress), Resources=make_set(ResourceDisplayName, 10) by ServicePrincipalName, AppId\n| where FailedSignIns > 0 or DistinctIPs >= 3\n| order by FailedSignIns desc, DistinctIPs desc",
+		})
+	}
+
 	return paths
 }

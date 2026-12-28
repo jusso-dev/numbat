@@ -1571,6 +1571,133 @@ func buildRiskyUsersSummary(all []graphRiskyUser) RiskyUsersSummary {
 	return sum
 }
 
+const maxRiskyWorkloads = 25
+
+type graphRiskyWorkload struct {
+	ID                      string `json:"id"`
+	AppID                   string `json:"appId"`
+	DisplayName             string `json:"displayName"`
+	ServicePrincipalType    string `json:"servicePrincipalType"`
+	RiskLevel               string `json:"riskLevel"`
+	RiskState               string `json:"riskState"`
+	RiskDetail              string `json:"riskDetail"`
+	RiskLastUpdatedDateTime string `json:"riskLastUpdatedDateTime"`
+}
+
+func (g graph) riskyWorkloads(ctx context.Context, snap *Snapshot) error {
+	next := "/v1.0/identityProtection/riskyServicePrincipals?$filter=riskState%20eq%20'atRisk'%20or%20riskState%20eq%20'confirmedCompromised'&$top=50"
+	seen := map[string]bool{}
+	var all []graphRiskyWorkload
+	for range maxPages {
+		var page struct {
+			Value    *[]graphRiskyWorkload `json:"value"`
+			NextLink string                `json:"@odata.nextLink"`
+		}
+		if err := g.get(ctx, next, &page); err != nil {
+			return err
+		}
+		if page.Value == nil {
+			return errors.New("Microsoft Graph risky service principals response did not include a value list")
+		}
+		for _, w := range *page.Value {
+			if id := strings.ToLower(strings.TrimSpace(w.ID)); id != "" {
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+			}
+			all = append(all, w)
+		}
+		if page.NextLink == "" {
+			snap.RiskyWorkloads = buildRiskyWorkloadsSummary(all)
+			return nil
+		}
+		if !g.c.trustedLink(page.NextLink) {
+			return errors.New("Microsoft Graph returned a next page on a different host")
+		}
+		next = page.NextLink
+	}
+	return fmt.Errorf("stopped after %d pages", maxPages)
+}
+
+func buildRiskyWorkloadsSummary(all []graphRiskyWorkload) RiskyWorkloadsSummary {
+	sum := RiskyWorkloadsSummary{Workloads: []RiskyWorkloadRecord{}}
+	var flagged []RiskyWorkloadRecord
+	labelFor := func(w graphRiskyWorkload) string {
+		if v := strings.TrimSpace(w.DisplayName); v != "" {
+			return v
+		}
+		if v := strings.TrimSpace(w.AppID); v != "" {
+			return v
+		}
+		return strings.TrimSpace(w.ID)
+	}
+	for _, w := range all {
+		state := strings.ToLower(strings.TrimSpace(w.RiskState))
+		switch state {
+		case "none", "confirmedsafe", "remediated", "dismissed":
+			continue
+		case "confirmedcompromised":
+			sum.ConfirmedCompromisedCount++
+			flagged = append(flagged, RiskyWorkloadRecord{
+				ID:                      strings.TrimSpace(w.ID),
+				AppID:                   strings.TrimSpace(w.AppID),
+				DisplayName:             labelFor(w),
+				ServicePrincipalType:    strings.TrimSpace(w.ServicePrincipalType),
+				RiskLevel:               strings.ToLower(strings.TrimSpace(w.RiskLevel)),
+				RiskState:               strings.TrimSpace(w.RiskState),
+				RiskDetail:              strings.TrimSpace(w.RiskDetail),
+				RiskLastUpdatedDateTime: strings.TrimSpace(w.RiskLastUpdatedDateTime),
+			})
+		case "atrisk":
+			switch level := strings.ToLower(strings.TrimSpace(w.RiskLevel)); level {
+			case "high":
+				sum.HighRiskCount++
+				flagged = append(flagged, RiskyWorkloadRecord{
+					ID:                      strings.TrimSpace(w.ID),
+					AppID:                   strings.TrimSpace(w.AppID),
+					DisplayName:             labelFor(w),
+					ServicePrincipalType:    strings.TrimSpace(w.ServicePrincipalType),
+					RiskLevel:               level,
+					RiskState:               strings.TrimSpace(w.RiskState),
+					RiskDetail:              strings.TrimSpace(w.RiskDetail),
+					RiskLastUpdatedDateTime: strings.TrimSpace(w.RiskLastUpdatedDateTime),
+				})
+			case "medium":
+				sum.MediumRiskCount++
+			case "low", "none":
+				sum.LowRiskCount++
+			default:
+				sum.UnknownRiskCount++
+			}
+		default:
+			sum.UnknownStateCount++
+		}
+	}
+	slices.SortFunc(flagged, func(a, b RiskyWorkloadRecord) int {
+		rank := func(s string) int {
+			if strings.EqualFold(s, "confirmedCompromised") {
+				return 0
+			}
+			return 1
+		}
+		if ra, rb := rank(a.RiskState), rank(b.RiskState); ra != rb {
+			return ra - rb
+		}
+		if a.RiskLastUpdatedDateTime != b.RiskLastUpdatedDateTime {
+			return strings.Compare(b.RiskLastUpdatedDateTime, a.RiskLastUpdatedDateTime)
+		}
+		return strings.Compare(a.DisplayName, b.DisplayName)
+	})
+	if len(flagged) > maxRiskyWorkloads {
+		flagged = flagged[:maxRiskyWorkloads]
+	}
+	if flagged != nil {
+		sum.Workloads = flagged
+	}
+	return sum
+}
+
 // getDefenderList reads all pages from a Defender for Endpoint collection endpoint using $top/$skip
 // or @odata.nextLink. A missing or null "value" array returns an error so unreadable payloads are
 // never reported as empty clean results.
@@ -2530,6 +2657,65 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 			msg += " " + countOf(ru.MediumRiskCount, "medium-risk user requires routine review.", "medium-risk users require routine review.")
 		}
 		addWithState(AreaRiskyUsers, "pass", msg, riskyUsersFinding)
+	}
+
+	riskyWorkloadsFinding := M365Finding{
+		CheckID:     "M365-ENTRA-RISKY-WORKLOADS",
+		Domain:      "Entra ID",
+		Severity:    "critical",
+		Title:       "Remediate confirmed compromised and high-risk Entra ID workload identities",
+		Remediation: "Disable or revoke credentials for confirmed compromised or high-risk service principals in Microsoft Entra ID Protection, review recent sign-ins and rotate affected secrets or certificates.",
+		Frameworks:  []string{"Essential Eight: restrict administrative privileges", "ISO 27001 A.8.16", "NIST CSF DE.CM-09"},
+	}
+	rw := s.RiskyWorkloads
+	switch {
+	case s.Coverage[AreaRiskyWorkloads].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaRiskyWorkloads, riskyWorkloadsFinding))
+	case rw.ConfirmedCompromisedCount > 0 || rw.HighRiskCount > 0:
+		var counts []string
+		if rw.ConfirmedCompromisedCount > 0 {
+			counts = append(counts, countOf(rw.ConfirmedCompromisedCount, "confirmed compromised workload identity", "confirmed compromised workload identities"))
+		}
+		if rw.HighRiskCount > 0 {
+			counts = append(counts, countOf(rw.HighRiskCount, "high-risk workload identity", "high-risk workload identities"))
+		}
+		names := make([]string, 0, len(rw.Workloads))
+		for _, w := range rw.Workloads {
+			if strings.TrimSpace(w.DisplayName) != "" {
+				names = append(names, w.DisplayName)
+			}
+		}
+		msg := fmt.Sprintf("Entra ID Protection flags %s", strings.Join(counts, " and "))
+		if len(names) > 0 {
+			msg += ": " + someOf(names, 3) + "."
+		} else {
+			msg += "."
+		}
+		if rw.UnknownRiskCount > 0 {
+			msg += " " + countOf(rw.UnknownRiskCount, "additional at-risk workload identity has an unknown or hidden risk level.", "additional at-risk workload identities have an unknown or hidden risk level.")
+		}
+		if rw.UnknownStateCount > 0 {
+			msg += " " + countOf(rw.UnknownStateCount, "additional workload identity has an unknown risk state.", "additional workload identities have an unknown risk state.")
+		}
+		addWithState(AreaRiskyWorkloads, "fail", msg, riskyWorkloadsFinding)
+	case rw.UnknownRiskCount > 0 || rw.UnknownStateCount > 0:
+		var parts []string
+		if rw.UnknownRiskCount > 0 {
+			parts = append(parts, countOf(rw.UnknownRiskCount, "at-risk workload identity has an unknown or hidden risk level", "at-risk workload identities have an unknown or hidden risk level"))
+		}
+		if rw.UnknownStateCount > 0 {
+			parts = append(parts, countOf(rw.UnknownStateCount, "workload identity has an unknown or missing risk state", "workload identities have an unknown or missing risk state"))
+		}
+		riskyWorkloadsFinding.Status = "not_assessed"
+		riskyWorkloadsFinding.CurrentValue = "Microsoft Graph returned incomplete Entra ID Protection risky workload identity data: " + strings.Join(parts, "; ") + "."
+		riskyWorkloadsFinding.Remediation = "Review flagged workload identities in Microsoft Entra ID Protection, then sync again."
+		findings = append(findings, riskyWorkloadsFinding)
+	default:
+		msg := "No confirmed compromised or high-risk Entra ID workload identities are currently flagged."
+		if rw.MediumRiskCount > 0 {
+			msg += " " + countOf(rw.MediumRiskCount, "medium-risk workload identity requires routine review.", "medium-risk workload identities require routine review.")
+		}
+		addWithState(AreaRiskyWorkloads, "pass", msg, riskyWorkloadsFinding)
 	}
 
 	// 4. App credential hygiene: stale or long-lived client secrets on privileged apps.

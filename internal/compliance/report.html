@@ -202,6 +202,7 @@
     <tr><td>Active High and Critical Defender alerts</td><td>{{if .Covers "defender_alerts"}}{{alertSummary .Defender}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Defender XDR active incidents</td><td>{{if .Covers "security_incidents"}}{{securityIncidentsSummary .SecurityIncidents}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Entra ID risky users</td><td>{{if .Covers "risky_users"}}{{riskyUsersSummary .RiskyUsers}}{{else}}Not checked{{end}}</td></tr>
+    <tr><td>Entra ID risky workload identities</td><td>{{if .Covers "risky_workloads"}}{{riskyWorkloadsSummary .RiskyWorkloads}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Entra ID tenant policies</td><td>{{if .Covers "entra_policies"}}{{entraPolicySummary .EntraPolicy}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Trusted IP named locations</td><td>{{if .Covers "named_locations"}}{{namedLocationsSummary .NamedLocations}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Domain password expiration</td><td>{{if .Covers "domains"}}{{domainPasswordSummary .Domains}}{{else}}Not checked{{end}}</td></tr>

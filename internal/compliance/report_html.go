@@ -56,6 +56,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"alertSummary":              alertSummary,
 	"securityIncidentsSummary":  securityIncidentsSummary,
 	"riskyUsersSummary":         riskyUsersSummary,
+	"riskyWorkloadsSummary":     riskyWorkloadsSummary,
 	"entraPolicySummary":        entraPolicySummary,
 	"groupSettingsSummary":      groupSettingsSummary,
 	"namedLocationsSummary":     namedLocationsSummary,
@@ -191,6 +192,20 @@ func riskyUsersSummary(ru m365.RiskyUsersSummary) string {
 	}
 	if ru.UnknownStateCount > 0 {
 		text += fmt.Sprintf(", %d with an unknown risk state", ru.UnknownStateCount)
+	}
+	return text
+}
+
+func riskyWorkloadsSummary(rw m365.RiskyWorkloadsSummary) string {
+	text := fmt.Sprintf("%d confirmed compromised, %d high risk, %d medium risk", rw.ConfirmedCompromisedCount, rw.HighRiskCount, rw.MediumRiskCount)
+	if rw.LowRiskCount > 0 {
+		text += fmt.Sprintf(", %d low risk", rw.LowRiskCount)
+	}
+	if rw.UnknownRiskCount > 0 {
+		text += fmt.Sprintf(", %d with an unknown risk level", rw.UnknownRiskCount)
+	}
+	if rw.UnknownStateCount > 0 {
+		text += fmt.Sprintf(", %d with an unknown risk state", rw.UnknownStateCount)
 	}
 	return text
 }
