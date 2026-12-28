@@ -102,6 +102,8 @@ func (c *Connector) syncLiveGraph(ctx context.Context) (*Snapshot, error) {
 		AreaPrivilegedRoles:    {"RoleManagement.Read.Directory", func() error { return g.privilegedRoles(ctx, snap, policies) }},
 		AreaPIMPolicy:          {"RoleManagement.Read.Directory (or RoleManagementPolicy.Read.Directory)", func() error { return g.pimRolePolicy(ctx, snap) }},
 		AreaEntraPolicies:      {"Policy.Read.All", func() error { return g.entraAuthorizationPolicy(ctx, snap) }},
+		AreaTokenPolicies:      {"Policy.Read.All", func() error { return g.tokenLifetimePolicies(ctx, snap) }},
+		AreaAuthFlows:          {"Policy.Read.All", func() error { return g.authenticationFlowsPolicy(ctx, snap) }},
 		AreaGroupSettings:      {"GroupSettings.Read.All (or Directory.Read.All)", func() error { return g.groupSettings(ctx, snap) }},
 		AreaNamedLocations:     {"Policy.Read.All", func() error { return g.namedLocations(ctx, snap) }},
 		AreaDomains:            {"Domain.Read.All", func() error { return g.domainsPolicy(ctx, snap) }},

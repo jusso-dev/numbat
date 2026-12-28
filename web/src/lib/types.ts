@@ -547,6 +547,8 @@ export type M365Area =
   | 'privileged_roles'
   | 'pim_role_policy'
   | 'entra_policies'
+  | 'token_policies'
+  | 'auth_flows'
   | 'group_settings'
   | 'domains'
   | 'admin_consent_policy'
@@ -595,8 +597,20 @@ export interface SecureScoreAction {
   remediation?: string
 }
 
+export interface TokenPoliciesSummary {
+  total_policies: number
+  long_lived_policies?: string[]
+  unknown_policies?: string[]
+}
+
+export interface AuthFlowsSummary {
+  self_service_sign_up_enabled?: boolean
+}
+
 export interface M365Snapshot {
   coverage?: M365Coverage
+  token_policies?: TokenPoliciesSummary
+  auth_flows?: AuthFlowsSummary
   tenant_id: string
   tenant_name: string
   primary_domain: string

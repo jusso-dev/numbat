@@ -1070,8 +1070,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 80 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 80", failed, total)
+	if failed != 19 || total != 82 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 82", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -2758,6 +2758,148 @@ func TestLiveSyncRiskyWorkloads(t *testing.T) {
 			t.Fatal(err)
 		}
 		if st := snap2.Coverage[AreaRiskyWorkloads]; st.Status != AreaFailed || !strings.Contains(st.Detail, "different host") {
+			t.Fatalf("expected untrusted nextLink rejection, got %+v", st)
+		}
+	})
+}
+
+func TestLiveSyncTokenPoliciesAndAuthFlows(t *testing.T) {
+	const tokPath = graph1 + "policies/tokenLifetimePolicies"
+	const flowsPath = graph1 + "policies/authenticationFlowsPolicy"
+
+	t.Run("long-lived hh:mm:ss and d.hh:mm:ss fail while short policy passes", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			tokPath: `{"value":[
+				{"id":"tp-1","displayName":"Short Policy","isOrganizationDefault":false,"definition":["{\"TokenLifetimePolicy\":{\"Version\":1,\"AccessTokenLifetime\":\"00:45:00\"}}"]},
+				{"id":"tp-2","displayName":"Long Hours","isOrganizationDefault":true,"definition":["{\"TokenLifetimePolicy\":{\"Version\":1,\"AccessTokenLifetime\":\"08:00:00\"}}"]},
+				{"id":"tp-3","displayName":"Long Days","isOrganizationDefault":false,"definition":["{\"TokenLifetimePolicy\":{\"Version\":1,\"AccessTokenLifetime\":\"1.00:00:00\"}}"]},
+				{"id":"TP-2","displayName":"Dup Long Hours","definition":["{\"TokenLifetimePolicy\":{\"Version\":1,\"AccessTokenLifetime\":\"08:00:00\"}}"]}
+			]}`,
+			flowsPath: `{"selfServiceSignUp":{"isEnabled":false}}`,
+		}, nil)
+		if !snap.Covers(AreaTokenPolicies) || !snap.Covers(AreaAuthFlows) {
+			t.Fatalf("expected both areas ok, got tok=%+v flows=%+v", snap.Coverage[AreaTokenPolicies], snap.Coverage[AreaAuthFlows])
+		}
+		if snap.TokenPolicies.TotalPolicies != 3 || len(snap.TokenPolicies.LongLivedPolicies) != 2 || len(snap.TokenPolicies.UnknownPolicies) != 0 {
+			t.Fatalf("unexpected token summary: %+v", snap.TokenPolicies)
+		}
+		fTok := finding(snap, "M365-ENTRA-TOKEN-LIFETIME")
+		if fTok.Status != "fail" || !strings.Contains(fTok.CurrentValue, "Long Hours (org default) (08:00:00)") || !strings.Contains(fTok.CurrentValue, "Long Days (1.00:00:00)") {
+			t.Errorf("unexpected token finding: %+v", fTok)
+		}
+		fFlows := finding(snap, "M365-ENTRA-EXT-SELFSERVICE")
+		if fFlows.Status != "pass" {
+			t.Errorf("unexpected auth flows finding: %+v", fFlows)
+		}
+	})
+
+	t.Run("exact 1 hour and empty policies pass while auth flows enabled fails", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			tokPath:   `{"value":[{"id":"tp-ok","displayName":"Default Hour","definition":["{\"TokenLifetimePolicy\":{\"Version\":1,\"AccessTokenLifetime\":\"01:00:00\"}}"]}]}`,
+			flowsPath: `{"selfServiceSignUp":{"isEnabled":true}}`,
+		}, nil)
+		if f := finding(snap, "M365-ENTRA-TOKEN-LIFETIME"); f.Status != "pass" {
+			t.Errorf("expected pass for 01:00:00, got %+v", f)
+		}
+		if f := finding(snap, "M365-ENTRA-EXT-SELFSERVICE"); f.Status != "fail" {
+			t.Errorf("expected fail when enabled, got %+v", f)
+		}
+		empty := syncTenant(t, map[string]string{
+			tokPath: `{"value":[]}`,
+		}, nil)
+		if f := finding(empty, "M365-ENTRA-TOKEN-LIFETIME"); f.Status != "pass" || !strings.Contains(f.CurrentValue, "No custom token lifetime policies") {
+			t.Errorf("expected pass for empty list, got %+v", f)
+		}
+	})
+
+	t.Run("malformed json, bad timespan, empty definition and missing auth flow flag fail closed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			tokPath: `{"value":[
+				{"id":"tp-badjson","displayName":"Bad JSON","definition":["{not json"]},
+				{"id":"tp-badts","displayName":"Bad Span","definition":["{\"TokenLifetimePolicy\":{\"Version\":1,\"AccessTokenLifetime\":\"25:00:00\"}}"]},
+				{"id":"tp-empty","displayName":"Empty Def","definition":[]}
+			]}`,
+			flowsPath: `{}`,
+		}, nil)
+		if len(snap.TokenPolicies.UnknownPolicies) != 3 {
+			t.Fatalf("expected 3 unknown policies, got %+v", snap.TokenPolicies)
+		}
+		if f := finding(snap, "M365-ENTRA-TOKEN-LIFETIME"); f.Status != "not_assessed" {
+			t.Errorf("expected not_assessed for malformed policies, got %+v", f)
+		}
+		if f := finding(snap, "M365-ENTRA-EXT-SELFSERVICE"); f.Status != "not_assessed" {
+			t.Errorf("expected not_assessed when isEnabled missing, got %+v", f)
+		}
+	})
+
+	t.Run("403 returns no_permission naming Policy.Read.All", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{tokPath: "", flowsPath: ""}, nil)
+		for _, area := range []string{AreaTokenPolicies, AreaAuthFlows} {
+			st := snap.Coverage[area]
+			if st.Status != AreaNoPermission || !strings.Contains(st.Detail, "Policy.Read.All") {
+				t.Errorf("%s coverage = %+v, want no_permission with Policy.Read.All", area, st)
+			}
+		}
+		if f := finding(snap, "M365-ENTRA-TOKEN-LIFETIME"); f.Status != "not_assessed" {
+			t.Errorf("expected not_assessed, got %+v", f)
+		}
+		if f := finding(snap, "M365-ENTRA-EXT-SELFSERVICE"); f.Status != "not_assessed" {
+			t.Errorf("expected not_assessed, got %+v", f)
+		}
+	})
+
+	t.Run("follows nextLink and rejects untrusted nextLink host", func(t *testing.T) {
+		var srvURL string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token"):
+				_, _ = w.Write([]byte(`{"access_token":"t"}`))
+			case r.URL.Path == tokPath && r.URL.Query().Get("page") == "":
+				_, _ = w.Write([]byte(`{"value":[{"id":"tp-a","displayName":"A","definition":["{\"TokenLifetimePolicy\":{\"Version\":1,\"AccessTokenLifetime\":\"00:30:00\"}}"]}],"@odata.nextLink":"` + srvURL + tokPath + `?page=2"}`))
+			case r.URL.Path == tokPath && r.URL.Query().Get("page") == "2":
+				_, _ = w.Write([]byte(`{"value":[{"id":"tp-b","displayName":"B","definition":["{\"TokenLifetimePolicy\":{\"Version\":1,\"AccessTokenLifetime\":\"02:00:00\"}}"]}]}`))
+			default:
+				_, _ = w.Write([]byte(`{"value":[]}`))
+			}
+		}))
+		defer srv.Close()
+		srvURL = srv.URL
+		st, err := store.Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st.Close() }()
+		c := NewConnector(st, GraphConfig{TenantID: "tid", ClientID: "c", ClientSecret: "s", AuthorityURL: srv.URL, GraphBaseURL: srv.URL, DefenderBaseURL: srv.URL})
+		snap, err := c.Sync(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snap.TokenPolicies.TotalPolicies != 2 || len(snap.TokenPolicies.LongLivedPolicies) != 1 {
+			t.Fatalf("pagination failed: %+v", snap.TokenPolicies)
+		}
+
+		evilSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token"):
+				_, _ = w.Write([]byte(`{"access_token":"t"}`))
+			case r.URL.Path == tokPath:
+				_, _ = w.Write([]byte(`{"value":[],"@odata.nextLink":"https://attacker.example/v1.0/policies/tokenLifetimePolicies?page=2"}`))
+			default:
+				_, _ = w.Write([]byte(`{"value":[]}`))
+			}
+		}))
+		defer evilSrv.Close()
+		st2, err := store.Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st2.Close() }()
+		c2 := NewConnector(st2, GraphConfig{TenantID: "tid", ClientID: "c", ClientSecret: "s", AuthorityURL: evilSrv.URL, GraphBaseURL: evilSrv.URL, DefenderBaseURL: evilSrv.URL})
+		snap2, err := c2.Sync(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st := snap2.Coverage[AreaTokenPolicies]; st.Status != AreaFailed || !strings.Contains(st.Detail, "different host") {
 			t.Fatalf("expected untrusted nextLink rejection, got %+v", st)
 		}
 	})

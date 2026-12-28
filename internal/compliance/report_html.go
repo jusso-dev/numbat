@@ -57,6 +57,8 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"securityIncidentsSummary":  securityIncidentsSummary,
 	"riskyUsersSummary":         riskyUsersSummary,
 	"riskyWorkloadsSummary":     riskyWorkloadsSummary,
+	"tokenPoliciesSummary":      tokenPoliciesSummary,
+	"authFlowsSummary":          authFlowsSummary,
 	"entraPolicySummary":        entraPolicySummary,
 	"groupSettingsSummary":      groupSettingsSummary,
 	"namedLocationsSummary":     namedLocationsSummary,
@@ -208,6 +210,33 @@ func riskyWorkloadsSummary(rw m365.RiskyWorkloadsSummary) string {
 		text += fmt.Sprintf(", %d with an unknown risk state", rw.UnknownStateCount)
 	}
 	return text
+}
+
+func tokenPoliciesSummary(tp m365.TokenPoliciesSummary) string {
+	if len(tp.LongLivedPolicies) > 0 {
+		text := fmt.Sprintf("%d extended past 1 hour (%s)", len(tp.LongLivedPolicies), strings.Join(tp.LongLivedPolicies, ", "))
+		if len(tp.UnknownPolicies) > 0 {
+			text += fmt.Sprintf(", %d unparsed", len(tp.UnknownPolicies))
+		}
+		return text
+	}
+	if len(tp.UnknownPolicies) > 0 {
+		return fmt.Sprintf("not assessed (%s)", strings.Join(tp.UnknownPolicies, ", "))
+	}
+	if tp.TotalPolicies == 0 {
+		return "no custom policies (default 1 hour)"
+	}
+	return fmt.Sprintf("%s, none extended past 1 hour", choose(tp.TotalPolicies, "1 custom policy", fmt.Sprintf("%d custom policies", tp.TotalPolicies)))
+}
+
+func authFlowsSummary(af m365.AuthFlowsSummary) string {
+	if af.SelfServiceSignUpEnabled == nil {
+		return notReported
+	}
+	if *af.SelfServiceSignUpEnabled {
+		return "enabled"
+	}
+	return "disabled"
 }
 
 // entraPolicySummary leaves out nothing it was not told. A field Microsoft did not return is not reported, and never safe.

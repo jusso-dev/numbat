@@ -2,6 +2,7 @@ package m365
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -1696,6 +1697,207 @@ func buildRiskyWorkloadsSummary(all []graphRiskyWorkload) RiskyWorkloadsSummary 
 		sum.Workloads = flagged
 	}
 	return sum
+}
+
+type graphTokenLifetimePolicy struct {
+	ID                    string   `json:"id"`
+	DisplayName           string   `json:"displayName"`
+	IsOrganizationDefault *bool    `json:"isOrganizationDefault"`
+	Definition            []string `json:"definition"`
+}
+
+func (g graph) tokenLifetimePolicies(ctx context.Context, snap *Snapshot) error {
+	next := "/v1.0/policies/tokenLifetimePolicies"
+	seen := map[string]bool{}
+	var all []graphTokenLifetimePolicy
+	for range maxPages {
+		var page struct {
+			Value    *[]graphTokenLifetimePolicy `json:"value"`
+			NextLink string                      `json:"@odata.nextLink"`
+		}
+		if err := g.get(ctx, next, &page); err != nil {
+			return err
+		}
+		if page.Value == nil {
+			return errors.New("Microsoft Graph token lifetime policies response did not include a value list")
+		}
+		for _, p := range *page.Value {
+			if id := strings.ToLower(strings.TrimSpace(p.ID)); id != "" {
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+			}
+			all = append(all, p)
+		}
+		if page.NextLink == "" {
+			snap.TokenPolicies = buildTokenPoliciesSummary(all)
+			return nil
+		}
+		if !g.c.trustedLink(page.NextLink) {
+			return errors.New("Microsoft Graph returned a next page on a different host")
+		}
+		next = page.NextLink
+	}
+	return fmt.Errorf("stopped after %d pages", maxPages)
+}
+
+func buildTokenPoliciesSummary(all []graphTokenLifetimePolicy) TokenPoliciesSummary {
+	sum := TokenPoliciesSummary{
+		TotalPolicies:     len(all),
+		LongLivedPolicies: []string{},
+		UnknownPolicies:   []string{},
+	}
+	for _, p := range all {
+		label := strings.TrimSpace(p.DisplayName)
+		if label == "" {
+			label = strings.TrimSpace(p.ID)
+		}
+		if label == "" {
+			label = "unnamed policy"
+		}
+		if p.IsOrganizationDefault != nil && *p.IsOrganizationDefault {
+			label += " (org default)"
+		}
+		if len(p.Definition) == 0 {
+			if !slices.Contains(sum.UnknownPolicies, label) {
+				sum.UnknownPolicies = append(sum.UnknownPolicies, label)
+			}
+			continue
+		}
+		policyUnknown := false
+		for _, raw := range p.Definition {
+			var def struct {
+				TokenLifetimePolicy *struct {
+					AccessTokenLifetime *string `json:"AccessTokenLifetime"`
+				} `json:"TokenLifetimePolicy"`
+			}
+			if err := json.Unmarshal([]byte(raw), &def); err != nil || def.TokenLifetimePolicy == nil {
+				if !policyUnknown && !slices.Contains(sum.UnknownPolicies, label) {
+					sum.UnknownPolicies = append(sum.UnknownPolicies, label)
+				}
+				policyUnknown = true
+				continue
+			}
+			if def.TokenLifetimePolicy.AccessTokenLifetime == nil {
+				continue
+			}
+			rawLife := strings.TrimSpace(*def.TokenLifetimePolicy.AccessTokenLifetime)
+			if rawLife == "" {
+				continue
+			}
+			mins, ok := parseDotNetTimeSpanMinutes(rawLife)
+			if !ok {
+				if !policyUnknown && !slices.Contains(sum.UnknownPolicies, label) {
+					sum.UnknownPolicies = append(sum.UnknownPolicies, label)
+				}
+				policyUnknown = true
+				continue
+			}
+			if mins > 60.0 {
+				entry := fmt.Sprintf("%s (%s)", label, rawLife)
+				if !slices.Contains(sum.LongLivedPolicies, entry) {
+					sum.LongLivedPolicies = append(sum.LongLivedPolicies, entry)
+				}
+			}
+		}
+	}
+	slices.Sort(sum.LongLivedPolicies)
+	slices.Sort(sum.UnknownPolicies)
+	return sum
+}
+
+// parseDotNetTimeSpanMinutes parses a non-negative .NET TimeSpan string in the forms
+// "d" or "[d.]hh:mm:ss[.fffffff]" and returns its duration in minutes.
+func parseDotNetTimeSpanMinutes(raw string) (float64, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.HasPrefix(s, "-") || strings.HasPrefix(s, "+") {
+		return 0, false
+	}
+	if !strings.Contains(s, ":") {
+		days, err := strconv.Atoi(s)
+		if err != nil || days < 0 {
+			return 0, false
+		}
+		return float64(days) * 1440.0, true
+	}
+	parts := strings.Split(s, ":")
+	if len(parts) != 3 {
+		return 0, false
+	}
+	dayHour, minStr, secFrac := parts[0], parts[1], parts[2]
+	if dayHour == "" || minStr == "" || secFrac == "" {
+		return 0, false
+	}
+	days, hours := 0, 0
+	if dayStr, hourStr, hasDot := strings.Cut(dayHour, "."); hasDot {
+		if strings.Contains(hourStr, ".") || dayStr == "" || hourStr == "" {
+			return 0, false
+		}
+		d, err := strconv.Atoi(dayStr)
+		if err != nil || d < 0 {
+			return 0, false
+		}
+		h, err := strconv.Atoi(hourStr)
+		if err != nil || h < 0 || h > 23 {
+			return 0, false
+		}
+		days, hours = d, h
+	} else {
+		h, err := strconv.Atoi(dayHour)
+		if err != nil || h < 0 || h > 23 {
+			return 0, false
+		}
+		hours = h
+	}
+	mins, err := strconv.Atoi(minStr)
+	if err != nil || mins < 0 || mins > 59 {
+		return 0, false
+	}
+	secs := 0
+	fracSec := 0.0
+	if secStr, fracStr, hasFrac := strings.Cut(secFrac, "."); hasFrac {
+		if secStr == "" || fracStr == "" || strings.Contains(fracStr, ".") {
+			return 0, false
+		}
+		for i := range len(fracStr) {
+			if fracStr[i] < '0' || fracStr[i] > '9' {
+				return 0, false
+			}
+		}
+		sc, err := strconv.Atoi(secStr)
+		if err != nil || sc < 0 || sc > 59 {
+			return 0, false
+		}
+		f, err := strconv.ParseFloat("0."+fracStr, 64)
+		if err != nil {
+			return 0, false
+		}
+		secs, fracSec = sc, f
+	} else {
+		sc, err := strconv.Atoi(secFrac)
+		if err != nil || sc < 0 || sc > 59 {
+			return 0, false
+		}
+		secs = sc
+	}
+	return float64(days*1440+hours*60+mins) + (float64(secs)+fracSec)/60.0, true
+}
+
+func (g graph) authenticationFlowsPolicy(ctx context.Context, snap *Snapshot) error {
+	var resp struct {
+		SelfServiceSignUp *struct {
+			IsEnabled *bool `json:"isEnabled"`
+		} `json:"selfServiceSignUp"`
+	}
+	if err := g.get(ctx, "/v1.0/policies/authenticationFlowsPolicy", &resp); err != nil {
+		return err
+	}
+	if resp.SelfServiceSignUp != nil && resp.SelfServiceSignUp.IsEnabled != nil {
+		v := *resp.SelfServiceSignUp.IsEnabled
+		snap.AuthFlows.SelfServiceSignUpEnabled = &v
+	}
+	return nil
 }
 
 // getDefenderList reads all pages from a Defender for Endpoint collection endpoint using $top/$skip
@@ -3652,6 +3854,57 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 			}
 			addWithState(AreaGroupSettings, "pass", fmt.Sprintf("Custom banned password protection is enabled (EnableBannedPasswordCheck is true) and Smart Lockout threshold is %s failed attempts.", lockMsg), pwdProtect)
 		}
+	}
+
+	tokenLifetime := M365Finding{
+		CheckID:     "M365-ENTRA-TOKEN-LIFETIME",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Do not extend Entra ID access token lifetime past 1 hour",
+		Remediation: "Remove or shorten custom Entra ID tokenLifetimePolicies so access tokens expire within 1 hour (01:00:00), and use Conditional Access session controls instead.",
+		Frameworks:  []string{"CIS M365 5.2.2.8"},
+	}
+	tp := s.TokenPolicies
+	switch {
+	case s.Coverage[AreaTokenPolicies].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaTokenPolicies, tokenLifetime))
+	case len(tp.LongLivedPolicies) > 0:
+		msg := fmt.Sprintf("%s access token lifetime past 1 hour: %s.", countOf(len(tp.LongLivedPolicies), "custom token lifetime policy extends", "custom token lifetime policies extend"), someOf(tp.LongLivedPolicies, len(tp.LongLivedPolicies)))
+		if len(tp.UnknownPolicies) > 0 {
+			msg += fmt.Sprintf(" Could not parse: %s.", someOf(tp.UnknownPolicies, len(tp.UnknownPolicies)))
+		}
+		addWithState(AreaTokenPolicies, "fail", msg, tokenLifetime)
+	case len(tp.UnknownPolicies) > 0:
+		tokenLifetime.Status = "not_assessed"
+		tokenLifetime.CurrentValue = fmt.Sprintf("Microsoft Graph returned unrecognised or incomplete token lifetime policy definitions: %s.", someOf(tp.UnknownPolicies, len(tp.UnknownPolicies)))
+		tokenLifetime.Remediation = "Review custom token lifetime policies in Microsoft Entra ID, then sync again."
+		findings = append(findings, tokenLifetime)
+	case tp.TotalPolicies == 0:
+		addWithState(AreaTokenPolicies, "pass", "No custom token lifetime policies extend access token lifetime past 1 hour.", tokenLifetime)
+	default:
+		addWithState(AreaTokenPolicies, "pass", fmt.Sprintf("%s checked; none extends access token lifetime past 1 hour.", countOf(tp.TotalPolicies, "custom token lifetime policy", "custom token lifetime policies")), tokenLifetime)
+	}
+
+	extSelfService := M365Finding{
+		CheckID:     "M365-ENTRA-EXT-SELFSERVICE",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Disable External Identities self-service guest sign-up flows",
+		Remediation: "In Microsoft Entra admin centre, under External Identities > External collaboration settings, disable Enable guest self-service sign up via user flows (authenticationFlowsPolicy.selfServiceSignUp.isEnabled = false).",
+		Frameworks:  []string{"CIS M365 5.1.6"},
+	}
+	switch {
+	case s.Coverage[AreaAuthFlows].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaAuthFlows, extSelfService))
+	case s.AuthFlows.SelfServiceSignUpEnabled == nil:
+		extSelfService.Status = "not_assessed"
+		extSelfService.CurrentValue = "Microsoft Graph did not return authenticationFlowsPolicy.selfServiceSignUp.isEnabled."
+		extSelfService.Remediation = "Review External Identities self-service sign-up settings in Microsoft Entra ID, then sync again."
+		findings = append(findings, extSelfService)
+	case *s.AuthFlows.SelfServiceSignUpEnabled:
+		addWithState(AreaAuthFlows, "fail", "External Identities self-service guest sign-up via user flows is enabled.", extSelfService)
+	default:
+		addWithState(AreaAuthFlows, "pass", "External Identities self-service guest sign-up via user flows is disabled.", extSelfService)
 	}
 
 	return findings

@@ -163,6 +163,31 @@ function renderRiskyAppConsent(allowed: boolean | undefined): ReactNode {
   return notReported
 }
 
+function renderTokenPolicies(tp: M365Snapshot['token_policies']): ReactNode {
+  const longLived = tp?.long_lived_policies ?? []
+  const unknown = tp?.unknown_policies ?? []
+  const total = tp?.total_policies ?? 0
+  if (longLived.length > 0) {
+    return (
+      <span className={bad}>
+        Extended past 1 hour ({longLived.join(', ')})
+        {unknown.length > 0 ? `; unparsed: ${unknown.join(', ')}` : ''}
+      </span>
+    )
+  }
+  if (unknown.length > 0) {
+    return <span className={warn}>Not assessed ({unknown.join(', ')})</span>
+  }
+  if (total === 0) return 'No custom policies (default 1 hour)'
+  return `${plural(total, 'custom policy', 'custom policies')}, none extended past 1 hour`
+}
+
+function renderExternalSelfServiceSignUp(af: M365Snapshot['auth_flows']): ReactNode {
+  if (af?.self_service_sign_up_enabled === true) return <span className={bad}>Enabled</span>
+  if (af?.self_service_sign_up_enabled === false) return 'Disabled'
+  return notReported
+}
+
 function renderRegCampaignState(raw: string | undefined): ReactNode {
   const trimmed = raw?.trim()
   if (!trimmed) return notReported
@@ -1054,6 +1079,32 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 )}
               </div>
             )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Token lifetime and self-service sign-up</h4>
+            <Table head={['Setting', 'Current state']}>
+              <tr>
+                <td className="text-ink">Token lifetime policies</td>
+                <td data-label="Current state">
+                  {!isCovered(snap.coverage, 'token_policies') ? (
+                    <NotRead coverage={snap.coverage} area="token_policies" />
+                  ) : (
+                    renderTokenPolicies(snap.token_policies)
+                  )}
+                </td>
+              </tr>
+              <tr>
+                <td className="text-ink">External self-service guest sign-up</td>
+                <td data-label="Current state">
+                  {!isCovered(snap.coverage, 'auth_flows') ? (
+                    <NotRead coverage={snap.coverage} area="auth_flows" />
+                  ) : (
+                    renderExternalSelfServiceSignUp(snap.auth_flows)
+                  )}
+                </td>
+              </tr>
+            </Table>
           </div>
 
           <div>

@@ -972,5 +972,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fTok, ok := failingM365Finding(in.M365, m365.AreaTokenPolicies, "M365-ENTRA-TOKEN-LIFETIME"); ok {
+		score := 78
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:token-lifetime"
+		vulnID := "vuln:m365:token-lifetime"
+		crownID := "crown:m365:token-lifetime-data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-TOKEN-LIFETIME",
+			Title:           "Long-lived Entra ID access tokens widen session hijack windows",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 mailboxes, files and cloud API sessions",
+			Likelihood:      fmt.Sprintf("Custom Entra ID token lifetime policies in %s extend access tokens past 1 hour.", target),
+			BusinessRisk:    "If an access token is stolen, it remains accepted until it expires even after sign-in risk changes or password resets.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Credential Access", "Defense Evasion"},
+			MITRETechniques: []string{"T1528", "T1550.001"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A stolen access token", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Extended access token lifetime", Sublabel: "Token lifetime policy", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 sessions and APIs", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1528", Label: "Capture a long-lived bearer token", Evidence: cloudSentence(fTok.CurrentValue), Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1550.001", Label: "Replay the token past the 1-hour default", Evidence: fmt.Sprintf("Access token lifetime exceeds 1 hour in %s", target), Exploitability: 0.78},
+			},
+			Steps: []string{
+				fmt.Sprintf("One or more custom Entra ID tokenLifetimePolicies in %s allow access tokens to live longer than 1 hour.", target),
+				"An attacker steals an active access token from a browser session, malware or proxy.",
+				"Because the token stays valid longer than the default 1 hour, they keep calling Microsoft 365 and cloud APIs before revocation catches up.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fTok, "Remove or shorten custom Entra ID token lifetime policies to 1 hour or less", "m365_ca", "CIS M365 5.2.2.8 / E8-MFA"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(30d)\n| where OperationName has_any (\"Add policy\", \"Update policy\", \"Set policy\") or tostring(TargetResources) has \"TokenLifetimePolicy\"\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }

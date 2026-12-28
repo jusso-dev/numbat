@@ -2033,6 +2033,48 @@ describe('M365Page', () => {
     expect(screen.getByText(/Grant IdentityRiskyServicePrincipal\.Read\.All\./)).toBeInTheDocument()
   })
 
+  it('shows long-lived Entra ID token lifetime policies on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, token_policies: ok, auth_flows: ok },
+      token_policies: { total_policies: 1, long_lived_policies: ['Long Session (08:00:00)'], unknown_policies: [] },
+      auth_flows: { self_service_sign_up_enabled: false },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByRole('heading', { name: 'Token lifetime and self-service sign-up' })).toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /Token lifetime policies/ })).getByText(/Extended past 1 hour/)).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /External self-service guest sign-up/ })).getByText('Disabled')).not.toHaveClass('text-critical')
+  })
+
+  it('shows warning for unparsed token lifetime policies and error when external self-service sign-up is enabled', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, token_policies: ok, auth_flows: ok },
+      token_policies: { total_policies: 1, long_lived_policies: [], unknown_policies: ['Legacy Policy'] },
+      auth_flows: { self_service_sign_up_enabled: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Token lifetime policies/ })).getByText(/Not assessed \(Legacy Policy\)/)).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /External self-service guest sign-up/ })).getByText('Enabled')).toHaveClass('text-critical')
+  })
+
+  it('shows NotRead when token_policies or auth_flows was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: {
+        ...snap.coverage,
+        token_policies: { status: 'no_permission', detail: 'Grant Policy.Read.All for token policies.' },
+        auth_flows: { status: 'no_permission', detail: 'Grant Policy.Read.All for auth flows.' },
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByText(/Grant Policy\.Read\.All for token policies\./)).toBeInTheDocument()
+    expect(screen.getByText(/Grant Policy\.Read\.All for auth flows\./)).toBeInTheDocument()
+  })
+
   it('exports Microsoft 365 checks CSV from page actions', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:m365')
     URL.revokeObjectURL = vi.fn()

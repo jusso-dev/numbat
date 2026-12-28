@@ -612,6 +612,7 @@ func dkimText(d DomainEmailPosture) string {
 func buildDemoSnapshot() *Snapshot {
 	now := time.Now().UTC()
 	appRegAllowed := false
+	authFlowsSelfService := false
 	tenantCreateAllowed := false
 	secGroupsAllowed := false
 	msolBlocked := true
@@ -986,6 +987,14 @@ func buildDemoSnapshot() *Snapshot {
 			HighRiskCount:             0,
 			MediumRiskCount:           0,
 			Workloads:                 []RiskyWorkloadRecord{},
+		},
+		TokenPolicies: TokenPoliciesSummary{
+			TotalPolicies:     0,
+			LongLivedPolicies: []string{},
+			UnknownPolicies:   []string{},
+		},
+		AuthFlows: AuthFlowsSummary{
+			SelfServiceSignUpEnabled: &authFlowsSelfService,
 		},
 	}
 	snap.Coverage = fullCoverage()

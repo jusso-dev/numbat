@@ -35,6 +35,8 @@ type Snapshot struct {
 	PrivilegedIdentity PIMSummary                `json:"privileged_identity"`
 	PIMPolicy          PIMRolePolicySummary      `json:"pim_role_policy"`
 	EntraPolicy        EntraPolicySummary        `json:"entra_policy"`
+	TokenPolicies      TokenPoliciesSummary      `json:"token_policies"`
+	AuthFlows          AuthFlowsSummary          `json:"auth_flows"`
 	GroupSettings      GroupSettingsSummary      `json:"group_settings"`
 	Domains            DomainPasswordSummary     `json:"domains"`
 	AdminConsent       AdminConsentSummary       `json:"admin_consent"`
@@ -77,6 +79,8 @@ const (
 	AreaRiskyUsers         = "risky_users"
 	AreaRiskyWorkloads     = "risky_workloads"
 	AreaEntraPolicies      = "entra_policies"
+	AreaTokenPolicies      = "token_policies"
+	AreaAuthFlows          = "auth_flows"
 	AreaGroupSettings      = "group_settings"
 	AreaDomains            = "domains"
 	AreaAdminConsent       = "admin_consent_policy"
@@ -92,7 +96,7 @@ const (
 // AllAreas lists every area in display order.
 var AllAreas = []string{
 	AreaSecureScore, AreaIntune, AreaIntuneSettings, AreaIntuneEnrollment, AreaConditionalAccess, AreaNamedLocations, AreaSecurityDefaults, AreaMFA, AreaPrivilegedRoles, AreaPIMPolicy,
-	AreaEntraPolicies, AreaGroupSettings, AreaDomains, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaSharePoint, AreaEmailAuth, AreaExchange,
+	AreaEntraPolicies, AreaTokenPolicies, AreaAuthFlows, AreaGroupSettings, AreaDomains, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaSharePoint, AreaEmailAuth, AreaExchange,
 	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaSecurityIncidents, AreaRiskyUsers, AreaRiskyWorkloads, AreaAppCredentials, AreaOAuthGrants,
 }
 
@@ -247,6 +251,8 @@ func (s *Snapshot) withoutNils() *Snapshot {
 	fill(&s.NamedLocations.UnknownTrustedLocations)
 	fill(&s.PrivilegedIdentity.Assignments)
 	fill(&s.EntraPolicy.PermissionGrantPoliciesAssigned)
+	fill(&s.TokenPolicies.LongLivedPolicies)
+	fill(&s.TokenPolicies.UnknownPolicies)
 	fill(&s.Domains.ExpiringDomains)
 	fill(&s.Domains.UnknownExpiryDomains)
 	fill(&s.AuthMethods.WeakMethodsAllUsers)
@@ -428,6 +434,16 @@ type RiskyWorkloadRecord struct {
 	RiskState               string `json:"risk_state"`
 	RiskDetail              string `json:"risk_detail,omitempty"`
 	RiskLastUpdatedDateTime string `json:"risk_last_updated_date_time,omitempty"`
+}
+
+type TokenPoliciesSummary struct {
+	TotalPolicies     int      `json:"total_policies"`
+	LongLivedPolicies []string `json:"long_lived_policies"`
+	UnknownPolicies   []string `json:"unknown_policies,omitempty"`
+}
+
+type AuthFlowsSummary struct {
+	SelfServiceSignUpEnabled *bool `json:"self_service_sign_up_enabled,omitempty"`
 }
 
 type DefenderVuln struct {
