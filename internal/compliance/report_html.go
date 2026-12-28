@@ -50,6 +50,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	},
 	"m365Status":                m365Status,
 	"intuneHealthSummary":       intuneHealthSummary,
+	"intuneSettingsSummary":     intuneSettingsSummary,
 	"sensorSummary":             sensorSummary,
 	"alertSummary":              alertSummary,
 	"entraPolicySummary":        entraPolicySummary,
@@ -310,6 +311,22 @@ func pimPolicySummary(p m365.PIMRolePolicySummary) string {
 		}
 	}
 	return fmt.Sprintf("Activation MFA: %s. Approval: %s. Max duration: %s. Active assignment expiry: %s.", mfa, approval, duration, activeExpiry)
+}
+
+func intuneSettingsSummary(s m365.IntuneSettingsSummary) string {
+	unassigned := notReported
+	if s.SecureByDefault != nil {
+		if *s.SecureByDefault {
+			unassigned = "marked non-compliant"
+		} else {
+			unassigned = "marked compliant"
+		}
+	}
+	period := notReported
+	if s.ComplianceCheckinThresholdDays != nil && *s.ComplianceCheckinThresholdDays > 0 {
+		period = choose(*s.ComplianceCheckinThresholdDays, "1 day", fmt.Sprintf("%d days", *s.ComplianceCheckinThresholdDays))
+	}
+	return fmt.Sprintf("Unassigned devices: %s. Validity period: %s.", unassigned, period)
 }
 
 func appManagementSummary(a m365.AppManagementSummary) string {

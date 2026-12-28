@@ -535,7 +535,7 @@ test.describe('Numbat', () => {
     await page.goto('/')
     await page.getByRole('button', { name: /Claire Henderson/i }).click()
     await openPage(page, 'Microsoft 365')
-    await expect(page.getByRole('heading', { name: /^19 of 67 checks need attention$/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^19 of 69 checks need attention$/ })).toBeVisible()
     await expect(page.getByTestId('failed-check').first()).toContainText('Critical')
     await expect(page.getByText('There is a policy, but it only reports. It does not stop anyone.').first()).toBeVisible()
     const m365Domain = page.locator('#m365-domain-filter')
@@ -547,8 +547,8 @@ test.describe('Numbat', () => {
     await page.getByRole('button', { name: 'Clear filters' }).click()
     await expect(m365Domain).toHaveValue('')
     await expect(m365Search).toHaveValue('')
-    await expect(page.getByText('48 checks pass')).toBeVisible()
-    await page.getByText('48 checks pass').click()
+    await expect(page.getByText('50 checks pass')).toBeVisible()
+    await page.getByText('50 checks pass').click()
     await expect(page.getByText('Block old sign-in methods that skip MFA')).toBeVisible()
     await expect(page.getByText('Required for everyone, in every app.')).toBeVisible()
 
@@ -580,6 +580,7 @@ test.describe('Numbat', () => {
 
     await page.getByRole('tab', { name: 'Devices' }).click()
     await expect(page.getByRole('row', { name: /SYD-EXEC-LT04.*Not compliant/ })).toBeVisible()
+    await expect(page.getByRole('row', { name: /Devices without a compliance policy.*Marked non-compliant/ })).toBeVisible()
     const [comparison] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download CSV' }).click()])
     expect(comparison.suggestedFilename()).toBe('numbat-defender-comparison.csv')
 

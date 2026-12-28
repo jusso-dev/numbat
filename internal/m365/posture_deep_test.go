@@ -1047,6 +1047,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-PIM-GA-APPROVAL":     "pass",
 		"M365-ENTRA-PIM-GA-DURATION":     "pass",
 		"M365-ENTRA-PIM-GA-NO-PERM":      "pass",
+		"M365-INTUNE-SECURE-BY-DEFAULT":  "pass",
+		"M365-INTUNE-CHECKIN-THRESHOLD":  "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -1057,8 +1059,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 67 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 67", failed, total)
+	if failed != 19 || total != 69 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 69", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1847,6 +1849,44 @@ func TestPIMRolePolicyChecks(t *testing.T) {
 			t.Fatalf("unexpected coverage: %+v", st)
 		}
 		for _, id := range []string{"M365-ENTRA-PIM-GA-MFA", "M365-ENTRA-PIM-GA-APPROVAL", "M365-ENTRA-PIM-GA-DURATION", "M365-ENTRA-PIM-GA-NO-PERM"} {
+			if f := finding(snap, id); f.Status != "not_assessed" {
+				t.Errorf("%s on 403: got %+v", id, f)
+			}
+		}
+	})
+}
+
+func TestIntuneSettingsChecks(t *testing.T) {
+	const settingsPath = graph1 + "deviceManagement/settings"
+	for _, tc := range []struct {
+		name     string
+		body     string
+		wantDef  string
+		wantDays string
+	}{
+		{"hardened defaults pass", `{"secureByDefault":true,"deviceComplianceCheckinThresholdDays":30}`, "pass", "pass"},
+		{"insecure default and long threshold fail", `{"secureByDefault":false,"deviceComplianceCheckinThresholdDays":45}`, "fail", "fail"},
+		{"missing fields are not_assessed", `{}`, "not_assessed", "not_assessed"},
+		{"zero threshold is not_assessed", `{"secureByDefault":true,"deviceComplianceCheckinThresholdDays":0}`, "pass", "not_assessed"},
+		{"31 day threshold fails", `{"secureByDefault":true,"deviceComplianceCheckinThresholdDays":31}`, "pass", "fail"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{settingsPath: tc.body}, nil)
+			if got := finding(snap, "M365-INTUNE-SECURE-BY-DEFAULT"); got.Status != tc.wantDef {
+				t.Errorf("secureByDefault: got %s (%s), want %s", got.Status, got.CurrentValue, tc.wantDef)
+			}
+			if got := finding(snap, "M365-INTUNE-CHECKIN-THRESHOLD"); got.Status != tc.wantDays {
+				t.Errorf("threshold: got %s (%s), want %s", got.Status, got.CurrentValue, tc.wantDays)
+			}
+		})
+	}
+
+	t.Run("403 returns no_permission and not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{settingsPath: ""}, nil)
+		if st := snap.Coverage[AreaIntuneSettings]; st.Status != AreaNoPermission || !strings.Contains(st.Detail, "DeviceManagementServiceConfig.Read.All") {
+			t.Fatalf("unexpected coverage: %+v", st)
+		}
+		for _, id := range []string{"M365-INTUNE-SECURE-BY-DEFAULT", "M365-INTUNE-CHECKIN-THRESHOLD"} {
 			if f := finding(snap, id); f.Status != "not_assessed" {
 				t.Errorf("%s on 403: got %+v", id, f)
 			}

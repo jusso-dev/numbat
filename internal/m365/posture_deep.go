@@ -25,13 +25,14 @@ const (
 
 	defenderListPage = 10000
 
-	appSecretMaxAgeDays      = 180
-	appSecretMaxLifetimeDays = 365
-	appCertMaxAgeDays        = 365
-	appCertMaxLifetimeDays   = 365
-	pimMaxActivationHours    = 8
-	spoIdleSignOutMaxSeconds = 10800
-	intuneStaleMaxAge        = 30 * 24 * time.Hour
+	appSecretMaxAgeDays              = 180
+	appSecretMaxLifetimeDays         = 365
+	appCertMaxAgeDays                = 365
+	appCertMaxLifetimeDays           = 365
+	pimMaxActivationHours            = 8
+	spoIdleSignOutMaxSeconds         = 10800
+	intuneStaleMaxAge                = 30 * 24 * time.Hour
+	intuneMaxComplianceThresholdDays = 30
 )
 
 // EntraPolicySummary holds tenant-wide Entra ID authorisation policy settings.
@@ -66,6 +67,12 @@ type PIMRolePolicySummary struct {
 // SecurityDefaultsSummary holds the tenant-wide Entra ID Security Defaults enforcement policy.
 type SecurityDefaultsSummary struct {
 	IsEnabled *bool `json:"is_enabled,omitempty"`
+}
+
+// IntuneSettingsSummary holds tenant-wide Intune compliance policy defaults.
+type IntuneSettingsSummary struct {
+	SecureByDefault                *bool `json:"secure_by_default,omitempty"`
+	ComplianceCheckinThresholdDays *int  `json:"compliance_checkin_threshold_days,omitempty"`
 }
 
 // AdminConsentSummary holds the Entra ID admin consent request workflow policy.
@@ -418,6 +425,21 @@ func (g graph) securityDefaultsPolicy(ctx context.Context, snap *Snapshot) error
 		return err
 	}
 	snap.SecurityDefaults = SecurityDefaultsSummary{IsEnabled: resp.IsEnabled}
+	return nil
+}
+
+func (g graph) intuneSettings(ctx context.Context, snap *Snapshot) error {
+	var resp struct {
+		SecureByDefault                      *bool `json:"secureByDefault"`
+		DeviceComplianceCheckinThresholdDays *int  `json:"deviceComplianceCheckinThresholdDays"`
+	}
+	if err := g.get(ctx, "/v1.0/deviceManagement/settings", &resp); err != nil {
+		return err
+	}
+	snap.IntuneSettings = IntuneSettingsSummary{
+		SecureByDefault:                resp.SecureByDefault,
+		ComplianceCheckinThresholdDays: resp.DeviceComplianceCheckinThresholdDays,
+	}
 	return nil
 }
 
@@ -2390,6 +2412,50 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaPIMPolicy, "pass", "Active Global Administrator assignments in PIM require expiration.", pimNoPerm)
 	default:
 		addWithState(AreaPIMPolicy, "fail", "Active Global Administrator assignments in PIM can be made permanent without expiring.", pimNoPerm)
+	}
+
+	intuneDefault := M365Finding{
+		CheckID:     "M365-INTUNE-SECURE-BY-DEFAULT",
+		Domain:      "Intune",
+		Severity:    "high",
+		Title:       "Mark devices with no Intune compliance policy assigned as non-compliant",
+		Remediation: "In Microsoft Intune, under Tenant administration, Compliance policy settings, set 'Mark devices with no compliance policy assigned as' to Not compliant (secureByDefault = true).",
+		Frameworks:  []string{"CIS M365", "ISO 27001 A.8.1"},
+	}
+	switch {
+	case s.Coverage[AreaIntuneSettings].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaIntuneSettings, intuneDefault))
+	case s.IntuneSettings.SecureByDefault == nil:
+		intuneDefault.Status = "not_assessed"
+		intuneDefault.CurrentValue = "Microsoft Graph did not report Intune's default compliance setting (secureByDefault)."
+		intuneDefault.Remediation = "Grant DeviceManagementServiceConfig.Read.All and sync again."
+		findings = append(findings, intuneDefault)
+	case *s.IntuneSettings.SecureByDefault:
+		addWithState(AreaIntuneSettings, "pass", "Devices with no Intune compliance policy assigned are marked non-compliant by default.", intuneDefault)
+	default:
+		addWithState(AreaIntuneSettings, "fail", "Devices with no Intune compliance policy assigned are marked compliant by default, letting unassigned endpoints bypass Conditional Access compliant-device rules.", intuneDefault)
+	}
+
+	intuneThreshold := M365Finding{
+		CheckID:     "M365-INTUNE-CHECKIN-THRESHOLD",
+		Domain:      "Intune",
+		Severity:    "medium",
+		Title:       "Keep Intune compliance validity period at 30 days or less",
+		Remediation: "In Microsoft Intune, under Tenant administration, Compliance policy settings, set 'Compliance status validity period (days)' to 30 days or fewer.",
+		Frameworks:  []string{"CIS M365", "ISO 27001 A.8.1"},
+	}
+	switch {
+	case s.Coverage[AreaIntuneSettings].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaIntuneSettings, intuneThreshold))
+	case s.IntuneSettings.ComplianceCheckinThresholdDays == nil || *s.IntuneSettings.ComplianceCheckinThresholdDays <= 0:
+		intuneThreshold.Status = "not_assessed"
+		intuneThreshold.CurrentValue = "Microsoft Graph did not report a valid Intune compliance status validity period."
+		intuneThreshold.Remediation = "Grant DeviceManagementServiceConfig.Read.All and sync again."
+		findings = append(findings, intuneThreshold)
+	case *s.IntuneSettings.ComplianceCheckinThresholdDays <= intuneMaxComplianceThresholdDays:
+		addWithState(AreaIntuneSettings, "pass", fmt.Sprintf("Intune marks devices non-compliant if they have not checked in within %s.", countOf(*s.IntuneSettings.ComplianceCheckinThresholdDays, "day", "days")), intuneThreshold)
+	default:
+		addWithState(AreaIntuneSettings, "fail", fmt.Sprintf("Intune compliance status validity period is %s, above the %d-day limit.", countOf(*s.IntuneSettings.ComplianceCheckinThresholdDays, "day", "days"), intuneMaxComplianceThresholdDays), intuneThreshold)
 	}
 
 	return findings

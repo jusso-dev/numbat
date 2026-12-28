@@ -732,5 +732,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fDefault, ok := failingM365Finding(in.M365, m365.AreaIntuneSettings, "M365-INTUNE-SECURE-BY-DEFAULT"); ok {
+		score := 82
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:intune-default"
+		vulnID := "vuln:m365:intune-default"
+		crownID := "crown:m365:intune-default-data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-INTUNE-COMPLIANCE-DEFAULT",
+			Title:           "Intune marks devices without a compliance policy as compliant by default",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 mailboxes, files and directory data",
+			Likelihood:      fmt.Sprintf("Unassigned devices in %s are marked compliant by default in Intune.", target),
+			BusinessRisk:    "Endpoints without an assigned compliance policy can satisfy Conditional Access compliant-device checks and access corporate email and files unchecked.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Defense Evasion", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Intune"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An unmanaged or unassigned endpoint", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Intune secureByDefault is disabled", Sublabel: "Microsoft Intune", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 mailboxes, files and directory data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Bypass compliant-device Conditional Access", Evidence: cloudSentence(fDefault.CurrentValue), Exploitability: 0.84},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Access email, SharePoint and OneDrive data", Evidence: fmt.Sprintf("Unassigned devices appear compliant in %s", target), Exploitability: 0.83},
+			},
+			Steps: []string{
+				fmt.Sprintf("Intune in %s is configured to mark devices with no compliance policy assigned as compliant by default.", target),
+				"An enrolled device with no compliance policy assigned (or a newly enrolled device missing policy targeting) appears compliant to Conditional Access.",
+				"The user signs in from the unchecked endpoint and accesses Microsoft 365 mailboxes and files.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fDefault, "Mark devices without an Intune compliance policy as non-compliant", "m365_ca", "ISO 27001 A.8.1 / CIS M365"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\" and tostring(DeviceDetail.isCompliant) == \"true\" and tostring(DeviceDetail.isManaged) != \"true\"\n| project TimeGenerated, UserPrincipalName, AppDisplayName, IPAddress, Location, ConditionalAccessStatus, ResultType",
+		})
+	}
+
 	return paths
 }

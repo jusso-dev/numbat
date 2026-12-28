@@ -538,6 +538,7 @@ export interface CloudService {
 export type M365Area =
   | 'secure_score'
   | 'intune'
+  | 'intune_settings'
   | 'conditional_access'
   | 'security_defaults'
   | 'mfa_registration'
@@ -598,6 +599,10 @@ export interface M365Snapshot {
       user_principal: string
       last_sync_at: string
     }>
+  }
+  intune_settings?: {
+    secure_by_default?: boolean
+    compliance_checkin_threshold_days?: number
   }
   defender: {
     exposure_score: number

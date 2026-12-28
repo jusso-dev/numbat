@@ -195,6 +195,7 @@
     <tr><td>Registered for MFA</td><td>{{if .Covers "mfa_registration"}}{{.EntraMFA.MFACoveragePct}}% of people, and {{.EntraMFA.PhishingResistantPct}}% with a method that resists phishing{{else}}Not checked{{end}}</td></tr>
     <tr><td>Meet your Intune rules</td><td>{{if .Covers "intune"}}{{.Intune.CompliantCount}} of {{.Intune.TotalDevices}} devices{{else}}Not checked{{end}}</td></tr>
     {{if not $.Board}}<tr><td>Intune device health</td><td>{{if .Covers "intune"}}{{intuneHealthSummary .Intune}}{{else}}Not checked{{end}}</td></tr>
+    <tr><td>Intune compliance settings</td><td>{{if .Covers "intune_settings"}}{{intuneSettingsSummary .IntuneSettings}}{{else}}Not checked{{end}}</td></tr>
     {{if and (.Covers "defender") (gt .Defender.DeviceSecureScore 0)}}<tr><td>Defender Secure Score for Devices</td><td>{{.Defender.DeviceSecureScore}}</td></tr>
     {{end}}<tr><td>Defender sensors</td><td>{{if .Covers "defender_sensors"}}{{sensorSummary .Defender}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Active High and Critical Defender alerts</td><td>{{if .Covers "defender_alerts"}}{{alertSummary .Defender}}{{else}}Not checked{{end}}</td></tr>

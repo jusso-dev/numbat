@@ -274,6 +274,18 @@ function renderPIMActiveExpiry(p: M365Snapshot['pim_role_policy']): ReactNode {
   return p.active_admin_expiration_required ? 'Required' : <span className={bad}>Permanent allowed</span>
 }
 
+function renderIntuneSecureByDefault(value: boolean | undefined): ReactNode {
+  if (value === true) return 'Marked non-compliant (secure by default)'
+  if (value === false) return <span className={bad}>Marked compliant (bypasses Conditional Access)</span>
+  return notReported
+}
+
+function renderIntuneCheckinThreshold(days: number | undefined): ReactNode {
+  if (days === undefined || days <= 0) return notReported
+  if (days <= 30) return plural(days, 'day')
+  return <span className={bad}>{plural(days, 'day')} (above 30)</span>
+}
+
 function renderSecurityDefaults(sd: M365Snapshot['security_defaults'], caCovered: boolean, caEnabledCount: number | undefined): ReactNode {
   if (sd?.is_enabled == null) {
     return notReported
@@ -1063,6 +1075,23 @@ export function Devices({ snap, comparison, vulnerabilities }: { snap: M365Snaps
               </Table>
             )}
           </div>
+        )}
+      </Section>
+
+      <Section title="Intune compliance policy settings">
+        {!isCovered(snap.coverage, 'intune_settings') ? (
+          <NotRead coverage={snap.coverage} area="intune_settings" />
+        ) : (
+          <Table head={['Setting', 'Current state']}>
+            <tr>
+              <td className="text-ink">Devices without a compliance policy</td>
+              <td data-label="Current state">{renderIntuneSecureByDefault(snap.intune_settings?.secure_by_default)}</td>
+            </tr>
+            <tr>
+              <td className="text-ink">Compliance validity period</td>
+              <td data-label="Current state">{renderIntuneCheckinThreshold(snap.intune_settings?.compliance_checkin_threshold_days)}</td>
+            </tr>
+          </Table>
         )}
       </Section>
 

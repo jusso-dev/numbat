@@ -1471,6 +1471,52 @@ describe('M365Page', () => {
     expect(screen.getByText(/Grant RoleManagementPolicy\.Read\.Directory\./)).toBeInTheDocument()
   })
 
+  it('shows hardened Intune compliance policy settings on the Devices tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, intune_settings: ok },
+      intune_settings: { secure_by_default: true, compliance_checkin_threshold_days: 30 },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+    expect(within(screen.getByRole('row', { name: /Devices without a compliance policy/ })).getByText('Marked non-compliant (secure by default)')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Compliance validity period/ })).getByText('30 days')).not.toHaveClass('text-critical')
+  })
+
+  it('flags insecure Intune compliance policy settings on the Devices tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, intune_settings: ok },
+      intune_settings: { secure_by_default: false, compliance_checkin_threshold_days: 45 },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+    expect(within(screen.getByRole('row', { name: /Devices without a compliance policy/ })).getByText('Marked compliant (bypasses Conditional Access)')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Compliance validity period/ })).getByText('45 days (above 30)')).toHaveClass('text-critical')
+  })
+
+  it('shows Not reported when Intune compliance policy settings are omitted', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, intune_settings: ok },
+      intune_settings: {},
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+    expect(within(screen.getByRole('row', { name: /Devices without a compliance policy/ })).getByText('Not reported')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Compliance validity period/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
+
+  it('shows NotRead when intune_settings was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, intune_settings: { status: 'no_permission', detail: 'Grant DeviceManagementServiceConfig.Read.All.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+    expect(screen.getByText(/Grant DeviceManagementServiceConfig\.Read\.All\./)).toBeInTheDocument()
+  })
+
   it('exports Microsoft 365 checks CSV from page actions', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:m365')
     URL.revokeObjectURL = vi.fn()

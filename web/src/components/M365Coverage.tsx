@@ -3,6 +3,7 @@ import type { M365Area, M365Coverage, M365Snapshot } from '../lib/types'
 const AREA_LABEL: Record<M365Area, string> = {
   secure_score: 'Microsoft Secure Score',
   intune: 'Intune devices',
+  intune_settings: 'Intune compliance settings',
   conditional_access: 'Conditional Access',
   security_defaults: 'Security Defaults',
   mfa_registration: 'MFA registration',

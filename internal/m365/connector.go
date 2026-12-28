@@ -636,6 +636,8 @@ func buildDemoSnapshot() *Snapshot {
 	ctTrustOff := false
 	secDefaultsOff := false
 	pimOn := true
+	intuneSecureDefault := true
+	intuneCheckinDays := 30
 	snap := &Snapshot{
 		TenantID:           "7a8c91d4-3f2b-4c6e-9a10-550e8400e29b",
 		TenantName:         "Southern Cross Civic Services",
@@ -660,6 +662,10 @@ func buildDemoSnapshot() *Snapshot {
 				{ID: "intune-mac-7721", DeviceName: "SYD-DESIGN-MBP02", OS: "macOS", OSVersion: "15.1", ComplianceState: "compliant", IsEncrypted: true, UserPrincipal: "design.syd@southerncross.gov.au", LastSyncAt: now.Add(-15 * time.Minute).Format(time.RFC3339)},
 				{ID: "intune-per-7701", DeviceName: "PER-FIELD-LT07", OS: "Windows 11", OSVersion: "10.0.22631.4460", ComplianceState: "compliant", IsEncrypted: true, UserPrincipal: "field.per@southerncross.gov.au", LastSyncAt: now.Add(-5 * time.Minute).Format(time.RFC3339)},
 			},
+		},
+		IntuneSettings: IntuneSettingsSummary{
+			SecureByDefault:                &intuneSecureDefault,
+			ComplianceCheckinThresholdDays: &intuneCheckinDays,
 		},
 		Defender: DefenderSummary{
 			ExposureScore:     44,
