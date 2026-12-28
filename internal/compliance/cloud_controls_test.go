@@ -408,6 +408,8 @@ func TestSingleM365ControlsFailClosed(t *testing.T) {
 		{name: "security info registration", area: m365.AreaConditionalAccess, id: "M365-CA-REG-SECURITY-INFO", check: entraRegSecurityInfo},
 		{name: "device code flow", area: m365.AreaConditionalAccess, id: "M365-CA-DEVICE-CODE-FLOW", check: entraDeviceCodeFlowBlocked},
 		{name: "token protection", area: m365.AreaConditionalAccess, id: "M365-CA-TOKEN-PROTECTION", check: entraTokenProtection},
+		{name: "admin portals mfa", area: m365.AreaConditionalAccess, id: "M365-CA-ADMIN-PORTALS-MFA", check: entraAdminPortalsMFA},
+		{name: "azure mgmt mfa", area: m365.AreaConditionalAccess, id: "M365-CA-AZURE-MGMT-MFA", check: entraAzureMgmtMFA},
 	}
 	for _, sp := range specs {
 		t.Run(sp.name, func(t *testing.T) {
@@ -1260,9 +1262,9 @@ func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
 		ids      []string
 	}{
 		"cis-benchmarks": {
-			total:    37,
-			coverage: "Numbat checks 8 of 153 safeguards, 20 M365 and 9 Azure checks",
-			ids:      []string{"CIS-M365-1.3.2", "CIS-M365-2.1", "CIS-M365-5.1.1", "CIS-M365-5.1.2", "CIS-M365-5.1.4.1", "CIS-M365-5.1.4.2", "CIS-M365-5.1.4.3", "CIS-M365-5.1.4.4", "CIS-M365-5.1.6", "CIS-M365-5.2.2.6", "CIS-M365-5.2.2.7", "CIS-M365-5.2.2.8", "CIS-M365-5.2.2.10", "CIS-M365-5.2.2.12", "CIS-M365-5.2.2.16", "CIS-M365-5.2.3", "CIS-M365-5.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2", "CIS-AZURE-3", "CIS-AZURE-4", "CIS-AZURE-5", "CIS-AZURE-6", "CIS-AZURE-7", "CIS-AZURE-8", "CIS-AZURE-9"},
+			total:    39,
+			coverage: "Numbat checks 8 of 153 safeguards, 22 M365 and 9 Azure checks",
+			ids:      []string{"CIS-M365-1.3.2", "CIS-M365-2.1", "CIS-M365-5.1.1", "CIS-M365-5.1.2", "CIS-M365-5.1.4.1", "CIS-M365-5.1.4.2", "CIS-M365-5.1.4.3", "CIS-M365-5.1.4.4", "CIS-M365-5.1.6", "CIS-M365-5.2.2.4", "CIS-M365-5.2.2.6", "CIS-M365-5.2.2.7", "CIS-M365-5.2.2.8", "CIS-M365-5.2.2.10", "CIS-M365-5.2.2.11", "CIS-M365-5.2.2.12", "CIS-M365-5.2.2.16", "CIS-M365-5.2.3", "CIS-M365-5.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2", "CIS-AZURE-3", "CIS-AZURE-4", "CIS-AZURE-5", "CIS-AZURE-6", "CIS-AZURE-7", "CIS-AZURE-8", "CIS-AZURE-9"},
 		},
 		"iso-27001": {
 			total:    12,

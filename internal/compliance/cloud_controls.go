@@ -243,6 +243,18 @@ func entraTokenProtection(f *facts) assessment {
 	}, "Microsoft Entra ID: Conditional Access requires token protection for Windows desktop sign-in sessions accessing Exchange Online and SharePoint.")
 }
 
+func entraAdminPortalsMFA(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaConditionalAccess, checkID: "M365-CA-ADMIN-PORTALS-MFA", label: "Conditional Access MFA for Microsoft Admin Portals"},
+	}, "Microsoft Entra ID: Conditional Access requires MFA for all users accessing Microsoft Admin Portals.")
+}
+
+func entraAzureMgmtMFA(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaConditionalAccess, checkID: "M365-CA-AZURE-MGMT-MFA", label: "Conditional Access MFA for Microsoft Azure Management"},
+	}, "Microsoft Entra ID: Conditional Access requires MFA for all users accessing Microsoft Azure Management.")
+}
+
 func entraJoinLocalAdmin(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaDeviceRegistration, checkID: "M365-ENTRA-JOIN-LOCAL-ADMIN", label: "Local administrator assignment on Entra ID join"},

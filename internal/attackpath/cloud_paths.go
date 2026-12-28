@@ -4381,6 +4381,256 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-AKS-AUTO-UPGRADE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An AKS cluster disables automatic Kubernetes upgrades", "AKS clusters disable automatic Kubernetes upgrades")
+		entryID := "entry:cloud:azure-aks-auto-upgrade"
+		vulnID := "vuln:cloud:az-aks-auto-upgrade"
+		crownID := "crown:cloud:azure-aks-auto-upgrade"
+		step := "Automatic upgrade channels are turned off on one or more AKS clusters."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Automatic upgrade channels are turned off on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Automatic upgrade channels are turned off on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-AUTO-UPGRADE",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "AKS control plane and cluster workloads",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Automatic upgrades are turned off on %s, leaving nodes and Kubernetes components unpatched.", names), svc),
+			BusinessRisk:    "Unpatched Kubernetes control planes and node images expose cluster workloads to publicly known privilege escalation and container escape flaws.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Privilege Escalation"},
+			MITRETechniques: []string{"T1190", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A known Kubernetes flaw", Sublabel: "Unpatched cluster version", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Auto-upgrade disabled", Sublabel: cloudNames(f, 2, "AKS cluster", "AKS clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "AKS workloads and secrets", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1190", Label: "Target stale Kubernetes or node images", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Escalate inside cluster workloads", Evidence: fmt.Sprintf("Auto-upgrade disabled on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"Clusters fall behind supported Kubernetes security releases and node image patches.",
+				"An attacker exploits a known flaw in a workload or runtime component to reach cluster secrets.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable an automatic upgrade channel on AKS clusters", "cloud_config", "E8-OS / ISM-1698"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.ContainerService/managedClusters/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-LOGS-RETENTION"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Log Analytics workspace", "Log Analytics workspaces")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "A Log Analytics workspace retains logs for under 90 days", "Log Analytics workspaces retain logs for under 90 days")
+		entryID := "entry:cloud:azure-logs-retention"
+		vulnID := "vuln:cloud:az-logs-retention"
+		crownID := "crown:cloud:azure-logs-retention"
+		step := "Log retention is set below 90 days on one or more Log Analytics workspaces."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Log retention is set below 90 days on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Log retention is set below 90 days on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-LOGS-RETENTION",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Forensic audit trail and incident investigation evidence",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Security logs expire early on %s.", names), svc),
+			BusinessRisk:    "Intrusions discovered weeks after initial access lose critical evidence, hindering containment, scoping and regulatory reporting.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Defense Evasion", "Initial Access"},
+			MITRETechniques: []string{"T1070", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A lingering intrusion", Sublabel: "Short audit retention", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Retention under 90 days", Sublabel: cloudNames(f, 2, "workspace", "workspaces"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Investigation logs", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1070", Label: "Evade review as early logs age out", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Hide initial access path during response", Evidence: fmt.Sprintf("Retention under 90 days on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker maintains quiet access while initial sign-in and resource change logs expire.",
+				"During incident response, responders lack the historical telemetry needed to confirm scope.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Increase Log Analytics workspace retention to at least 90 days", "cloud_config", "ISM-1405"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.OperationalInsights/workspaces/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-DEFENDER-ARM"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "subscription", "subscriptions")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure subscription turns off Defender for Resource Manager", "Azure subscriptions turn off Defender for Resource Manager")
+		entryID := "entry:cloud:azure-defender-arm"
+		vulnID := "vuln:cloud:az-defender-arm"
+		crownID := "crown:cloud:azure-defender-arm"
+		step := "Microsoft Defender for Resource Manager is turned off on one or more subscriptions."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Defender for Resource Manager is turned off on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Defender for Resource Manager is turned off on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-DEFENDER-ARM",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Azure control plane and role assignments",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Control-plane threat detection is disabled on %s.", names), svc),
+			BusinessRisk:    "Suspicious resource deletions, mass role grants or malicious template deployments execute without Defender for Resource Manager alerts.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Privilege Escalation"},
+			MITRETechniques: []string{"T1078.004", "T1098"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised Azure account", Sublabel: "Unmonitored control plane", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Defender for ARM disabled", Sublabel: cloudNames(f, 2, "subscription", "subscriptions"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Subscriptions and IAM", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Call Azure Resource Manager APIs", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Grant roles or delete resources undetected", Evidence: fmt.Sprintf("Defender for ARM disabled on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"An attacker with valid Azure credentials modifies role assignments or deploys rogue resources.",
+				"Because Defender for Resource Manager is off, anomalous management-plane activity raises no Defender alert.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable Defender for Resource Manager on Azure subscriptions", "cloud_config", "ISM-1405"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Security/pricings/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-DEFENDER-CSPM"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "subscription", "subscriptions")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure subscription lacks Defender CSPM protection", "Azure subscriptions lack Defender CSPM protection")
+		entryID := "entry:cloud:azure-defender-cspm"
+		vulnID := "vuln:cloud:az-defender-cspm"
+		crownID := "crown:cloud:azure-defender-cspm"
+		step := "Defender Cloud Security Posture Management (CloudPosture) is on the Free tier on one or more subscriptions."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Defender CSPM is not enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Defender CSPM is not enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-DEFENDER-CSPM",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Cloud posture visibility and attack-path detection",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Standard Defender CSPM scanning is disabled on %s.", names), svc),
+			BusinessRisk:    "Without Standard CloudPosture, toxic combinations, agentless vulnerability scans and data-aware risks remain hidden across subscriptions.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Defense Evasion"},
+			MITRETechniques: []string{"T1078.004", "T1070"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "Hidden cloud misconfigurations", Sublabel: "Free tier CSPM", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Defender CSPM disabled", Sublabel: cloudNames(f, 2, "subscription", "subscriptions"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Azure workloads and data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Abuse undetected posture gaps", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1070", Label: "Move through unmapped attack paths", Evidence: fmt.Sprintf("Defender CSPM disabled on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"Exposure paths linking public resources, over-privileged identities and sensitive data go undetected.",
+				"An attacker chains those misconfigurations without triggering CSPM attack-path alerts.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable Standard Defender CSPM on Azure subscriptions", "cloud_config", "CIS-AZURE-3"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Security/pricings/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-DEFENDER-CONTACTS"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "subscription", "subscriptions")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure subscription lacks Defender security contact alerts", "Azure subscriptions lack Defender security contact alerts")
+		entryID := "entry:cloud:azure-defender-contacts"
+		vulnID := "vuln:cloud:az-defender-contacts"
+		crownID := "crown:cloud:azure-defender-contacts"
+		step := "Defender for Cloud security contact email notifications are missing or disabled on one or more subscriptions."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Defender security contact notifications are disabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Defender security contact notifications are disabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-DEFENDER-CONTACTS",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Timely security alert triage and response",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Security alerts are not emailed to responders on %s.", names), svc),
+			BusinessRisk:    "High-severity Defender alerts and compromise notifications can sit unnoticed while an attacker expands access.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Defense Evasion", "Initial Access"},
+			MITRETechniques: []string{"T1070", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An active security alert", Sublabel: "No email notification", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Security contacts disabled", Sublabel: cloudNames(f, 2, "subscription", "subscriptions"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Incident response visibility", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1070", Label: "Operate without alerting responders", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Extend dwell time in the subscription", Evidence: fmt.Sprintf("Security contacts missing on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"Defender for Cloud raises a high-severity alert or compromise warning.",
+				"Because no monitored contact email or role notification is enabled, responders do not see it promptly.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Configure enabled Defender for Cloud security contact notifications", "cloud_config", "ISM-1405"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.Security/securityContacts/write\", \"Microsoft.Security/securityContacts/delete\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 

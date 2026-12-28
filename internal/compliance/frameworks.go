@@ -258,7 +258,7 @@ func otherFrameworks(f *facts) []FrameworkScore {
 	return []FrameworkScore{
 		scoreFramework("cis-benchmarks", "CIS Controls and Benchmarks", "Center for Internet Security", "Controls v8.1, Microsoft 365 and Azure Benchmarks",
 			"The CIS safeguards, Microsoft 365 recommendations and Azure checks Numbat can read.",
-			"Numbat checks 8 of 153 safeguards, 20 M365 and 9 Azure checks", build(f, []control{
+			"Numbat checks 8 of 153 safeguards, 22 M365 and 9 Azure checks", build(f, []control{
 				{"CIS-1.1", "Keep a detailed inventory of enterprise assets", srcAgent, inventory},
 				{"CIS-2.2", "Make sure authorised software is supported", srcAgent, supported},
 				{"CIS-3.6", "Encrypt data on end-user devices", srcAgent, encrypted},
@@ -278,10 +278,12 @@ func otherFrameworks(f *facts) []FrameworkScore {
 				{"CIS-M365-5.1.4.4", "Do not make every user a local administrator when joining devices to Entra ID", srcM365, entraJoinLocalAdmin},
 				{"CIS-M365-5.1.6", "Restrict guest directory access and invitations", srcM365, all(entraGuestRestrictions, entraGroupGuestsRestricted, entraExtSelfServiceSignUp, entraCrossTenantPartners)},
 				{"CIS-M365-5.2.2.3", "Block legacy authentication", srcM365, legacyAuthBlocked},
+				{"CIS-M365-5.2.2.4", "Require MFA for Microsoft Admin Portals", srcM365, entraAdminPortalsMFA},
 				{"CIS-M365-5.2.2.6", "Enable a Conditional Access sign-in risk policy", srcM365, entraSignInRiskPolicy},
 				{"CIS-M365-5.2.2.7", "Enable a Conditional Access user risk policy", srcM365, all(entraUserRiskPolicy, entraRiskyUsers)},
 				{"CIS-M365-5.2.2.8", "Limit administrator sign-in frequency and disable persistent browser sessions", srcM365, all(entraAdminSessionLimits, entraTokenLifetime)},
 				{"CIS-M365-5.2.2.10", "Protect security info registration with Conditional Access", srcM365, entraRegSecurityInfo},
+				{"CIS-M365-5.2.2.11", "Require MFA for Microsoft Azure Management", srcM365, entraAzureMgmtMFA},
 				{"CIS-M365-5.2.2.12", "Block OAuth device code sign-in flow with Conditional Access", srcM365, entraDeviceCodeFlowBlocked},
 				{"CIS-M365-5.2.2.16", "Require token protection for Windows sign-in sessions with Conditional Access", srcM365, entraTokenProtection},
 				{"CIS-M365-5.2.3", "Disable SMS and Voice MFA for all users", srcM365, entraNoWeakMFAMethods},
