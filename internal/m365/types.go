@@ -498,22 +498,24 @@ type UserMFAState struct {
 }
 
 type ConditionalAccessSummary struct {
-	TotalPolicies           int  `json:"total_policies"`
-	EnabledCount            int  `json:"enabled_count"`
-	ReportOnlyCount         int  `json:"report_only_count"`
-	LegacyAuthBlocked       bool `json:"legacy_auth_blocked"`
-	AllUsersMFAEnforced     bool `json:"all_users_mfa_enforced"`
-	AdminMFAEnforced        bool `json:"admin_mfa_enforced"`
-	PhishingResistantAdmins bool `json:"phishing_resistant_admins"`
-	CompliantDeviceEnforced bool `json:"compliant_device_enforced"`
-	SignInRiskEnforced      bool `json:"sign_in_risk_enforced"`
-	UserRiskEnforced        bool `json:"user_risk_enforced"`
-	AdminSessionEnforced    bool `json:"admin_session_enforced"`
-	RegSecurityInfoEnforced bool `json:"reg_security_info_enforced"`
-	DeviceCodeFlowBlocked   bool `json:"device_code_flow_blocked"`
-	TokenProtectionEnforced bool `json:"token_protection_enforced"`
-	AzureMgmtMFAEnforced    bool `json:"azure_mgmt_mfa_enforced"`
-	AdminPortalsMFAEnforced bool `json:"admin_portals_mfa_enforced"`
+	TotalPolicies               int  `json:"total_policies"`
+	EnabledCount                int  `json:"enabled_count"`
+	ReportOnlyCount             int  `json:"report_only_count"`
+	LegacyAuthBlocked           bool `json:"legacy_auth_blocked"`
+	AllUsersMFAEnforced         bool `json:"all_users_mfa_enforced"`
+	AdminMFAEnforced            bool `json:"admin_mfa_enforced"`
+	PhishingResistantAdmins     bool `json:"phishing_resistant_admins"`
+	CompliantDeviceEnforced     bool `json:"compliant_device_enforced"`
+	SignInRiskEnforced          bool `json:"sign_in_risk_enforced"`
+	UserRiskEnforced            bool `json:"user_risk_enforced"`
+	AdminSessionEnforced        bool `json:"admin_session_enforced"`
+	RegSecurityInfoEnforced     bool `json:"reg_security_info_enforced"`
+	DeviceCodeFlowBlocked       bool `json:"device_code_flow_blocked"`
+	TokenProtectionEnforced     bool `json:"token_protection_enforced"`
+	AzureMgmtMFAEnforced        bool `json:"azure_mgmt_mfa_enforced"`
+	AdminPortalsMFAEnforced     bool `json:"admin_portals_mfa_enforced"`
+	MobileAppProtectionEnforced bool `json:"mobile_app_protection_enforced"`
+	UnknownPlatformsBlocked     bool `json:"unknown_platforms_blocked"`
 	// CompliantDevicePartly is set when a policy requires a managed device, but only for some people or systems.
 	CompliantDevicePartly bool `json:"compliant_device_partly,omitempty"`
 	// ExclusionsUnread is set when a policy leaves out a group whose members could not be read. The emergency accounts
@@ -523,19 +525,21 @@ type ConditionalAccessSummary struct {
 	// for MFA, but asks other people only when Microsoft thinks it is necessary.
 	SecurityDefaults bool `json:"security_defaults,omitempty"`
 	// What gets past each requirement that is not met for everyone.
-	EveryoneMFA     Reach      `json:"everyone_mfa"`
-	AdminMFA        Reach      `json:"admin_mfa"` // MFA that resists phishing
-	LegacyAuth      Reach      `json:"legacy_auth"`
-	ManagedDevice   Reach      `json:"managed_device"`
-	SignInRisk      Reach      `json:"sign_in_risk"`
-	UserRisk        Reach      `json:"user_risk"`
-	AdminSession    Reach      `json:"admin_session"`
-	RegSecurityInfo Reach      `json:"reg_security_info"`
-	DeviceCodeFlow  Reach      `json:"device_code_flow"`
-	TokenProtection Reach      `json:"token_protection"`
-	AzureMgmtMFA    Reach      `json:"azure_mgmt_mfa"`
-	AdminPortalsMFA Reach      `json:"admin_portals_mfa"`
-	Policies        []CAPolicy `json:"policies"`
+	EveryoneMFA         Reach      `json:"everyone_mfa"`
+	AdminMFA            Reach      `json:"admin_mfa"` // MFA that resists phishing
+	LegacyAuth          Reach      `json:"legacy_auth"`
+	ManagedDevice       Reach      `json:"managed_device"`
+	SignInRisk          Reach      `json:"sign_in_risk"`
+	UserRisk            Reach      `json:"user_risk"`
+	AdminSession        Reach      `json:"admin_session"`
+	RegSecurityInfo     Reach      `json:"reg_security_info"`
+	DeviceCodeFlow      Reach      `json:"device_code_flow"`
+	TokenProtection     Reach      `json:"token_protection"`
+	AzureMgmtMFA        Reach      `json:"azure_mgmt_mfa"`
+	AdminPortalsMFA     Reach      `json:"admin_portals_mfa"`
+	MobileAppProtection Reach      `json:"mobile_app_protection"`
+	UnknownPlatforms    Reach      `json:"unknown_platforms"`
+	Policies            []CAPolicy `json:"policies"`
 }
 
 type CAPolicy struct {

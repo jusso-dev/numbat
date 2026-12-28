@@ -1624,5 +1624,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fMob, ok := failingM365Finding(in.M365, m365.AreaConditionalAccess, "M365-CA-MOBILE-APP-PROTECTION"); ok {
+		score := 74
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:mobile-app-protection"
+		vulnID := "vuln:m365:mobile-app-protection"
+		crownID := "crown:m365:mobile-app-protection"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-M365-MOBILE-APP-PROTECTION",
+			Title:           "Mobile apps access Microsoft 365 without Intune App Protection or device compliance",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "endpoint",
+			CrownJewel:      "Exchange Online mail and SharePoint files on iOS and Android",
+			Likelihood:      fmt.Sprintf("No enabled Conditional Access policy in %s requires Intune App Protection or device compliance on iOS and Android mobile apps.", target),
+			BusinessRisk:    "Unmanaged or personal mobile apps can cache, copy or share corporate email and documents without Intune container controls or selective wipe.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An unmanaged iOS or Android device", Sublabel: "Mobile app client", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "No mobile app protection policy", Sublabel: "Conditional Access", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Corporate mail and files", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in from an unmanaged mobile app", Evidence: cloudSentence(fMob.CurrentValue), Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Sync or copy email and SharePoint data off-device", Evidence: fmt.Sprintf("Mobile app protection not enforced in %s", target), Exploitability: 0.74},
+			},
+			Steps: []string{
+				fmt.Sprintf("Conditional Access in %s does not require an Intune App Protection Policy or compliant device for iOS and Android mobile apps.", target),
+				"A staff member or attacker signs in from an unmanaged mobile app client.",
+				"Corporate email and documents download onto an unprotected app where they cannot be selectively wiped.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fMob, "Require an Intune App Protection Policy or compliant device for iOS and Android mobile apps", "m365_ca", "CIS M365 5.2.2.9 / ISO 27001 A.8.1"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\" and ClientAppUsed has_any (\"Mobile Apps and Desktop clients\", \"Exchange ActiveSync\")\n| where tostring(DeviceDetail.operatingSystem) has_any (\"iOS\", \"Android\") and tostring(DeviceDetail.isCompliant) !~ \"true\"\n| project TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, IPAddress, Location, ConditionalAccessStatus, ResultType\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }

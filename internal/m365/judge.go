@@ -10,7 +10,7 @@ import (
 
 // JudgingRules goes up when Conditional Access or MFA is judged differently. What an earlier version concluded is then not
 // shown, and the tenant is read again.
-const JudgingRules = 9
+const JudgingRules = 10
 
 // Reach is how far a requirement goes when it is not for everyone.
 type Reach struct {
@@ -240,6 +240,10 @@ func (p *caPolicy) requires(controls ...string) bool {
 // requiresManagedDevice counts hybrid joined ones, which Microsoft's own templates, and Numbat's, accept as well.
 func (p *caPolicy) requiresManagedDevice() bool {
 	return has(p.asks(), "compliantDevice") && p.requires("compliantDevice", "domainJoinedDevice")
+}
+
+func (p *caPolicy) requiresMobileAppProtection() bool {
+	return p.requires("block", "compliantApplication", "approvedApplication", "compliantDevice")
 }
 
 func (p *caPolicy) blocks() bool { return p.requires("block") }
@@ -808,6 +812,17 @@ func (t *tenantPolicies) judgeAll(ca *ConditionalAccessSummary) {
 
 	ca.AzureMgmtMFA, ca.AzureMgmtMFAEnforced = ask(requirement{met: mfa, clients: modernClients, azureMgmt: true})
 	ca.AdminPortalsMFA, ca.AdminPortalsMFAEnforced = ask(requirement{met: mfa, clients: modernClients, adminPortals: true})
+	ca.MobileAppProtection, ca.MobileAppProtectionEnforced = ask(requirement{
+		met:       (*caPolicy).requiresMobileAppProtection,
+		office:    true,
+		clients:   []string{"mobileAppsAndDesktopClients"},
+		platforms: []string{"iOS", "android"},
+	})
+	ca.UnknownPlatforms, ca.UnknownPlatformsBlocked = ask(requirement{
+		met:       (*caPolicy).blocks,
+		clients:   modernClients,
+		platforms: []string{unknownPlatform},
+	})
 }
 
 // AndList joins words the way people do, such as "guests, 2 apps and trusted locations".

@@ -618,3 +618,74 @@ func TestConditionalAccessAzureMgmtAndAdminPortalsMFA(t *testing.T) {
 		})
 	}
 }
+
+func TestConditionalAccessMobileAppProtectionAndUnknownPlatforms(t *testing.T) {
+	mobPolicy := func(name, state, operator, controls, apps, clients, includePlatforms, excludePlatforms, excludeUsers string) string {
+		plat := ""
+		if includePlatforms != "" {
+			excl := ""
+			if excludePlatforms != "" {
+				excl = `,"excludePlatforms":[` + excludePlatforms + `]`
+			}
+			plat = `,"platforms":{"includePlatforms":[` + includePlatforms + `]` + excl + `}`
+		}
+		exclU := ""
+		if excludeUsers != "" {
+			exclU = `,"excludeUsers":[` + excludeUsers + `]`
+		}
+		return `{"displayName":"` + name + `","state":"` + state + `","conditions":{"clientAppTypes":[` + clients + `],"applications":{"includeApplications":[` + apps + `]},"users":{"includeUsers":["All"]` + exclU + `}` + plat + `},"grantControls":{"operator":"` + operator + `","builtInControls":[` + controls + `]}}`
+	}
+
+	mobCases := []struct {
+		name     string
+		routes   map[string]string
+		want     string
+		contains string
+	}{
+		{"compliantApplication on iOS and Android passes", map[string]string{caPath: policies(mobPolicy("Mob APP", "enabled", "OR", `"compliantApplication"`, `"Office365"`, `"mobileAppsAndDesktopClients"`, `"iOS","android"`, "", ""))}, "pass", ""},
+		{"approvedApplication passes", map[string]string{caPath: policies(mobPolicy("Mob Approved", "enabled", "OR", `"approvedApplication"`, `"Office365"`, `"mobileAppsAndDesktopClients"`, `"iOS","android"`, "", ""))}, "pass", ""},
+		{"compliantDevice on all platforms passes", map[string]string{caPath: policies(mobPolicy("Compliant All", "enabled", "OR", `"compliantDevice"`, `"All"`, `"all"`, `"all"`, "", ""))}, "pass", ""},
+		{"separate iOS and Android policies combine to pass", map[string]string{caPath: policies(
+			mobPolicy("iOS APP", "enabled", "OR", `"compliantApplication"`, `"Office365"`, `"mobileAppsAndDesktopClients"`, `"iOS"`, "", ""),
+			mobPolicy("Android APP", "enabled", "OR", `"compliantApplication"`, `"Office365"`, `"mobileAppsAndDesktopClients"`, `"android"`, "", ""),
+		)}, "pass", ""},
+		{"iOS-only fails citing Android", map[string]string{caPath: policies(mobPolicy("iOS Only", "enabled", "OR", `"compliantApplication"`, `"Office365"`, `"mobileAppsAndDesktopClients"`, `"iOS"`, "", ""))}, "fail", "Android"},
+		{"OR with mfa fails", map[string]string{caPath: policies(mobPolicy("Weak OR", "enabled", "OR", `"mfa","compliantApplication"`, `"Office365"`, `"mobileAppsAndDesktopClients"`, `"iOS","android"`, "", ""))}, "fail", "No policy"},
+		{"AND with mfa and compliantApplication passes", map[string]string{caPath: policies(mobPolicy("Strong AND", "enabled", "AND", `"mfa","compliantApplication"`, `"Office365"`, `"mobileAppsAndDesktopClients"`, `"iOS","android"`, "", ""))}, "pass", ""},
+		{"report-only fails citing only reports", map[string]string{caPath: policies(mobPolicy("RO Mob", "enabledForReportingButNotEnforced", "OR", `"compliantApplication"`, `"Office365"`, `"mobileAppsAndDesktopClients"`, `"iOS","android"`, "", ""))}, "fail", "only reports"},
+		{"security defaults fail", map[string]string{graph1 + "policies/identitySecurityDefaultsEnforcementPolicy": `{"isEnabled":true}`}, "fail", "No policy"},
+		{"excluding user marks not_assessed", map[string]string{caPath: policies(mobPolicy("Excl User", "enabled", "OR", `"compliantApplication"`, `"Office365"`, `"mobileAppsAndDesktopClients"`, `"iOS","android"`, "", `"alice"`))}, "not_assessed", "1 person"},
+	}
+	for _, tc := range mobCases {
+		t.Run("mobile/"+tc.name, func(t *testing.T) {
+			snap := syncTenant(t, tc.routes, nil)
+			f := finding(snap, "M365-CA-MOBILE-APP-PROTECTION")
+			if f.Status != tc.want || (tc.contains != "" && !strings.Contains(f.CurrentValue, tc.contains)) {
+				t.Errorf("got %s (%s), want %s containing %q", f.Status, f.CurrentValue, tc.want, tc.contains)
+			}
+		})
+	}
+
+	unkCases := []struct {
+		name     string
+		routes   map[string]string
+		want     string
+		contains string
+	}{
+		{"block all excluding known platforms passes", map[string]string{caPath: policies(mobPolicy("Block Unknown", "enabled", "OR", `"block"`, `"All"`, `"all"`, `"all"`, `"windows","macOS","iOS","android","linux"`, ""))}, "pass", ""},
+		{"windows-only block fails", map[string]string{caPath: policies(mobPolicy("Block Win", "enabled", "OR", `"block"`, `"All"`, `"all"`, `"windows"`, "", ""))}, "fail", "No policy"},
+		{"mfa instead of block fails", map[string]string{caPath: policies(mobPolicy("MFA Unknown", "enabled", "OR", `"mfa"`, `"All"`, `"all"`, `"all"`, `"windows","macOS","iOS","android","linux"`, ""))}, "fail", "No policy"},
+		{"report-only fails citing only reports", map[string]string{caPath: policies(mobPolicy("RO Unknown", "enabledForReportingButNotEnforced", "OR", `"block"`, `"All"`, `"all"`, `"all"`, `"windows","macOS","iOS","android","linux"`, ""))}, "fail", "only reports"},
+		{"security defaults fail", map[string]string{graph1 + "policies/identitySecurityDefaultsEnforcementPolicy": `{"isEnabled":true}`}, "fail", "No policy"},
+		{"excluding user marks not_assessed", map[string]string{caPath: policies(mobPolicy("Excl User", "enabled", "OR", `"block"`, `"All"`, `"all"`, `"all"`, `"windows","macOS","iOS","android","linux"`, `"alice"`))}, "not_assessed", "1 person"},
+	}
+	for _, tc := range unkCases {
+		t.Run("unknown/"+tc.name, func(t *testing.T) {
+			snap := syncTenant(t, tc.routes, nil)
+			f := finding(snap, "M365-CA-BLOCK-UNKNOWN-PLATFORMS")
+			if f.Status != tc.want || (tc.contains != "" && !strings.Contains(f.CurrentValue, tc.contains)) {
+				t.Errorf("got %s (%s), want %s containing %q", f.Status, f.CurrentValue, tc.want, tc.contains)
+			}
+		})
+	}
+}
