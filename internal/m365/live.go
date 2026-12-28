@@ -114,6 +114,7 @@ func (c *Connector) syncLiveGraph(ctx context.Context) (*Snapshot, error) {
 		AreaSharePoint:         {"SharePointTenantSettings.Read.All", func() error { return g.sharePointSettings(ctx, snap) }},
 		AreaAppCredentials:     {"Application.Read.All", func() error { return g.appCredentials(ctx, snap) }},
 		AreaOAuthGrants:        {"Directory.Read.All", func() error { return g.oauthGrants(ctx, snap) }},
+		AreaSecurityIncidents:  {"SecurityIncident.Read.All", func() error { return g.securityIncidents(ctx, snap) }},
 		AreaDefender: {"Vulnerability.Read.All and Score.Read.All on the Defender for Endpoint API", func() error {
 			tok, err := getDefenderToken()
 			if err != nil {

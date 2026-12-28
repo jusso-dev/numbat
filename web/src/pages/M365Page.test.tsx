@@ -1579,6 +1579,67 @@ describe('M365Page', () => {
     expect(screen.getByText(/Grant DeviceManagementServiceConfig\.Read\.All\./)).toBeInTheDocument()
   })
 
+  it('shows clean Defender XDR active incidents on Devices tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, security_incidents: ok },
+      security_incidents: {
+        active_high_count: 0,
+        active_medium_count: 2,
+        active_incidents: [],
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+    expect(screen.getByRole('heading', { name: 'Defender XDR active incidents' })).toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /Active High or Critical incidents/ })).getByText('0')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Active Medium incidents/ })).getByText('2')).toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /Incidents with unknown severity or status/ })).getByText('0')).not.toHaveClass('text-warning')
+  })
+
+  it('shows active High Defender XDR incidents with titles on Devices tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, security_incidents: ok },
+      security_incidents: {
+        active_high_count: 1,
+        active_medium_count: 0,
+        active_incidents: [{ id: 'inc-1', display_name: 'Multi-stage credential theft', severity: 'high', status: 'active' }],
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+    expect(within(screen.getByRole('row', { name: /Active High or Critical incidents/ })).getByText('1')).toHaveClass('text-critical')
+    expect(screen.getByText('Multi-stage credential theft')).toBeInTheDocument()
+  })
+
+  it('shows warning count for Defender XDR incidents with unknown severity or status', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, security_incidents: ok },
+      security_incidents: {
+        active_high_count: 0,
+        active_medium_count: 0,
+        unknown_severity_count: 1,
+        unknown_status_count: 2,
+        active_incidents: [],
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+    expect(within(screen.getByRole('row', { name: /Incidents with unknown severity or status/ })).getByText('3')).toHaveClass('text-warning')
+  })
+
+  it('shows NotRead when security_incidents was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, security_incidents: { status: 'no_permission', detail: 'Grant SecurityIncident.Read.All.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+    expect(screen.getByText(/Grant SecurityIncident\.Read\.All\./)).toBeInTheDocument()
+  })
+
   it('shows never expire for verified cloud-managed domains on Identity tab', async () => {
     const snap = snapshot()
     show({

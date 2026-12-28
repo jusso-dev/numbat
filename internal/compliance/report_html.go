@@ -54,6 +54,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"intuneEnrollmentSummary":   intuneEnrollmentSummary,
 	"sensorSummary":             sensorSummary,
 	"alertSummary":              alertSummary,
+	"securityIncidentsSummary":  securityIncidentsSummary,
 	"entraPolicySummary":        entraPolicySummary,
 	"groupSettingsSummary":      groupSettingsSummary,
 	"namedLocationsSummary":     namedLocationsSummary,
@@ -161,6 +162,20 @@ func alertSummary(d m365.DefenderSummary) string {
 	text := strconv.Itoa(d.ActiveAlerts)
 	if d.UnknownSeverityAlerts > 0 {
 		text += fmt.Sprintf(", and %d more with an unknown severity", d.UnknownSeverityAlerts)
+	}
+	return text
+}
+
+func securityIncidentsSummary(si m365.SecurityIncidentsSummary) string {
+	text := fmt.Sprintf("%d high or critical, %d medium", si.ActiveHighCount, si.ActiveMediumCount)
+	if si.ActiveLowInfoCount > 0 {
+		text += fmt.Sprintf(", %d low or informational", si.ActiveLowInfoCount)
+	}
+	if si.UnknownSeverityCount > 0 {
+		text += fmt.Sprintf(", %d with an unknown severity", si.UnknownSeverityCount)
+	}
+	if si.UnknownStatusCount > 0 {
+		text += fmt.Sprintf(", %d with an unknown status", si.UnknownStatusCount)
 	}
 	return text
 }

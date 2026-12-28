@@ -560,6 +560,7 @@ export type M365Area =
   | 'defender'
   | 'defender_sensors'
   | 'defender_alerts'
+  | 'security_incidents'
   | 'app_credentials'
   | 'oauth_grants'
 
@@ -657,6 +658,20 @@ export interface M365Snapshot {
       exposed_machines: number
       exploit_available: boolean
       recommendation: string
+    }>
+  }
+  security_incidents?: {
+    active_high_count: number
+    active_medium_count: number
+    active_low_info_count?: number
+    unknown_severity_count?: number
+    unknown_status_count?: number
+    active_incidents?: Array<{
+      id: string
+      display_name: string
+      severity: string
+      status: string
+      created_date_time?: string
     }>
   }
   entra_mfa: {

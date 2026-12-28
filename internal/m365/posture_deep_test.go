@@ -1026,6 +1026,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-GUEST-ADMINS":        "pass",
 		"M365-DEFENDER-SENSORS":          "fail",
 		"M365-DEFENDER-ALERTS":           "fail",
+		"M365-DEFENDER-XDR-INCIDENTS":    "pass",
 		"M365-ENTRA-APP-SECRET-AGE":      "fail",
 		"M365-ENTRA-APP-CERT-AGE":        "pass",
 		"M365-SPO-ANONYMOUS-LINKS":       "fail",
@@ -1067,8 +1068,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 77 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 77", failed, total)
+	if failed != 19 || total != 78 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 78", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -2328,6 +2329,150 @@ func TestGroupSettingsChecks(t *testing.T) {
 		}
 		if !snap.Covers(AreaEntraPolicies) || finding(snap, "M365-ENTRA-USER-APP-REG").Status != "pass" {
 			t.Errorf("entra_policies should remain independent: %+v", snap.Coverage[AreaEntraPolicies])
+		}
+	})
+}
+
+func TestLiveSyncSecurityIncidents(t *testing.T) {
+	const incPath = graph1 + "security/incidents"
+
+	t.Run("active, inProgress and awaitingAction high incidents fail while resolved and redirected are ignored", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			incPath: `{"value":[
+				{"id":"inc-1","displayName":"Token theft campaign","severity":"high","status":"active","createdDateTime":"2026-12-28T01:00:00Z"},
+				{"id":"inc-2","displayName":"Ransomware attempt","severity":"critical","status":"inProgress","createdDateTime":"2026-12-28T02:00:00Z"},
+				{"id":"inc-3","displayName":"Awaiting triage malware","severity":"high","status":"awaitingAction","createdDateTime":"2026-12-28T00:30:00Z"},
+				{"id":"inc-4","displayName":"Closed phishing","severity":"high","status":"resolved","createdDateTime":"2026-12-27T12:00:00Z"},
+				{"id":"inc-5","displayName":"Merged alert","severity":"critical","status":"redirected","createdDateTime":"2026-12-27T11:00:00Z"},
+				{"id":"inc-6","displayName":"Suspicious mailbox rule","severity":"medium","status":"active","createdDateTime":"2026-12-28T01:30:00Z"},
+				{"id":"inc-7","displayName":"Low spam report","severity":"low","status":"active","createdDateTime":"2026-12-28T01:15:00Z"},
+				{"id":"INC-1","displayName":"Duplicate token theft","severity":"high","status":"active","createdDateTime":"2026-12-28T01:00:00Z"}
+			]}`,
+		}, nil)
+		if !snap.Covers(AreaSecurityIncidents) {
+			t.Fatalf("expected %s ok, got %+v", AreaSecurityIncidents, snap.Coverage[AreaSecurityIncidents])
+		}
+		si := snap.SecurityIncidents
+		if si.ActiveHighCount != 3 || si.ActiveMediumCount != 1 || si.ActiveLowInfoCount != 1 || len(si.ActiveIncidents) != 3 {
+			t.Fatalf("unexpected summary: %+v", si)
+		}
+		if si.ActiveIncidents[0].ID != "inc-2" || si.ActiveIncidents[1].ID != "inc-1" {
+			t.Errorf("expected critical first then newest high, got %+v", si.ActiveIncidents)
+		}
+		f := finding(snap, "M365-DEFENDER-XDR-INCIDENTS")
+		if f.Status != "fail" || !strings.Contains(f.CurrentValue, "3 active High or Critical") || !strings.Contains(f.CurrentValue, "Ransomware attempt") || !strings.Contains(f.CurrentValue, "Token theft campaign") {
+			t.Errorf("unexpected finding: %+v", f)
+		}
+	})
+
+	t.Run("403 returns no_permission naming SecurityIncident.Read.All", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{incPath: ""}, nil)
+		st := snap.Coverage[AreaSecurityIncidents]
+		if st.Status != AreaNoPermission || !strings.Contains(st.Detail, "SecurityIncident.Read.All") {
+			t.Fatalf("unexpected coverage: %+v", st)
+		}
+		if f := finding(snap, "M365-DEFENDER-XDR-INCIDENTS"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "SecurityIncident.Read.All") {
+			t.Errorf("unexpected finding: %+v", f)
+		}
+	})
+
+	t.Run("clean with only medium incident passes", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			incPath: `{"value":[{"id":"inc-10","displayName":"Medium anomaly","severity":"medium","status":"active"},{"id":"inc-11","displayName":"Resolved high","severity":"high","status":"resolved"}]}`,
+		}, nil)
+		f := finding(snap, "M365-DEFENDER-XDR-INCIDENTS")
+		if f.Status != "pass" || !strings.Contains(f.CurrentValue, "1 open Medium incident") {
+			t.Errorf("unexpected finding: %+v", f)
+		}
+	})
+
+	t.Run("missing value array fails closed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{incPath: `{}`}, nil)
+		if st := snap.Coverage[AreaSecurityIncidents]; st.Status != AreaFailed {
+			t.Fatalf("expected failed coverage, got %+v", st)
+		}
+		if f := finding(snap, "M365-DEFENDER-XDR-INCIDENTS"); f.Status != "not_assessed" {
+			t.Errorf("expected not_assessed, got %+v", f)
+		}
+	})
+
+	t.Run("unknown severity or status becomes not_assessed", func(t *testing.T) {
+		unkSev := syncTenant(t, map[string]string{
+			incPath: `{"value":[{"id":"inc-20","displayName":"Mystery sev","severity":"unknownFutureValue","status":"active"}]}`,
+		}, nil)
+		if unkSev.SecurityIncidents.UnknownSeverityCount != 1 {
+			t.Errorf("expected UnknownSeverityCount=1, got %+v", unkSev.SecurityIncidents)
+		}
+		if f := finding(unkSev, "M365-DEFENDER-XDR-INCIDENTS"); f.Status != "not_assessed" {
+			t.Errorf("unknown severity: got %+v, want not_assessed", f)
+		}
+		unkStatus := syncTenant(t, map[string]string{
+			incPath: `{"value":[{"id":"inc-21","displayName":"Mystery status","severity":"high","status":"unknownFutureValue"}]}`,
+		}, nil)
+		if unkStatus.SecurityIncidents.UnknownStatusCount != 1 {
+			t.Errorf("expected UnknownStatusCount=1, got %+v", unkStatus.SecurityIncidents)
+		}
+		if f := finding(unkStatus, "M365-DEFENDER-XDR-INCIDENTS"); f.Status != "not_assessed" {
+			t.Errorf("unknown status: got %+v, want not_assessed", f)
+		}
+	})
+
+	t.Run("follows nextLink and rejects untrusted nextLink host", func(t *testing.T) {
+		var srvURL string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token"):
+				_, _ = w.Write([]byte(`{"access_token":"t"}`))
+			case r.URL.Path == incPath && r.URL.Query().Get("page") == "":
+				_, _ = w.Write([]byte(`{"value":[{"id":"inc-a","displayName":"First incident","severity":"medium","status":"active"}],"@odata.nextLink":"` + srvURL + incPath + `?page=2"}`))
+			case r.URL.Path == incPath && r.URL.Query().Get("page") == "2":
+				_, _ = w.Write([]byte(`{"value":[{"id":"inc-b","displayName":"Second page high","severity":"high","status":"active"}]}`))
+			default:
+				_, _ = w.Write([]byte(`{"value":[]}`))
+			}
+		}))
+		defer srv.Close()
+		srvURL = srv.URL
+		st, err := store.Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st.Close() }()
+		c := NewConnector(st, GraphConfig{TenantID: "tid", ClientID: "c", ClientSecret: "s", AuthorityURL: srv.URL, GraphBaseURL: srv.URL, DefenderBaseURL: srv.URL})
+		snap, err := c.Sync(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snap.SecurityIncidents.ActiveHighCount != 1 || snap.SecurityIncidents.ActiveMediumCount != 1 {
+			t.Fatalf("pagination failed: %+v", snap.SecurityIncidents)
+		}
+		if f := finding(snap, "M365-DEFENDER-XDR-INCIDENTS"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "Second page high") {
+			t.Errorf("unexpected finding after pagination: %+v", f)
+		}
+
+		evilSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token"):
+				_, _ = w.Write([]byte(`{"access_token":"t"}`))
+			case r.URL.Path == incPath:
+				_, _ = w.Write([]byte(`{"value":[],"@odata.nextLink":"https://attacker.example/v1.0/security/incidents?page=2"}`))
+			default:
+				_, _ = w.Write([]byte(`{"value":[]}`))
+			}
+		}))
+		defer evilSrv.Close()
+		st2, err := store.Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st2.Close() }()
+		c2 := NewConnector(st2, GraphConfig{TenantID: "tid", ClientID: "c", ClientSecret: "s", AuthorityURL: evilSrv.URL, GraphBaseURL: evilSrv.URL, DefenderBaseURL: evilSrv.URL})
+		snap2, err := c2.Sync(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st := snap2.Coverage[AreaSecurityIncidents]; st.Status != AreaFailed || !strings.Contains(st.Detail, "different host") {
+			t.Fatalf("expected untrusted nextLink rejection, got %+v", st)
 		}
 	})
 }

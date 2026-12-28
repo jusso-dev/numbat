@@ -25,6 +25,7 @@ type Snapshot struct {
 	IntuneSettings     IntuneSettingsSummary     `json:"intune_settings"`
 	IntuneEnrollment   IntuneEnrollmentSummary   `json:"intune_enrollment"`
 	Defender           DefenderSummary           `json:"defender"`
+	SecurityIncidents  SecurityIncidentsSummary  `json:"security_incidents"`
 	EntraMFA           EntraMFASummary           `json:"entra_mfa"`
 	ConditionalAccess  ConditionalAccessSummary  `json:"conditional_access"`
 	NamedLocations     NamedLocationsSummary     `json:"named_locations"`
@@ -70,6 +71,7 @@ const (
 	AreaDefender           = "defender"
 	AreaDefenderSensors    = "defender_sensors"
 	AreaDefenderAlerts     = "defender_alerts"
+	AreaSecurityIncidents  = "security_incidents"
 	AreaEntraPolicies      = "entra_policies"
 	AreaGroupSettings      = "group_settings"
 	AreaDomains            = "domains"
@@ -87,7 +89,7 @@ const (
 var AllAreas = []string{
 	AreaSecureScore, AreaIntune, AreaIntuneSettings, AreaIntuneEnrollment, AreaConditionalAccess, AreaNamedLocations, AreaSecurityDefaults, AreaMFA, AreaPrivilegedRoles, AreaPIMPolicy,
 	AreaEntraPolicies, AreaGroupSettings, AreaDomains, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaSharePoint, AreaEmailAuth, AreaExchange,
-	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaAppCredentials, AreaOAuthGrants,
+	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaSecurityIncidents, AreaAppCredentials, AreaOAuthGrants,
 }
 
 // Area outcomes.
@@ -232,6 +234,7 @@ func (s *Snapshot) withoutNils() *Snapshot {
 	fill(&s.IntuneEnrollment.PersonalAllowedPlatforms)
 	fill(&s.IntuneEnrollment.UnknownPersonalPlatforms)
 	fill(&s.Defender.Vulnerabilities)
+	fill(&s.SecurityIncidents.ActiveIncidents)
 	fill(&s.EntraMFA.Users)
 	fill(&s.ConditionalAccess.Policies)
 	fill(&s.NamedLocations.BroadTrustedRanges)
@@ -361,6 +364,23 @@ type DefenderSummary struct {
 	ActiveAlerts             int            `json:"active_alerts"`
 	UnknownSeverityAlerts    int            `json:"unknown_severity_alerts,omitempty"`
 	Vulnerabilities          []DefenderVuln `json:"vulnerabilities"`
+}
+
+type SecurityIncidentsSummary struct {
+	ActiveHighCount      int                      `json:"active_high_count"`
+	ActiveMediumCount    int                      `json:"active_medium_count"`
+	ActiveLowInfoCount   int                      `json:"active_low_info_count,omitempty"`
+	UnknownSeverityCount int                      `json:"unknown_severity_count,omitempty"`
+	UnknownStatusCount   int                      `json:"unknown_status_count,omitempty"`
+	ActiveIncidents      []SecurityIncidentRecord `json:"active_incidents"`
+}
+
+type SecurityIncidentRecord struct {
+	ID              string `json:"id"`
+	DisplayName     string `json:"display_name"`
+	Severity        string `json:"severity"`
+	Status          string `json:"status"`
+	CreatedDateTime string `json:"created_date_time,omitempty"`
 }
 
 type DefenderVuln struct {

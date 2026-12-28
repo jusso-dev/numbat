@@ -25,6 +25,7 @@ const AREA_LABEL: Record<M365Area, string> = {
   defender: 'Defender for Endpoint',
   defender_sensors: 'Defender sensor health',
   defender_alerts: 'Defender active alerts',
+  security_incidents: 'Defender XDR incidents',
   app_credentials: 'App secrets and permissions',
   oauth_grants: 'Tenant-wide OAuth grants',
 }

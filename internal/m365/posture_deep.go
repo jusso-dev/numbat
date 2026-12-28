@@ -1341,6 +1341,112 @@ func (g graph) defenderAlerts(ctx context.Context, base string, snap *Snapshot) 
 	return nil
 }
 
+const maxActiveIncidents = 25
+
+type graphSecurityIncident struct {
+	ID              string `json:"id"`
+	DisplayName     string `json:"displayName"`
+	Severity        string `json:"severity"`
+	Status          string `json:"status"`
+	CreatedDateTime string `json:"createdDateTime"`
+}
+
+func (g graph) securityIncidents(ctx context.Context, snap *Snapshot) error {
+	next := "/v1.0/security/incidents?$filter=status%20ne%20'resolved'%20and%20status%20ne%20'redirected'&$top=50"
+	seen := map[string]bool{}
+	var all []graphSecurityIncident
+	for range maxPages {
+		var page struct {
+			Value    *[]graphSecurityIncident `json:"value"`
+			NextLink string                   `json:"@odata.nextLink"`
+		}
+		if err := g.get(ctx, next, &page); err != nil {
+			return err
+		}
+		if page.Value == nil {
+			return errors.New("Microsoft Graph security incidents response did not include a value list")
+		}
+		for _, inc := range *page.Value {
+			if id := strings.ToLower(strings.TrimSpace(inc.ID)); id != "" {
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+			}
+			all = append(all, inc)
+		}
+		if page.NextLink == "" {
+			snap.SecurityIncidents = buildSecurityIncidentsSummary(all)
+			return nil
+		}
+		if !g.c.trustedLink(page.NextLink) {
+			return errors.New("Microsoft Graph returned a next page on a different host")
+		}
+		next = page.NextLink
+	}
+	return fmt.Errorf("stopped after %d pages", maxPages)
+}
+
+func buildSecurityIncidentsSummary(all []graphSecurityIncident) SecurityIncidentsSummary {
+	sum := SecurityIncidentsSummary{ActiveIncidents: []SecurityIncidentRecord{}}
+	var activeHigh []SecurityIncidentRecord
+	for _, inc := range all {
+		status := strings.ToLower(strings.TrimSpace(inc.Status))
+		switch status {
+		case "resolved", "redirected":
+			continue
+		case "active", "inprogress", "awaitingaction":
+		default:
+			sum.UnknownStatusCount++
+			continue
+		}
+		sev := strings.ToLower(strings.TrimSpace(inc.Severity))
+		switch sev {
+		case "high", "critical":
+			sum.ActiveHighCount++
+			name := strings.TrimSpace(inc.DisplayName)
+			if name == "" {
+				name = strings.TrimSpace(inc.ID)
+			}
+			activeHigh = append(activeHigh, SecurityIncidentRecord{
+				ID:              strings.TrimSpace(inc.ID),
+				DisplayName:     name,
+				Severity:        sev,
+				Status:          strings.TrimSpace(inc.Status),
+				CreatedDateTime: strings.TrimSpace(inc.CreatedDateTime),
+			})
+		case "medium":
+			sum.ActiveMediumCount++
+		case "low", "informational":
+			sum.ActiveLowInfoCount++
+		default:
+			sum.UnknownSeverityCount++
+		}
+	}
+	slices.SortFunc(activeHigh, func(a, b SecurityIncidentRecord) int {
+		rank := func(s string) int {
+			if s == "critical" {
+				return 0
+			}
+			return 1
+		}
+		if ra, rb := rank(a.Severity), rank(b.Severity); ra != rb {
+			return ra - rb
+		}
+		if a.CreatedDateTime != b.CreatedDateTime {
+			return strings.Compare(b.CreatedDateTime, a.CreatedDateTime)
+		}
+		return strings.Compare(a.DisplayName, b.DisplayName)
+	})
+	if len(activeHigh) > maxActiveIncidents {
+		activeHigh = activeHigh[:maxActiveIncidents]
+	}
+	if activeHigh != nil {
+		sum.ActiveIncidents = activeHigh
+	}
+	return sum
+}
+
 // getDefenderList reads all pages from a Defender for Endpoint collection endpoint using $top/$skip
 // or @odata.nextLink. A missing or null "value" array returns an error so unreadable payloads are
 // never reported as empty clean results.
@@ -2191,6 +2297,56 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		findings = append(findings, alerts)
 	default:
 		addWithState(AreaDefenderAlerts, "pass", "No unresolved High or Critical Defender alerts are active.", alerts)
+	}
+
+	xdrIncidents := M365Finding{
+		CheckID:     "M365-DEFENDER-XDR-INCIDENTS",
+		Domain:      "Defender",
+		Severity:    "high",
+		Title:       "Triage and resolve active High Microsoft Defender XDR incidents",
+		Remediation: "Investigate, contain and resolve open High and Critical incidents in the Microsoft Defender XDR portal across Entra ID, Exchange Online, Defender for Endpoint and Cloud Apps.",
+		Frameworks:  []string{"ISO 27001 A.8.16", "NIST CSF DE.CM-09"},
+	}
+	si := s.SecurityIncidents
+	switch {
+	case s.Coverage[AreaSecurityIncidents].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaSecurityIncidents, xdrIncidents))
+	case si.ActiveHighCount > 0:
+		names := make([]string, 0, len(si.ActiveIncidents))
+		for _, inc := range si.ActiveIncidents {
+			if strings.TrimSpace(inc.DisplayName) != "" {
+				names = append(names, inc.DisplayName)
+			}
+		}
+		msg := countOf(si.ActiveHighCount, "active High or Critical Defender XDR incident is open.", "active High or Critical Defender XDR incidents are open.")
+		if len(names) > 0 {
+			msg = fmt.Sprintf("%s: %s.", countOf(si.ActiveHighCount, "active High or Critical Defender XDR incident is open", "active High or Critical Defender XDR incidents are open"), someOf(names, 3))
+		}
+		if si.UnknownSeverityCount > 0 {
+			msg += " " + countOf(si.UnknownSeverityCount, "additional open incident has an unknown severity.", "additional open incidents have an unknown severity.")
+		}
+		if si.UnknownStatusCount > 0 {
+			msg += " " + countOf(si.UnknownStatusCount, "additional incident has an unknown status.", "additional incidents have an unknown status.")
+		}
+		addWithState(AreaSecurityIncidents, "fail", msg, xdrIncidents)
+	case si.UnknownSeverityCount > 0 || si.UnknownStatusCount > 0:
+		var parts []string
+		if si.UnknownSeverityCount > 0 {
+			parts = append(parts, countOf(si.UnknownSeverityCount, "open incident has an unknown or missing severity", "open incidents have an unknown or missing severity"))
+		}
+		if si.UnknownStatusCount > 0 {
+			parts = append(parts, countOf(si.UnknownStatusCount, "incident has an unknown or missing status", "incidents have an unknown or missing status"))
+		}
+		xdrIncidents.Status = "not_assessed"
+		xdrIncidents.CurrentValue = "Microsoft Graph returned incomplete Defender XDR incident data: " + strings.Join(parts, "; ") + "."
+		xdrIncidents.Remediation = "Review open incidents in the Microsoft Defender XDR portal, then sync again."
+		findings = append(findings, xdrIncidents)
+	default:
+		msg := "No active High or Critical Microsoft Defender XDR incidents are open."
+		if si.ActiveMediumCount > 0 {
+			msg += " " + countOf(si.ActiveMediumCount, "open Medium incident requires routine triage.", "open Medium incidents require routine triage.")
+		}
+		addWithState(AreaSecurityIncidents, "pass", msg, xdrIncidents)
 	}
 
 	// 4. App credential hygiene: stale or long-lived client secrets on privileged apps.

@@ -970,6 +970,11 @@ func buildDemoSnapshot() *Snapshot {
 			TotalAllPrincipalsGrants: 3,
 			RiskyGrants:              []RiskyOAuthGrant{},
 		},
+		SecurityIncidents: SecurityIncidentsSummary{
+			ActiveHighCount:   0,
+			ActiveMediumCount: 1,
+			ActiveIncidents:   []SecurityIncidentRecord{},
+		},
 	}
 	snap.Coverage = fullCoverage()
 	snap.Findings = evaluateM365Findings(snap)

@@ -1396,6 +1396,52 @@ export function Devices({ snap, comparison, vulnerabilities }: { snap: M365Snaps
               </Table>
             )}
           </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Defender XDR active incidents</h4>
+            {!isCovered(snap.coverage, 'security_incidents') ? (
+              <NotRead coverage={snap.coverage} area="security_incidents" />
+            ) : (
+              <div className="space-y-3">
+                <Table head={['Measure', 'Incidents']}>
+                  <tr>
+                    <td className="text-ink">Active High or Critical incidents</td>
+                    <td data-label="Incidents" className="tabular-nums">
+                      <span className={(snap.security_incidents?.active_high_count ?? 0) > 0 ? bad : undefined}>
+                        {formatNumber(snap.security_incidents?.active_high_count ?? 0)}
+                      </span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="text-ink">Active Medium incidents</td>
+                    <td data-label="Incidents" className="tabular-nums">
+                      {formatNumber(snap.security_incidents?.active_medium_count ?? 0)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="text-ink">Incidents with unknown severity or status</td>
+                    <td data-label="Incidents" className="tabular-nums">
+                      {(() => {
+                        const unknownTotal = (snap.security_incidents?.unknown_severity_count ?? 0) + (snap.security_incidents?.unknown_status_count ?? 0)
+                        return <span className={unknownTotal > 0 ? warn : undefined}>{formatNumber(unknownTotal)}</span>
+                      })()}
+                    </td>
+                  </tr>
+                </Table>
+                {(snap.security_incidents?.active_incidents?.length ?? 0) > 0 && (
+                  <Table head={['Incident', 'Severity', 'Status']}>
+                    {(snap.security_incidents?.active_incidents ?? []).map((inc) => (
+                      <tr key={inc.id || inc.display_name}>
+                        <td className="text-ink">{inc.display_name}</td>
+                        <td data-label="Severity">{inc.severity}</td>
+                        <td data-label="Status">{inc.status}</td>
+                      </tr>
+                    ))}
+                  </Table>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </Section>
 
