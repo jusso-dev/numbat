@@ -303,6 +303,18 @@ func entraRiskyWorkloads(f *facts) assessment {
 	}, "Microsoft Entra ID Protection: no confirmed compromised or high-risk workload identities are currently flagged.")
 }
 
+func entraTokenLifetime(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaTokenPolicies, checkID: "M365-ENTRA-TOKEN-LIFETIME", label: "Entra ID access token lifetime policy"},
+	}, "Microsoft Entra ID: no custom token lifetime policies extend access token lifetime past 1 hour.")
+}
+
+func entraExtSelfServiceSignUp(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaAuthFlows, checkID: "M365-ENTRA-EXT-SELFSERVICE", label: "External Identities self-service guest sign-up flows"},
+	}, "Microsoft Entra ID: External Identities self-service guest sign-up via user flows is disabled.")
+}
+
 func sharePointSharingAndLegacyAuth(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaSharePoint, checkID: "M365-SPO-ANONYMOUS-LINKS", label: "SharePoint and OneDrive anonymous links"},

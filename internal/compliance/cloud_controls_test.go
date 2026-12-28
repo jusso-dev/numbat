@@ -1593,6 +1593,118 @@ func TestCISAzureSevenAndDevOpsSecureDeliveryFailClosed(t *testing.T) {
 	}
 }
 
+func TestEntraTokenLifetimeAndExtSelfServiceFailClosed(t *testing.T) {
+	t.Run("entraTokenLifetime", func(t *testing.T) {
+		build := func(cov, status string) *m365.Snapshot {
+			return &m365.Snapshot{
+				Coverage: map[string]m365.AreaStatus{m365.AreaTokenPolicies: {Status: cov}},
+				Findings: []m365.M365Finding{{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: status, CurrentValue: "v", Remediation: "r"}},
+			}
+		}
+		if got := entraTokenLifetime(&facts{}); got.Status != StatusNotAssessed {
+			t.Fatalf("disconnected: got %q", got.Status)
+		}
+		if got := entraTokenLifetime(&facts{m365: build(m365.AreaNoPermission, "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("unread: got %q", got.Status)
+		}
+		if got := entraTokenLifetime(&facts{m365: build(m365.AreaOK, "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("not_assessed: got %q", got.Status)
+		}
+		if got := entraTokenLifetime(&facts{m365: build(m365.AreaOK, "fail")}); got.Status != StatusFail {
+			t.Fatalf("fail: got %q", got.Status)
+		}
+		if got := entraTokenLifetime(&facts{m365: build(m365.AreaOK, "pass")}); got.Status != StatusPass {
+			t.Fatalf("pass: got %q", got.Status)
+		}
+	})
+
+	t.Run("entraExtSelfServiceSignUp", func(t *testing.T) {
+		build := func(cov, status string) *m365.Snapshot {
+			return &m365.Snapshot{
+				Coverage: map[string]m365.AreaStatus{m365.AreaAuthFlows: {Status: cov}},
+				Findings: []m365.M365Finding{{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: status, CurrentValue: "v", Remediation: "r"}},
+			}
+		}
+		if got := entraExtSelfServiceSignUp(&facts{}); got.Status != StatusNotAssessed {
+			t.Fatalf("disconnected: got %q", got.Status)
+		}
+		if got := entraExtSelfServiceSignUp(&facts{m365: build(m365.AreaNoPermission, "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("unread: got %q", got.Status)
+		}
+		if got := entraExtSelfServiceSignUp(&facts{m365: build(m365.AreaOK, "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("not_assessed: got %q", got.Status)
+		}
+		if got := entraExtSelfServiceSignUp(&facts{m365: build(m365.AreaOK, "fail")}); got.Status != StatusFail {
+			t.Fatalf("fail: got %q", got.Status)
+		}
+		if got := entraExtSelfServiceSignUp(&facts{m365: build(m365.AreaOK, "pass")}); got.Status != StatusPass {
+			t.Fatalf("pass: got %q", got.Status)
+		}
+	})
+
+	t.Run("CIS-M365-5.1.6 and CIS-M365-5.2.2.8 fail closed on new checks", func(t *testing.T) {
+		baseAreas := []string{
+			m365.AreaEntraPolicies, m365.AreaCrossTenant, m365.AreaPrivilegedRoles,
+			m365.AreaGroupSettings, m365.AreaConditionalAccess,
+		}
+		baseFindings := []m365.M365Finding{
+			{CheckID: "M365-ENTRA-GUEST-ACCESS", Status: "pass"},
+			{CheckID: "M365-ENTRA-CROSS-TENANT-B2B", Status: "pass"},
+			{CheckID: "M365-ENTRA-CROSS-TENANT-DIRECT", Status: "pass"},
+			{CheckID: "M365-ENTRA-CROSS-TENANT-TRUST", Status: "pass"},
+			{CheckID: "M365-ENTRA-GUEST-ADMINS", Status: "pass"},
+			{CheckID: "M365-ENTRA-GROUP-GUESTS", Status: "pass"},
+			{CheckID: "M365-CA-ADMIN-SESSION", Status: "pass"},
+		}
+		getCtrl := func(snap *m365.Snapshot, id string) Status {
+			for _, fw := range otherFrameworks(&facts{m365: snap}) {
+				if fw.FrameworkID != "cis-benchmarks" {
+					continue
+				}
+				for _, c := range fw.Controls {
+					if c.ControlID == id {
+						return c.Status
+					}
+				}
+			}
+			t.Fatalf("control %s not found", id)
+			return ""
+		}
+
+		// Missing new areas must never pass.
+		snapMissing := testM365Snap(baseAreas, baseFindings...)
+		if st := getCtrl(snapMissing, "CIS-M365-5.1.6"); st != StatusNotAssessed {
+			t.Errorf("CIS-M365-5.1.6 without AreaAuthFlows = %q, want not_assessed", st)
+		}
+		if st := getCtrl(snapMissing, "CIS-M365-5.2.2.8"); st != StatusNotAssessed {
+			t.Errorf("CIS-M365-5.2.2.8 without AreaTokenPolicies = %q, want not_assessed", st)
+		}
+
+		fullAreas := append(append([]string(nil), baseAreas...), m365.AreaAuthFlows, m365.AreaTokenPolicies)
+		snapFail := testM365Snap(fullAreas, append(append([]m365.M365Finding(nil), baseFindings...),
+			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "fail", CurrentValue: "enabled"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "fail", CurrentValue: "long"},
+		)...)
+		if st := getCtrl(snapFail, "CIS-M365-5.1.6"); st != StatusFail {
+			t.Errorf("CIS-M365-5.1.6 with failing ext self-service = %q, want fail", st)
+		}
+		if st := getCtrl(snapFail, "CIS-M365-5.2.2.8"); st != StatusFail {
+			t.Errorf("CIS-M365-5.2.2.8 with failing token lifetime = %q, want fail", st)
+		}
+
+		snapPass := testM365Snap(fullAreas, append(append([]m365.M365Finding(nil), baseFindings...),
+			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "pass"},
+		)...)
+		if st := getCtrl(snapPass, "CIS-M365-5.1.6"); st != StatusPass {
+			t.Errorf("CIS-M365-5.1.6 all pass = %q, want pass", st)
+		}
+		if st := getCtrl(snapPass, "CIS-M365-5.2.2.8"); st != StatusPass {
+			t.Errorf("CIS-M365-5.2.2.8 all pass = %q, want pass", st)
+		}
+	})
+}
+
 func TestCISSecurityDefaultsAndPIMPolicyFailClosed(t *testing.T) {
 	t.Run("CIS-M365-5.1.1 security defaults", func(t *testing.T) {
 		snap := func(cov string, status string) *m365.Snapshot {

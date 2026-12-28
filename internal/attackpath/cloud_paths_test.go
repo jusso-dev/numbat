@@ -1759,6 +1759,94 @@ func TestAzureDatabaseEntraAndVaultRBACAttackPaths(t *testing.T) {
 	assertCloudPathInvariants(t, emptyRes)
 }
 
+func TestAzureAKSDefenderWorkloadIDSignalRBotAndACSAttackPaths(t *testing.T) {
+	cases := []struct {
+		id, problem, fix, target, wantID string
+	}{
+		{"AZ-AKS-DEFENDER", "AKS clusters do not enable the Microsoft Defender threat detection sensor", "Enable Defender sensor.", "aks-nosensor-01", "AP-CLOUD-AZURE-AKS-DEFENDER"},
+		{"AZ-AKS-WORKLOAD-IDENTITY", "AKS clusters do not enable OIDC issuer and Entra Workload Identity", "Enable Workload Identity.", "aks-nowi-01", "AP-CLOUD-AZURE-AKS-WORKLOAD-ID"},
+		{"AZ-SIGNALR-AUTH", "SignalR services allow local access keys", "Disable local keys.", "sigr-keys-01", "AP-CLOUD-AZURE-SIGNALR-AUTH"},
+		{"AZ-BOT-AUTH", "Azure Bot services allow local key authentication", "Disable local keys.", "bot-keys-01", "AP-CLOUD-AZURE-BOT-AUTH"},
+		{"AZ-ACS-AUTH", "Azure Communication Services allow local key authentication", "Disable local keys.", "acs-keys-01", "AP-CLOUD-AZURE-ACS-AUTH"},
+	}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, tc := range cases {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: tc.id}, Status: st})
+		}
+		findings = append(findings, cloud.Finding{Check: cloud.Check{ID: "AZ-WEBPUBSUB-AUTH"}, Status: st})
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	var discFindings []cloud.Finding
+	for _, tc := range cases {
+		discFindings = append(discFindings, failFinding(tc.id, tc.problem, tc.fix, tc.target))
+	}
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.Azure, Name: "Azure", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: discFindings},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != "high" || p.EntryVector != "cloud_identity" {
+				t.Fatalf("%s: got sev=%s entry=%s, want high/cloud_identity", tc.id, p.Severity, p.EntryVector)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", tc.id, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", tc.id, sim.After.TotalPaths)
+			}
+			if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+				t.Fatalf("%s KQL problems: %v", tc.id, probs)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+
+	combined := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		failFinding("AZ-SIGNALR-AUTH", "SignalR services allow local access keys", "Disable SignalR local keys.", "sigr-keys-01"),
+		failFinding("AZ-WEBPUBSUB-AUTH", "Web PubSub services allow local access keys", "Disable Web PubSub local keys.", "wps-keys-01"),
+	)}})
+	cp := findPath(t, combined, "AP-CLOUD-AZURE-SIGNALR-AUTH")
+	if len(cp.BreakTheChain) != 2 || cp.BreakTheChain[0].Breaks || cp.BreakTheChain[1].Breaks {
+		t.Fatalf("expected neither single fix to close combined SignalR/Web PubSub path, got %+v", cp.BreakTheChain)
+	}
+	id0, id1 := cp.BreakTheChain[0].ID, cp.BreakTheChain[1].ID
+	if !slices.Contains(cp.NeedsAll, id0) || !slices.Contains(cp.NeedsAll, id1) {
+		t.Fatalf("expected NeedsAll to contain %q and %q, got %v", id0, id1, cp.NeedsAll)
+	}
+	if simOne := Simulate(combined, []string{id0}); simOne.After.TotalPaths != 1 {
+		t.Fatalf("fixing one should leave path open, got %d", simOne.After.TotalPaths)
+	}
+	if simBoth := Simulate(combined, []string{id0, id1}); simBoth.After.TotalPaths != 0 {
+		t.Fatalf("fixing both should close path, got %d", simBoth.After.TotalPaths)
+	}
+	assertCloudPathInvariants(t, combined)
+
+	var emptyFindings []cloud.Finding
+	for _, tc := range cases {
+		emptyFindings = append(emptyFindings, cloud.Finding{
+			Check:  cloud.Check{ID: tc.id, Problem: tc.problem, Fix: tc.fix},
+			Status: cloud.Fail,
+			Found:  "1 resource.",
+		})
+	}
+	emptyRes := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", emptyFindings...)}})
+	if len(emptyRes.Paths) != len(cases) {
+		t.Fatalf("expected %d paths for empty Wrong lists, got %d", len(cases), len(emptyRes.Paths))
+	}
+	assertCloudPathInvariants(t, emptyRes)
+}
+
 func TestAzureVMPatchingAttackPath(t *testing.T) {
 	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
 		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",

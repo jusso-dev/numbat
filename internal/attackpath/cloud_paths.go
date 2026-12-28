@@ -3570,6 +3570,267 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-AKS-DEFENDER"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An AKS cluster disables the Microsoft Defender runtime sensor", "AKS clusters disable the Microsoft Defender runtime sensor")
+		entryID := "entry:cloud:azure-aks-defender"
+		vulnID := "vuln:cloud:az-aks-defender"
+		crownID := "crown:cloud:azure-aks-defender"
+		step := "Microsoft Defender threat detection sensor is disabled on one or more AKS clusters."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Microsoft Defender threat detection sensor is disabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Microsoft Defender threat detection sensor is disabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-DEFENDER",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "AKS clusters, container workloads and Kubernetes APIs",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Runtime container threat monitoring is disabled on %s.", names), svc),
+			BusinessRisk:    "Without the Defender sensor enabled, suspicious pod execution, container escapes and Kubernetes API abuse go undetected.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Defense Evasion", "Initial Access"},
+			MITRETechniques: []string{"T1070", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised pod or caller", Sublabel: "Unmonitored cluster", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Defender AKS sensor off", Sublabel: cloudNames(f, 2, "cluster", "clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "AKS workloads and secrets", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1070", Label: "Operate inside an unmonitored cluster", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Abuse cluster credentials or escape pods", Evidence: fmt.Sprintf("Defender sensor disabled on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"An attacker gains access to a pod or Kubernetes API credential in the cluster.",
+				"Because runtime threat detection is off, lateral movement and container abuse proceed without Defender alerts.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable the Microsoft Defender threat detection sensor on AKS clusters", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.ContainerService/managedClusters/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-AKS-WORKLOAD-IDENTITY"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An AKS cluster disables Entra Workload Identity", "AKS clusters disable Entra Workload Identity")
+		entryID := "entry:cloud:azure-aks-workload-id"
+		vulnID := "vuln:cloud:az-aks-workload-id"
+		crownID := "crown:cloud:azure-aks-workload-id"
+		step := "OIDC issuer or Entra Workload Identity is disabled on one or more AKS clusters."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("OIDC issuer or Entra Workload Identity is disabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("OIDC issuer or Entra Workload Identity is disabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-WORKLOAD-ID",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Azure secrets and APIs accessed by AKS workloads",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Pods on %s must fall back to static secrets or broad node identities.", names), svc),
+			BusinessRisk:    "Without federated Workload Identity, static service principal secrets or over-privileged node identities can be stolen from pods.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Initial Access"},
+			MITRETechniques: []string{"T1552", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised pod", Sublabel: "Static credential exposure", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Workload Identity disabled", Sublabel: cloudNames(f, 2, "cluster", "clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Azure APIs and Key Vaults", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Read static secrets or node identity tokens", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Authenticate to Azure APIs from stolen credentials", Evidence: fmt.Sprintf("Workload Identity disabled on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"Workloads store long-lived Azure client secrets in Kubernetes secrets or share broad node identities.",
+				"An attacker who reads pod environment variables or secrets reuses those credentials outside the cluster.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable OIDC issuer and Entra Workload Identity on AKS clusters", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.ContainerService/managedClusters/write\", \"Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/write\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	fSignalR, hasSignalR := failed["AZ-SIGNALR-AUTH"]
+	fPubSub, hasPubSub := failed["AZ-WEBPUBSUB-AUTH"]
+	if hasSignalR || hasPubSub {
+		var actions []RemediationAction
+		var active []cloud.Finding
+		var steps []string
+		var gaps []string
+		blast := 0
+		if hasSignalR {
+			active = append(active, fSignalR)
+			blast += maxInt(cloudCount(fSignalR), 1)
+			names := cloudNames(fSignalR, 3, "SignalR service", "SignalR services")
+			steps = append(steps, fmt.Sprintf("Local access keys are enabled on %s.", names))
+			gaps = append(gaps, cloudGapPhrase(fSignalR.Problem))
+			actions = append(actions, cloudAction(cloud.Azure, fSignalR, "Disable local access keys on Azure SignalR services", "cloud_config", "E8-MFA / ISM-1508"))
+		}
+		if hasPubSub {
+			active = append(active, fPubSub)
+			blast += maxInt(cloudCount(fPubSub), 1)
+			names := cloudNames(fPubSub, 3, "Web PubSub service", "Web PubSub services")
+			steps = append(steps, fmt.Sprintf("Local access keys are enabled on %s.", names))
+			gaps = append(gaps, cloudGapPhrase(fPubSub.Problem))
+			actions = append(actions, cloudAction(cloud.Azure, fPubSub, "Disable local access keys on Azure Web PubSub services", "cloud_config", "E8-MFA / ISM-1508"))
+		}
+		score := 74
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:cloud:azure-signalr-auth"
+		vulnID := "vuln:cloud:az-signalr-auth"
+		crownID := "crown:cloud:azure-signalr-auth"
+		steps = append(steps,
+			"An attacker obtains a shared access key from application configuration, source code or logs.",
+			"They connect outside Entra ID to intercept real-time messages or send forged hub events.",
+		)
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SIGNALR-AUTH",
+			Title:           "Azure real-time messaging services allow local access keys",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Real-time application hubs and client messages",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("In Azure, %s.", andList(gaps)), svc),
+			BusinessRisk:    "Shared SignalR and Web PubSub keys bypass Entra ID authentication, letting holders join hubs or broadcast forged events until rotated.",
+			BlastRadius:     blast,
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, active, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked messaging key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local access keys enabled", Sublabel: countOf(len(active), "service type", "service types"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Real-time hubs and events", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a shared hub access key", Evidence: andList(gaps), Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Listen to or inject real-time messages", Evidence: fmt.Sprintf("Local keys enabled across %s", countOf(len(active), "service type", "service types")), Exploitability: 0.74},
+			},
+			Steps:         steps,
+			BreakTheChain: actions,
+			DefenderKQL:   "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.SignalRService/SignalR/listKeys\", \"Microsoft.SignalRService/webPubSub/listKeys\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-BOT-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Bot service", "Bot services")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Bot service allows local key authentication", "Azure Bot services allow local key authentication")
+		entryID := "entry:cloud:azure-bot-auth"
+		vulnID := "vuln:cloud:az-bot-auth"
+		crownID := "crown:cloud:azure-bot-auth"
+		step := "Local key authentication is enabled on one or more Azure Bot services."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local key authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local key authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-BOT-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Bot conversations, connected channels and backend integrations",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Local subscription keys bypass Entra ID on %s.", names), svc),
+			BusinessRisk:    "A leaked Bot service key or Direct Line secret lets attackers impersonate the bot or read user conversations without Entra ID controls.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked bot key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local bot keys enabled", Sublabel: cloudNames(f, 2, "bot", "bots"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Bot channels and messages", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a local bot key", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read or forge bot channel messages", Evidence: fmt.Sprintf("Local key authentication enabled on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker recovers a local Bot service key or channel secret from scripts, logs or app settings.",
+				"They call bot endpoints without Entra ID sign-in or conditional access policies.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local key authentication on Azure Bot services", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.BotService/botServices/channels/listChannelWithKeys\", \"Microsoft.BotService/botServices/write\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-ACS-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Communication Services resource", "Communication Services resources")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Communication Services resource allows local keys", "Azure Communication Services resources allow local keys")
+		entryID := "entry:cloud:azure-acs-auth"
+		vulnID := "vuln:cloud:az-acs-auth"
+		crownID := "crown:cloud:azure-acs-auth"
+		step := "Local key authentication is enabled on one or more Azure Communication Services resources."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local key authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local key authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-ACS-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Messaging, email and voice communications",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Connection strings and local keys bypass Entra ID on %s.", names), svc),
+			BusinessRisk:    "A leaked Communication Services key lets attackers send spoofed emails, SMS messages or access call and chat traffic outside Entra ID.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked ACS key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local ACS keys enabled", Sublabel: cloudNames(f, 2, "resource", "resources"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Email, SMS and chat channels", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a leaked connection string", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Send messages or inspect communication data", Evidence: fmt.Sprintf("Local key authentication enabled on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker steals an Azure Communication Services access key or connection string.",
+				"They send messages or access communication channels without Entra ID RBAC or MFA.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local key authentication on Azure Communication Services", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Communication/communicationServices/listKeys\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 
