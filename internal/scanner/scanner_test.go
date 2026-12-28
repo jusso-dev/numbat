@@ -577,3 +577,20 @@ func TestLANMetadataMergesBannerAndNoPassword(t *testing.T) {
 		t.Fatalf("expected nil metadata when neither applies, got %+v", empty)
 	}
 }
+
+func TestWinRMHTTPSPortParity(t *testing.T) {
+	if !slices.Contains(externalPorts, 5986) {
+		t.Fatal("externalPorts is missing port 5986")
+	}
+	ext, ok := exposedServices[5986]
+	if !ok || ext.severity == "" || ext.fix == "" {
+		t.Fatalf("exposedServices[5986] incomplete: %+v (ok=%v)", ext, ok)
+	}
+	if !slices.Contains(lanPorts, 5986) {
+		t.Fatal("lanPorts is missing port 5986")
+	}
+	lan, ok := lanServices[5986]
+	if !ok || lan.severity == "" || lan.fix == "" {
+		t.Fatalf("lanServices[5986] incomplete: %+v (ok=%v)", lan, ok)
+	}
+}

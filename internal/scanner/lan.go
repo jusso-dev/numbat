@@ -26,7 +26,7 @@ type LANOptions struct {
 // maxHosts keeps one scan to a /24, so it finishes quickly and does not flood a network.
 const maxHosts = 256
 
-var lanPorts = []int{21, 22, 23, 80, 135, 139, 443, 445, 1433, 2375, 3306, 3389, 5432, 5900, 5985, 6379, 8080, 9100, 9200, 11211, 27017}
+var lanPorts = []int{21, 22, 23, 80, 135, 139, 443, 445, 1433, 2375, 3306, 3389, 5432, 5900, 5985, 5986, 6379, 8080, 9100, 9200, 11211, 27017}
 
 var lanServices = map[int]service{
 	21:   {"FTP is on", "medium", "FTP sends passwords and files without encryption.", "Turn it off, or replace it with SFTP."},
@@ -39,6 +39,7 @@ var lanServices = map[int]service{
 	5432: {"PostgreSQL can be reached", "medium", "Any machine on this network can try passwords against it.", "Only let the applications that use it connect."},
 	5900: {"VNC remote control is on", "high", "VNC often has a weak password or none, and gives full control of the screen.", "Turn it off."},
 	5985: {"Windows remote management is on (WinRM)", "medium", "An attacker with one password can use it to run commands from another machine.", "Only let administrators' machines connect."},
+	5986: {"Windows remote management is on (WinRM HTTPS)", "medium", "An attacker with one password can use it to run commands from another machine.", "Only let administrators' machines connect."},
 
 	2375:  {"Docker can be reached without encryption", "high", "Whoever can use this port controls the server.", "Turn it off, or require certificates."},
 	6379:  {"Redis can be reached", "medium", "Any machine on this network can try passwords against it.", "Only let the applications that use it connect."},

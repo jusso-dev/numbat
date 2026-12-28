@@ -55,6 +55,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"entraPolicySummary":        entraPolicySummary,
 	"adminConsentSummary":       adminConsentSummary,
 	"appManagementSummary":      appManagementSummary,
+	"appCertificateSummary":     appCertificateSummary,
 	"deviceRegistrationSummary": deviceRegistrationSummary,
 	"crossTenantSummary":        crossTenantSummary,
 	"weakMethodSummary":         weakMethodSummary,
@@ -269,6 +270,25 @@ func appManagementSummary(a m365.AppManagementSummary) string {
 		return "enabled, unrecognised settings"
 	}
 	return "enabled without secret restrictions"
+}
+
+func appCertificateSummary(a m365.AppManagementSummary) string {
+	if a.IsEnabled == nil {
+		return notReported
+	}
+	if !*a.IsEnabled {
+		return "disabled"
+	}
+	if !a.KeyRestrictionsKnown {
+		return "enabled, certificate restrictions not reported"
+	}
+	if a.KeyLifetimeCapped {
+		return fmt.Sprintf("certificates limited to %s", a.MaxKeyLifetime)
+	}
+	if a.KeyPolicyUnclear {
+		return "enabled, unrecognised certificate settings"
+	}
+	return "enabled without certificate restrictions"
 }
 
 func deviceRegistrationSummary(d m365.DeviceRegistrationSummary) string {

@@ -555,7 +555,7 @@ const TEMPLATE_STATUS: Record<ConditionalAccessTemplate['status_in_tenant'], { l
 export function Identity({ snap, templates }: { snap: M365Snapshot; templates: ConditionalAccessTemplate[] }) {
   const mfa = snap.entra_mfa
   const weak = mfa.users.filter((u) => !u.is_phishing_resistant && (u.is_admin || !u.is_mfa_registered || u.methods.every((m) => ['mobilePhone', 'email'].includes(m))))
-  const apps = (snap.service_principals ?? []).filter((a) => a.credential_type === 'client_secret')
+  const apps = (snap.service_principals ?? []).filter((a) => a.credential_type === 'client_secret' || a.credential_type === 'certificate')
   const entraPolicy = snap.entra_policy
   const authMethods = snap.auth_methods
   const [problem, setProblem] = useState('')
@@ -607,22 +607,23 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
         )}
       </Section>
 
-      <Section title="Apps with a secret" about="A secret works for anyone who finds it, without MFA. A managed identity has none to find.">
+      <Section title="Apps with secrets or certificates" about="A client secret or certificate works for anyone who obtains it, without MFA. Use a managed identity or workload identity federation where possible.">
         {!isCovered(snap.coverage, 'app_credentials') ? <NotRead coverage={snap.coverage} area="app_credentials" /> : apps.length === 0 ? (
-          <p className="mt-2 text-sm text-ink-2">No app with wide permissions uses a secret.</p>
+          <p className="mt-2 text-sm text-ink-2">No app with wide permissions uses a client secret or certificate.</p>
         ) : (
-          <Table head={['App', 'What it can do', 'Age of the secret', 'Owner']}>
+          <Table head={['App', 'Credential', 'What it can do', 'Age', 'Owner']}>
             {apps.map((a) => (
-              <tr key={a.app_id}>
+              <tr key={`${a.app_id}:${a.credential_type}`}>
                 <td>
                   <span className="text-ink">{a.display_name}</span>
                   <span className="block break-all text-xs text-muted">{a.app_id}</span>
                 </td>
+                <td data-label="Credential">{a.credential_type === 'certificate' ? 'Certificate' : 'Client secret'}</td>
                 <td data-label="Can">
                   {a.tier0_escalation && <span className={`block ${bad}`}>Can take over the tenant</span>}
                   <span className="break-words">{a.high_privilege_permissions.join(', ')}</span>
                 </td>
-                <td data-label="Age of the secret">
+                <td data-label="Age">
                   <span>
                     {a.secret_age_unknown ? <span className={warn}>Unknown</span> : plural(a.secret_age_days, 'day')}
                     {a.max_secret_lifetime_days != null && a.max_secret_lifetime_days > 365 && ` (lifetime ${plural(a.max_secret_lifetime_days, 'day')})`}

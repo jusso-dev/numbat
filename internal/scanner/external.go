@@ -29,7 +29,7 @@ type ExternalOptions struct {
 }
 
 // externalPorts are services that should not face the internet, and the web and mail ports that may.
-var externalPorts = []int{21, 22, 23, 25, 80, 443, 445, 1433, 2375, 3306, 3389, 5432, 5900, 5985, 6379, 8080, 8443, 9200, 11211, 27017}
+var externalPorts = []int{21, 22, 23, 25, 80, 443, 445, 1433, 2375, 3306, 3389, 5432, 5900, 5985, 5986, 6379, 8080, 8443, 9200, 11211, 27017}
 
 type service struct {
 	name, severity, why, fix string
@@ -49,6 +49,7 @@ var exposedServices = map[int]service{
 	5432:  {"PostgreSQL", "critical", privateData, "Block port 5432 at the firewall. In Azure, use a private endpoint."},
 	5900:  {"VNC remote control", "critical", "VNC often has a weak password or none, and gives full control of the screen.", "Close it now."},
 	5985:  {"Windows remote management (WinRM)", "high", "This service runs commands on the server for anyone with a password.", "Close it to the internet."},
+	5986:  {"Windows remote management (WinRM HTTPS)", "high", "This service runs commands on the server for anyone with a password.", "Close it to the internet."},
 	6379:  {"Redis", "critical", privateData + " Redis often has no password.", "Block port 6379 at the firewall, and set a password."},
 	9200:  {"Elasticsearch", "critical", privateData, "Block port 9200 at the firewall, and turn on sign-in."},
 	11211: {"Memcached", "high", privateData, "Block port 11211 at the firewall."},

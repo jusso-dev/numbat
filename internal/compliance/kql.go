@@ -55,21 +55,22 @@ func (e *Engine) BuildKQLHuntingPack(ctx context.Context) ([]KQLHuntingQuery, er
 	}
 	sort.Strings(exposedHosts)
 
-	standingAdmins := []string{}
-	tier0SPNs := []string{}
+	standingAdminSet := map[string]bool{}
+	tier0SPNSet := map[string]bool{}
 	if m365Snap != nil {
 		for _, a := range m365Snap.PrivilegedIdentity.Assignments {
 			if a.AssignmentType == "permanent" && !a.IsBreakGlass {
-				standingAdmins = append(standingAdmins, a.PrincipalName)
+				standingAdminSet[a.PrincipalName] = true
 			}
 		}
 		for _, sp := range m365Snap.ServicePrincipals {
-			if sp.Tier0Escalation || sp.CredentialType == "client_secret" {
-				tier0SPNs = append(tier0SPNs, sp.DisplayName)
+			if sp.Tier0Escalation || sp.CredentialType == "client_secret" || sp.CredentialType == "certificate" {
+				tier0SPNSet[sp.DisplayName] = true
 			}
 		}
 	}
-	sort.Strings(tier0SPNs)
+	standingAdmins := sortedKeys(standingAdminSet)
+	tier0SPNs := sortedKeys(tier0SPNSet)
 
 	dbSocketHosts := []string{}
 	hwOrAdminHosts := []string{}
@@ -137,8 +138,8 @@ SigninLogs
 | project TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, IPAddress, ResultType, AuthenticationRequirement, AuthenticationDetails
 | order by TimeGenerated desc`, quoteList(standingAdmins))
 
-	q4 := fmt.Sprintf(`// Numbat: Apps with powerful secrets, and where they sign in from
-// A new address can mean that someone has found the secret.
+	q4 := fmt.Sprintf(`// Numbat: Apps with powerful secrets or certificates, and where they sign in from
+// A new address can mean that someone has obtained the secret or certificate.
 let RiskyApps = dynamic([%s]);
 AADServicePrincipalSignInLogs
 | where TimeGenerated > ago(30d)
@@ -384,7 +385,7 @@ SigninLogs
 			ID:          "KQL-ENTRA-SPN-SECRETS",
 			Title:       "Apps with powerful secrets, and where they sign in from",
 			Target:      "Microsoft Sentinel",
-			Description: "A new address can mean that someone has found the secret.",
+			Description: "A new address can mean that someone has obtained the app secret or certificate.",
 			KQL:         q4,
 		},
 		{

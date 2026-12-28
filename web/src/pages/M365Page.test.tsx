@@ -148,6 +148,70 @@ describe('M365Page', () => {
     expect(within(boundaryRow).queryByText(/lifetime/)).not.toBeInTheDocument()
   })
 
+  it('shows certificate-authenticated apps alongside secrets and excludes managed identities', async () => {
+    const snap = snapshot({
+      service_principals: [
+        {
+          app_id: 'app-dual',
+          display_name: 'Dual Cred Sync',
+          credential_type: 'client_secret',
+          secret_age_days: 120,
+          max_secret_lifetime_days: 730,
+          high_privilege_permissions: ['Application.ReadWrite.All'],
+          tier0_escalation: true,
+          owner_email: 'ops@example.org',
+          risk_summary: 'Secret credential.',
+        },
+        {
+          app_id: 'app-dual',
+          display_name: 'Dual Cred Sync',
+          credential_type: 'certificate',
+          secret_age_days: 400,
+          max_secret_lifetime_days: 730,
+          high_privilege_permissions: ['Application.ReadWrite.All'],
+          tier0_escalation: true,
+          owner_email: 'ops@example.org',
+          risk_summary: 'Certificate credential.',
+        },
+        {
+          app_id: 'app-cert-only',
+          display_name: 'Payroll Cert App',
+          credential_type: 'certificate',
+          secret_age_days: 45,
+          high_privilege_permissions: ['Directory.ReadWrite.All'],
+          tier0_escalation: false,
+          owner_email: 'payroll@example.org',
+          risk_summary: 'Certificate only.',
+        },
+        {
+          app_id: 'app-mi',
+          display_name: 'Managed Collector',
+          credential_type: 'managed_identity',
+          secret_age_days: 0,
+          high_privilege_permissions: ['Policy.Read.All'],
+          tier0_escalation: false,
+          owner_email: 'sec@example.org',
+          risk_summary: 'Managed identity.',
+        },
+      ],
+    })
+    show(snap)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+
+    expect(screen.getByRole('heading', { name: 'Apps with secrets or certificates' })).toBeInTheDocument()
+    const dualRows = screen.getAllByRole('row', { name: /Dual Cred Sync/ })
+    expect(dualRows).toHaveLength(2)
+    expect(within(dualRows[0]).getByRole('cell', { name: 'Client secret' })).toBeInTheDocument()
+    expect(within(dualRows[0]).getByRole('cell', { name: '120 days (lifetime 730 days)' })).toBeInTheDocument()
+    expect(within(dualRows[1]).getByRole('cell', { name: 'Certificate' })).toBeInTheDocument()
+    expect(within(dualRows[1]).getByRole('cell', { name: '400 days (lifetime 730 days)' })).toBeInTheDocument()
+
+    const certRow = screen.getByRole('row', { name: /Payroll Cert App/ })
+    expect(within(certRow).getByRole('cell', { name: 'Certificate' })).toBeInTheDocument()
+    expect(within(certRow).getByRole('cell', { name: '45 days' })).toBeInTheDocument()
+    expect(screen.queryByText('Managed Collector')).not.toBeInTheDocument()
+  })
+
   it('surfaces Entra ID authorisation policy and SMS/Voice authentication methods', async () => {
     const snap = snapshot()
     show({

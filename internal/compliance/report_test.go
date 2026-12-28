@@ -358,7 +358,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		Defender:           m365.DefenderSummary{DeviceSecureScore: 61, OnboardedDevices: 12, ImpairedSensors: 2, InactiveSensors: 1, UnknownSensors: 3, ActiveAlerts: 4, UnknownSeverityAlerts: 2},
 		EntraPolicy:        m365.EntraPolicySummary{AllowedToCreateApps: &no, AllowedToCreateTenants: &no, AllowedToCreateSecurityGroups: &no, BlockMsolPowerShell: &yes, AllowedToReadBitlockerKeysForOwnedDevice: &no, AllowEmailVerifiedUsersToJoinOrganization: &no, AllowedToSignUpEmailBasedSubscriptions: &no, PermissionGrantPoliciesKnown: true, GuestUserRoleID: "2af84b1e-32c8-42b7-82bc-daa82404023b", AllowInvitesFrom: "adminsAndGuestInviters"},
 		AdminConsent:       m365.AdminConsentSummary{IsEnabled: &yes, ReviewersKnown: true, ReviewerCount: 2},
-		AppManagement:      m365.AppManagementSummary{IsEnabled: &yes, RestrictionsKnown: true, PasswordLifetimeCapped: true, MaxPasswordLifetime: "P180D", MaxPasswordLifetimeDays: 180},
+		AppManagement:      m365.AppManagementSummary{IsEnabled: &yes, RestrictionsKnown: true, PasswordLifetimeCapped: true, MaxPasswordLifetime: "P180D", MaxPasswordLifetimeDays: 180, KeyRestrictionsKnown: true, KeyLifetimeCapped: true, MaxKeyLifetime: "P365D", MaxKeyLifetimeDays: 365},
 		DeviceRegistration: m365.DeviceRegistrationSummary{MultiFactorAuthConfiguration: "required", LocalAdminPasswordEnabled: &yes},
 		CrossTenant:        m365.CrossTenantSummary{IsServiceDefault: &no, B2BInboundUsersAccessType: "blocked", B2BInboundAllUsersTarget: &yes, B2BDirectInboundUsersAccessType: "blocked", B2BDirectInboundAllUsersTarget: &yes, InboundTrustMFAAccepted: &no, InboundTrustCompliantDeviceAccepted: &no, InboundTrustHybridDeviceAccepted: &no},
 		AuthMethods:        m365.AuthMethodsSummary{PolicyMigrationState: "migrationComplete", SMSEnabledAllUsers: &yes, VoiceEnabledAllUsers: &no, AuthenticatorState: "enabled", AuthenticatorAppContext: &yes, AuthenticatorLocationContext: &yes},
@@ -382,6 +382,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		"App registration: users cannot register apps. User consent: disabled. Guest role: restricted guest. Guest invitations: adminsAndGuestInviters. Tenant creation: users cannot create tenants. MSOL PowerShell: blocked. BitLocker recovery keys: blocked. Self-service sign-up: blocked. Security groups: users cannot create security groups. Risky app consent: Not reported.",
 		"<td>Admin consent workflow</td><td>enabled with 2 reviewer scopes</td>",
 		"<td>App credential policy</td><td>client secrets limited to P180D</td>",
+		"<td>App certificate policy</td><td>certificates limited to P365D</td>",
 		"<td>Device registration and LAPS</td><td>MFA to join devices: required. Entra LAPS: enabled. Local admin on Entra join: Not reported. Entra join scope: Not reported. Device quota per user: Not reported.</td>",
 		"SMS: on for all users. Voice: not on for all users. Unified policy migration: complete. Authenticator context: enabled for all users. FIDO2/passkeys: Not reported. Email OTP: Not reported. Registration campaign: Not reported.",
 		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: blocked for unlisted external organisations. Inbound direct connect: blocked for unlisted external organisations. Inbound trust: not trusted for unlisted external organisations.</td>",
@@ -402,6 +403,19 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		t.Errorf("intuneHealthSummary should omit zero jailbreak counts, got %q", got)
 	}
 
+	if got := appCertificateSummary(m365.AppManagementSummary{IsEnabled: &no}); got != "disabled" {
+		t.Errorf("appCertificateSummary disabled: got %q", got)
+	}
+	if got := appCertificateSummary(m365.AppManagementSummary{IsEnabled: &yes}); got != "enabled, certificate restrictions not reported" {
+		t.Errorf("appCertificateSummary unknown restrictions: got %q", got)
+	}
+	if got := appCertificateSummary(m365.AppManagementSummary{IsEnabled: &yes, KeyRestrictionsKnown: true, KeyPolicyUnclear: true}); got != "enabled, unrecognised certificate settings" {
+		t.Errorf("appCertificateSummary unclear: got %q", got)
+	}
+	if got := appCertificateSummary(m365.AppManagementSummary{IsEnabled: &yes, KeyRestrictionsKnown: true}); got != "enabled without certificate restrictions" {
+		t.Errorf("appCertificateSummary uncapped: got %q", got)
+	}
+
 	// Fields that Microsoft did not return are not reported, and never shown as safe.
 	b.M365.EntraPolicy = m365.EntraPolicySummary{}
 	b.M365.AdminConsent = m365.AdminConsentSummary{}
@@ -415,6 +429,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		"App registration: Not reported. User consent: Not reported. Guest role: Not reported. Guest invitations: Not reported. Tenant creation: Not reported. MSOL PowerShell: Not reported. BitLocker recovery keys: Not reported. Self-service sign-up: Not reported. Security groups: Not reported. Risky app consent: Not reported.",
 		"<td>Admin consent workflow</td><td>Not reported</td>",
 		"<td>App credential policy</td><td>Not reported</td>",
+		"<td>App certificate policy</td><td>Not reported</td>",
 		"<td>Device registration and LAPS</td><td>MFA to join devices: Not reported. Entra LAPS: Not reported. Local admin on Entra join: Not reported. Entra join scope: Not reported. Device quota per user: Not reported.</td>",
 		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: Not reported. Inbound direct connect: Not reported. Inbound trust: Not reported.</td>",
 		"SMS: Not reported. Voice: Not reported. Unified policy migration: Not reported. Authenticator context: Not reported. FIDO2/passkeys: Not reported. Email OTP: Not reported. Registration campaign: Not reported.",
@@ -435,7 +450,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	// What was not read is not checked, never 0 and never fine.
 	b.M365.Coverage = coveredAreas()
 	page, _ = RenderReportHTML(b)
-	for _, row := range []string{"Intune device health", "Defender sensors", "Active High and Critical Defender alerts", "Entra ID tenant policies", "Admin consent workflow", "App credential policy", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive"} {
+	for _, row := range []string{"Intune device health", "Defender sensors", "Active High and Critical Defender alerts", "Entra ID tenant policies", "Admin consent workflow", "App credential policy", "App certificate policy", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive"} {
 		if !strings.Contains(string(page), "<td>"+row+"</td><td>Not checked</td>") {
 			t.Errorf("%s should be not checked", row)
 		}
@@ -448,7 +463,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	b.M365.Coverage = coveredAreas(m365.AreaIntune, m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint)
 	b.Audience = "board"
 	page, _ = RenderReportHTML(b)
-	for _, absent := range []string{"Intune device health", "Defender Secure Score for Devices", "Defender sensors", "Defender alerts", "Entra ID tenant policies", "Admin consent workflow", "App credential policy", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive", "Microsoft 365 checks", "M365-PASS"} {
+	for _, absent := range []string{"Intune device health", "Defender Secure Score for Devices", "Defender sensors", "Defender alerts", "Entra ID tenant policies", "Admin consent workflow", "App credential policy", "App certificate policy", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive", "Microsoft 365 checks", "M365-PASS"} {
 		if strings.Contains(string(page), absent) {
 			t.Errorf("the board report has %q", absent)
 		}
