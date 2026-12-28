@@ -99,6 +99,9 @@ var (
 	appConfigNetwork = Check{ID: "AZ-APPCONFIG-NETWORK", Service: Azure, Area: "Secrets", Severity: "medium", Title: "App Configuration stores have no public address", Problem: "App Configuration stores allow public network access",
 		Why: "Public endpoints expose application configuration data to anyone holding a leaked key or token.",
 		Fix: "Use private endpoints on the App Configuration store, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/azure-app-configuration/concept-private-endpoint"}
+	appConfigPurge = Check{ID: "AZ-APPCONFIG-PURGE", Service: Azure, Area: "Secrets", Severity: "medium", Title: "App Configuration stores enable purge protection", Problem: "App Configuration stores allow deleted stores to be permanently purged immediately",
+		Why: "Without purge protection, an attacker or mistaken operator can permanently wipe configuration stores during the soft-delete retention window.",
+		Fix: "Set enablePurgeProtection to true on the App Configuration store.", Learn: "https://learn.microsoft.com/azure/azure-app-configuration/concept-soft-delete"}
 
 	backupSoftDelete = Check{ID: "AZ-BACKUP-SOFTDELETE", Service: Azure, Area: "Backups", Severity: "high", Title: "Recovery Services vaults keep soft delete turned on", Problem: "Recovery Services vaults have soft delete turned off",
 		Why: "If soft delete is off, an attacker with vault access can delete recovery points straight away and block ransomware recovery.",
@@ -278,6 +281,9 @@ var (
 	kustoNetwork = Check{ID: "AZ-KUSTO-NETWORK", Service: Azure, Area: "Data", Severity: "medium", Title: "Data Explorer clusters have no public address", Problem: "Data Explorer clusters allow public network access",
 		Why: "Public cluster endpoints expose query and ingestion APIs to callers from anywhere on the internet.",
 		Fix: "Connect clients through private endpoints on the Azure Data Explorer cluster, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/data-explorer/security-network-private-endpoint"}
+	kustoOutbound = Check{ID: "AZ-KUSTO-OUTBOUND", Service: Azure, Area: "Data", Severity: "medium", Title: "Data Explorer clusters restrict outbound network access", Problem: "Data Explorer clusters allow unrestricted outbound network access",
+		Why: "Unrestricted egress lets compromised queries or external table plugins send analytics data to arbitrary external hosts.",
+		Fix: "Set restrictOutboundNetworkAccess to Enabled on the Azure Data Explorer cluster and allow only required outbound destinations.", Learn: "https://learn.microsoft.com/azure/data-explorer/restrict-outbound-network-access"}
 	purviewNetwork = Check{ID: "AZ-PURVIEW-NETWORK", Service: Azure, Area: "Data", Severity: "medium", Title: "Purview accounts and managed resources have no public address", Problem: "Purview accounts or managed resources allow public network access",
 		Why: "Public Purview endpoints and managed storage or Event Hubs expose data governance metadata and ingestion paths to the internet.",
 		Fix: "Use private endpoints for the Purview account and its managed resources, then set publicNetworkAccess and managedResourcesPublicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/purview/catalog-private-link"}
@@ -444,6 +450,9 @@ var (
 	aksNodePublicIP = Check{ID: "AZ-AKS-NODE-PUBLIC-IP", Service: Azure, Area: "Containers", Severity: "high", Title: "AKS node pools do not assign public IP addresses to nodes", Problem: "AKS node pools assign public IP addresses directly to cluster nodes",
 		Why: "Giving cluster nodes direct public IP addresses exposes underlying virtual machines to internet scanning and bypasses private ingress controls.",
 		Fix: "Disable enableNodePublicIP on AKS agent pools and route inbound traffic through a load balancer, Application Gateway or private ingress.", Learn: "https://learn.microsoft.com/azure/aks/use-multiple-node-pools"}
+	aksHTTPRouting = Check{ID: "AZ-AKS-HTTP-ROUTING", Service: Azure, Area: "Containers", Severity: "high", Title: "AKS clusters disable the legacy HTTP application routing add-on", Problem: "AKS clusters enable the legacy HTTP application routing add-on",
+		Why: "The retired HTTP application routing add-on automatically creates public DNS records and exposes ingress routes to the internet without modern WAF or TLS controls.",
+		Fix: "Disable addonProfiles.httpApplicationRouting on the AKS cluster and migrate ingress to Application Gateway for Containers or a hardened ingress controller.", Learn: "https://learn.microsoft.com/azure/aks/http-application-routing"}
 
 	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps, API Management and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",

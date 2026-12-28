@@ -84,7 +84,7 @@ var azureAreas = []azureArea{
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
 		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess), exportPolicy = tostring(properties.policies.exportPolicy.status)"},
 	{"AKS clusters", "resources | where type =~ 'microsoft.containerservice/managedclusters' | project " + thisResource +
-		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges, disableRunCommand = properties.apiServerAccessProfile.disableRunCommand, agentPools = properties.agentPoolProfiles, hasAgentPools = isnotnull(properties.agentPoolProfiles), netPolicy = tostring(properties.networkProfile.networkPolicy), azurePolicy = properties.addonProfiles.azurepolicy.enabled, aadManaged = properties.aadProfile.managed, azureRBAC = properties.aadProfile.enableAzureRBAC, upgradeChannel = tostring(properties.autoUpgradeProfile.upgradeChannel), oidcEnabled = properties.oidcIssuerProfile.enabled, workloadIdentity = properties.securityProfile.workloadIdentity.enabled, defenderSensor = properties.securityProfile.defender.securityMonitoring.enabled"},
+		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges, disableRunCommand = properties.apiServerAccessProfile.disableRunCommand, agentPools = properties.agentPoolProfiles, hasAgentPools = isnotnull(properties.agentPoolProfiles), netPolicy = tostring(properties.networkProfile.networkPolicy), azurePolicy = properties.addonProfiles.azurepolicy.enabled, httpRouting = properties.addonProfiles.httpApplicationRouting.enabled, hasAddonProfiles = isnotnull(properties.addonProfiles), aadManaged = properties.aadProfile.managed, azureRBAC = properties.aadProfile.enableAzureRBAC, upgradeChannel = tostring(properties.autoUpgradeProfile.upgradeChannel), oidcEnabled = properties.oidcIssuerProfile.enabled, workloadIdentity = properties.securityProfile.workloadIdentity.enabled, defenderSensor = properties.securityProfile.defender.securityMonitoring.enabled"},
 	{"Container Apps", "resources | where type =~ 'microsoft.app/containerapps' | project " + thisResource +
 		", hasIngress = isnotnull(properties.configuration.ingress), allowInsecure = properties.configuration.ingress.allowInsecure"},
 	{"Container Apps environments", "resources | where type =~ 'microsoft.app/managedenvironments' | project " + thisResource +
@@ -104,7 +104,7 @@ var azureAreas = []azureArea{
 	{"AI Search services", "resources | where type =~ 'microsoft.search/searchservices' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
 	{"App Configuration stores", "resources | where type =~ 'microsoft.appconfiguration/configurationstores' | project " + thisResource +
-		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
+		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess), purge = properties.enablePurgeProtection"},
 	{"Data Factories", "resources | where type =~ 'microsoft.datafactory/factories' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess)"},
 	{"Machine Learning workspaces", "resources | where type =~ 'microsoft.machinelearningservices/workspaces' | project " + thisResource +
@@ -134,7 +134,7 @@ var azureAreas = []azureArea{
 	{"Databricks workspaces", "resources | where type =~ 'microsoft.databricks/workspaces' | project " + thisResource +
 		", noPublicIP = properties.parameters.enableNoPublicIp.value, network = tostring(properties.publicNetworkAccess)"},
 	{"Data Explorer clusters", "resources | where type =~ 'microsoft.kusto/clusters' | project " + thisResource +
-		", diskEncryption = properties.enableDiskEncryption, network = tostring(properties.publicNetworkAccess)"},
+		", diskEncryption = properties.enableDiskEncryption, network = tostring(properties.publicNetworkAccess), restrictOutbound = tostring(properties.restrictOutboundNetworkAccess)"},
 	{"Purview accounts", "resources | where type =~ 'microsoft.purview/accounts' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), managedNetwork = tostring(properties.managedResourcesPublicNetworkAccess)"},
 	{"role assignments", "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | extend role = tolower(tostring(split(tostring(properties.roleDefinitionId), '/')[-1]))" +
@@ -193,6 +193,8 @@ type azureRow struct {
 	DisableLocalAuth     *bool                        `json:"disableLocalAuth"`
 	DisableMetaWrite     *bool                        `json:"disableMetaWrite"`
 	AzurePolicy          *bool                        `json:"azurePolicy"`
+	HTTPRouting          *bool                        `json:"httpRouting"`
+	HasAddonProfiles     *bool                        `json:"hasAddonProfiles"`
 	DataAccessAuthMode   string                       `json:"dataAccessAuthMode"`
 	AADManaged           *bool                        `json:"aadManaged"`
 	AzureRBAC            *bool                        `json:"azureRBAC"`
@@ -1035,6 +1037,15 @@ func (d *azureData) findings() []Finding {
 			}
 			return good, Resource{}
 		}),
+		look(aksHTTPRouting, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			if r.HTTPRouting != nil && *r.HTTPRouting {
+				return wrong, d.at(r, "HTTP application routing add-on is enabled")
+			}
+			if (r.HTTPRouting != nil && !*r.HTTPRouting) || (r.HasAddonProfiles != nil && *r.HasAddonProfiles) {
+				return good, Resource{}
+			}
+			return unsure, d.at(r, "Add-on profiles were not returned")
+		}),
 		look(webHTTPS, "web app", "web apps", func(r azureRow) (verdict, Resource) { return d.must(r.HTTPS, true, unsure, r, "") }),
 		look(webTLS, "web app", "web apps", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1"}, r)
@@ -1132,6 +1143,9 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(appConfigNetwork, "App Configuration store", "App Configuration stores", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(appConfigPurge, "App Configuration store", "App Configuration stores", func(r azureRow) (verdict, Resource) {
+			return d.must(r.Purge, true, unsure, r, "Purge protection is disabled")
 		}),
 		look(adfNetwork, "Data Factory", "Data Factories", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
@@ -1232,6 +1246,9 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(kustoNetwork, "Data Explorer cluster", "Data Explorer clusters", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(kustoOutbound, "Data Explorer cluster", "Data Explorer clusters", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.RestrictOutbound, []string{"Enabled"}, []string{"Disabled"}, r)
 		}),
 		look(frontDoorWAF, "Front Door WAF policy", "Front Door WAF policies", func(r azureRow) (verdict, Resource) {
 			state := strings.TrimSpace(r.WAFState)

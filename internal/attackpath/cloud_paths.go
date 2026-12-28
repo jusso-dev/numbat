@@ -4231,6 +4231,156 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-AKS-HTTP-ROUTING"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An AKS cluster enables the legacy HTTP application routing add-on", "AKS clusters enable the legacy HTTP application routing add-on")
+		entryID := "entry:cloud:azure-aks-http-routing"
+		vulnID := "vuln:cloud:az-aks-http-routing"
+		crownID := "crown:cloud:azure-aks-http-routing"
+		step := "One or more AKS clusters enable the retired HTTP application routing add-on."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("The retired HTTP application routing add-on is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("The retired HTTP application routing add-on is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-HTTP-ROUTING",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "AKS ingress services and cluster workloads",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("HTTP application routing exposes ingress DNS entries on %s.", names), svc),
+			BusinessRisk:    "Retired HTTP application routing automatically publishes cluster services to the internet without managed WAF or modern TLS protections.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Discovery"},
+			MITRETechniques: []string{"T1190", "T1046"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Public DNS and ingress", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "HTTP application routing enabled", Sublabel: cloudNames(f, 2, "AKS cluster", "AKS clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "AKS workloads and services", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1190", Label: "Discover auto-published ingress hostnames", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1046", Label: "Reach cluster workloads without WAF controls", Evidence: fmt.Sprintf("HTTP application routing enabled on %s", names), Exploitability: 0.78},
+			},
+			Steps: []string{
+				step,
+				"External callers discover auto-published DNS records created by the retired add-on.",
+				"Requests reach cluster services directly without modern WAF filtering or managed TLS enforcement.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable the HTTP application routing add-on on AKS clusters", "cloud_config", "ISM-1416"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.ContainerService/managedClusters/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-APPCONFIG-PURGE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "App Configuration store", "App Configuration stores")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An App Configuration store allows immediate permanent purge", "App Configuration stores allow immediate permanent purge")
+		entryID := "entry:cloud:azure-appconfig-purge"
+		vulnID := "vuln:cloud:az-appconfig-purge"
+		crownID := "crown:cloud:azure-appconfig-purge"
+		step := "Purge protection is turned off on one or more Azure App Configuration stores."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Purge protection is turned off on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Purge protection is turned off on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-APPCONFIG-PURGE",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Application configuration and feature flag state",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Purge protection is turned off on %s, so deleted stores can be wiped permanently.", names), svc),
+			BusinessRisk:    "An attacker or mistaken operator can delete and immediately purge configuration stores, disrupting dependent applications with no soft-delete recovery.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Defense Evasion"},
+			MITRETechniques: []string{"T1078.004", "T1070"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised admin account", Sublabel: "Control plane access", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Purge protection disabled", Sublabel: cloudNames(f, 2, "store", "stores"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "App Configuration stores", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Delete an App Configuration store", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1070", Label: "Purge deleted configuration irreversibly", Evidence: fmt.Sprintf("Purge protection off on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"An attacker with control-plane permissions deletes an App Configuration store.",
+				"Because purge protection is off, they permanently purge the store during the retention window and block recovery.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable purge protection on Azure App Configuration stores", "cloud_config", "ISM-1511"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.AppConfiguration/configurationStores/delete\", \"Microsoft.AppConfiguration/deletedConfigurationStores/purge/action\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-KUSTO-OUTBOUND"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Data Explorer cluster", "Data Explorer clusters")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Data Explorer cluster allows unrestricted outbound access", "Azure Data Explorer clusters allow unrestricted outbound access")
+		entryID := "entry:cloud:azure-kusto-outbound"
+		vulnID := "vuln:cloud:az-kusto-outbound"
+		crownID := "crown:cloud:azure-kusto-outbound"
+		step := "Outbound network access is unrestricted on one or more Azure Data Explorer clusters."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Outbound network access is unrestricted on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Outbound network access is unrestricted on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-KUSTO-OUTBOUND",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Analytics and telemetry data in Azure Data Explorer",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Unrestricted egress is permitted from %s.", names), svc),
+			BusinessRisk:    "An attacker who runs queries or external plugins inside the cluster can exfiltrate analytics and log datasets directly to external endpoints.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised cluster identity", Sublabel: "Query or admin access", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Unrestricted outbound access", Sublabel: cloudNames(f, 2, "cluster", "clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Data Explorer datasets", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Run outbound query or external call", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Exfiltrate data to external hosts", Evidence: fmt.Sprintf("Outbound access unrestricted on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker with query or management rights invokes an external call or export from the cluster.",
+				"Because outbound network access is not restricted, data leaves the cluster to arbitrary external destinations.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Restrict outbound network access on Azure Data Explorer clusters", "cloud_config", "ISM-1181"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Kusto/clusters/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 

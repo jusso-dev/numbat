@@ -1759,6 +1759,56 @@ func TestAzureDatabaseEntraAndVaultRBACAttackPaths(t *testing.T) {
 	assertCloudPathInvariants(t, emptyRes)
 }
 
+func TestAzureAKSHTTPRoutingAppConfigPurgeAndKustoOutboundAttackPaths(t *testing.T) {
+	cases := []struct {
+		id, problem, fix, target, wantID, wantSev, wantEntry string
+	}{
+		{"AZ-AKS-HTTP-ROUTING", "AKS clusters enable the legacy HTTP application routing add-on", "Disable httpApplicationRouting.", "aks-routing-01", "AP-CLOUD-AZURE-AKS-HTTP-ROUTING", "high", "internet"},
+		{"AZ-APPCONFIG-PURGE", "App Configuration stores allow deleted stores to be permanently purged immediately", "Enable purge protection.", "appcs-nopurge-01", "AP-CLOUD-AZURE-APPCONFIG-PURGE", "high", "cloud_identity"},
+		{"AZ-KUSTO-OUTBOUND", "Data Explorer clusters allow unrestricted outbound network access", "Restrict outbound access.", "kusto-egress-01", "AP-CLOUD-AZURE-KUSTO-OUTBOUND", "high", "cloud_identity"},
+	}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, tc := range cases {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: tc.id}, Status: st})
+		}
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	var discFindings []cloud.Finding
+	for _, tc := range cases {
+		discFindings = append(discFindings, failFinding(tc.id, tc.problem, tc.fix, tc.target))
+	}
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.Azure, Name: "Azure", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: discFindings},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != tc.wantSev || p.EntryVector != tc.wantEntry {
+				t.Fatalf("%s: got sev=%s entry=%s, want %s/%s", tc.id, p.Severity, p.EntryVector, tc.wantSev, tc.wantEntry)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", tc.id, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", tc.id, sim.After.TotalPaths)
+			}
+			if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+				t.Fatalf("%s KQL problems: %v", tc.id, probs)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+}
+
 func TestAzureAKSPolicyAppInsightsMapsVaultSoftDeleteAndActivityAlertsAttackPaths(t *testing.T) {
 	cases := []struct {
 		id, problem, fix, target, wantID string

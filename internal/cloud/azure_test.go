@@ -2284,3 +2284,51 @@ func TestAzureAKSRunCommandNodePublicIPAndSynapseExfiltration(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureAKSHTTPRoutingAppConfigPurgeAndKustoOutbound(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.containerservice/managedclusters"] = strings.Join([]string{
+		`{"name":"aks-off","group":"rg1","subscription":"s1","hasAddonProfiles":true,"httpRouting":false}`,
+		`{"name":"aks-empty","group":"rg1","subscription":"s1","hasAddonProfiles":true}`,
+		`{"name":"aks-on","group":"rg1","subscription":"s1","hasAddonProfiles":true,"httpRouting":true}`,
+		`{"name":"aks-unknown","group":"rg1","subscription":"s1","hasAddonProfiles":false}`,
+	}, ",")
+	f.rows["microsoft.appconfiguration/configurationstores"] = strings.Join([]string{
+		`{"name":"appcs-good","group":"rg1","subscription":"s1","purge":true}`,
+		`{"name":"appcs-bad","group":"rg1","subscription":"s1","purge":false}`,
+		`{"name":"appcs-unknown","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.kusto/clusters"] = strings.Join([]string{
+		`{"name":"kusto-good","group":"rg1","subscription":"s1","restrictOutbound":"Enabled"}`,
+		`{"name":"kusto-bad","group":"rg1","subscription":"s1","restrictOutbound":"Disabled"}`,
+		`{"name":"kusto-unknown","group":"rg1","subscription":"s1","restrictOutbound":""}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, aksHTTPRouting.ID); got.Status != Fail || got.WrongTotal != 1 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", aksHTTPRouting.ID, got)
+	}
+	if got := result(t, snap, appConfigPurge.ID); got.Status != Fail || got.WrongTotal != 1 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", appConfigPurge.ID, got)
+	}
+	if got := result(t, snap, kustoOutbound.ID); got.Status != Fail || got.WrongTotal != 1 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", kustoOutbound.ID, got)
+	}
+
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.containerservice/managedclusters"] = http.StatusForbidden
+	fFail.fails["microsoft.appconfiguration/configurationstores"] = http.StatusForbidden
+	fFail.fails["microsoft.kusto/clusters"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{aksHTTPRouting.ID, appConfigPurge.ID, kustoOutbound.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}

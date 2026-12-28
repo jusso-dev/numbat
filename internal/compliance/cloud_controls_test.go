@@ -792,6 +792,7 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 		testCloudFinding("AZ-ACI-PUBLIC", "high", cloud.Pass),
 		testCloudFinding("AZ-SUBNET-NO-NSG", "high", cloud.Pass),
 		testCloudFinding("AZ-AKS-NODE-PUBLIC-IP", "high", cloud.Pass),
+		testCloudFinding("AZ-AKS-HTTP-ROUTING", "high", cloud.Pass),
 	}
 	with := func(id, status string) []cloud.Finding {
 		out := append([]cloud.Finding(nil), allPass...)
@@ -818,9 +819,12 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 		{name: "missing subnet no nsg finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:17]...), allPass[18:]...)...)}, want: StatusNotAssessed},
 		{name: "subnet no nsg not_assessed when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-SUBNET-NO-NSG", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "subnet no nsg fails when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-SUBNET-NO-NSG", cloud.Fail)...)}, want: StatusFail},
-		{name: "missing aks node public ip finding", services: []cloud.Service{testAzureService(true, "", allPass[:18]...)}, want: StatusNotAssessed},
+		{name: "missing aks node public ip finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:18]...), allPass[19:]...)...)}, want: StatusNotAssessed},
 		{name: "aks node public ip not_assessed when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-AKS-NODE-PUBLIC-IP", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "aks node public ip fails when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-AKS-NODE-PUBLIC-IP", cloud.Fail)...)}, want: StatusFail},
+		{name: "missing aks http routing finding", services: []cloud.Service{testAzureService(true, "", allPass[:19]...)}, want: StatusNotAssessed},
+		{name: "aks http routing not_assessed when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-AKS-HTTP-ROUTING", cloud.NotKnown)...)}, want: StatusNotAssessed},
+		{name: "aks http routing fails when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-AKS-HTTP-ROUTING", cloud.Fail)...)}, want: StatusFail},
 		{name: "missing web cors finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:11]...), allPass[12:]...)...)}, want: StatusNotAssessed},
 		{name: "web cors not_assessed when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-WEB-CORS", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "web cors fails when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-WEB-CORS", cloud.Fail)...)}, want: StatusFail},
@@ -858,6 +862,7 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Nothing),
 			testCloudFinding("AZ-AKS-API-ACCESS", "high", cloud.Nothing),
 			testCloudFinding("AZ-AKS-NODE-PUBLIC-IP", "high", cloud.Nothing),
+			testCloudFinding("AZ-AKS-HTTP-ROUTING", "high", cloud.Nothing),
 			testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Nothing),
 			testCloudFinding("AZ-SNAPSHOT-PUBLIC", "high", cloud.Nothing),
 			testCloudFinding("AZ-WEB-REMOTE-DEBUG", "high", cloud.Nothing),
@@ -880,6 +885,7 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 			testCloudFinding("AZ-REGISTRY-ANONYMOUS", "high", cloud.Nothing),
 			testCloudFinding("AZ-AKS-API-ACCESS", "high", cloud.Nothing),
 			testCloudFinding("AZ-AKS-NODE-PUBLIC-IP", "high", cloud.Nothing),
+			testCloudFinding("AZ-AKS-HTTP-ROUTING", "high", cloud.Nothing),
 			testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Nothing),
 			testCloudFinding("AZ-SNAPSHOT-PUBLIC", "high", cloud.Nothing),
 			testCloudFinding("AZ-WEB-REMOTE-DEBUG", "high", cloud.Nothing),
