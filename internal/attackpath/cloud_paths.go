@@ -5399,6 +5399,106 @@ func discoverDevOpsPaths(svc cloud.Service, failed map[string]cloud.Finding) []D
 		})
 	}
 
+	if f, ok := failed["DO-PIPELINE-CLASSIC"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "project", "projects")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure DevOps project still allows classic pipelines", "Azure DevOps projects still allow classic pipelines")
+		entryID := "entry:cloud:devops-classic"
+		vulnID := "vuln:cloud:do-pipeline-classic"
+		crownID := "crown:cloud:devops-classic"
+		step := "One or more Azure DevOps projects still allow creation of classic build or release pipelines."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Classic build or release pipelines can still be created in %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Classic build or release pipelines can still be created in %s in Azure DevOps.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-DEVOPS-CLASSIC-PIPELINES",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Deployment pipelines and production environments",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Classic build or release pipelines remain enabled in %s.", names), svc),
+			BusinessRisk:    "Classic pipelines bypass Git-based YAML code review and branch protection, making unauthorised pipeline edits harder to spot.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Persistence"},
+			MITRETechniques: []string{"T1078.004", "T1098"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure DevOps"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised DevOps account", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Classic pipelines enabled", Sublabel: cloudNames(f, 2, "project", "projects"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Build and release pipelines", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Edit or create a classic pipeline outside Git review", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Run unreviewed deployment steps in release jobs", Evidence: fmt.Sprintf("Classic pipelines allowed in %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"An attacker with edit rights creates or modifies a classic pipeline without opening a pull request.",
+				"Unreviewed build or release steps execute with project service connections.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.DevOps, f, "Disable creation of classic build and release pipelines in Azure DevOps", "cloud_config", "ISO 27001 A.8.25 / ISM-1546"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(14d)\n| where tostring(TargetResources) has_any (\"Azure DevOps\", \"Visual Studio\") or OperationName has_any (\"Update policy\", \"Update application\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["DO-PIPELINE-SCOPE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "project", "projects")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure DevOps project gives pipelines cross-project token access", "Azure DevOps projects give pipelines cross-project token access")
+		entryID := "entry:cloud:devops-scope"
+		vulnID := "vuln:cloud:do-pipeline-scope"
+		crownID := "crown:cloud:devops-scope"
+		step := "One or more Azure DevOps projects allow pipeline job tokens to reach beyond their own project and repositories."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Pipeline job authorisation scope reaches outside the current project in %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Pipeline job authorisation scope reaches outside the current project in %s in Azure DevOps.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-DEVOPS-JOB-SCOPE",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Repositories and secrets in sibling Azure DevOps projects",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Pipelines reach beyond their own project in %s.", names), svc),
+			BusinessRisk:    "A compromised pipeline in a lower-trust project can reuse its job token to read repositories or resources in sensitive sibling projects.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1528", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure DevOps"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised build job", Sublabel: "Wide job token scope", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Cross-project job scope", Sublabel: cloudNames(f, 2, "project", "projects"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Sibling project repositories", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1528", Label: "Use an over-scoped pipeline job access token", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Clone or read assets from other projects", Evidence: fmt.Sprintf("Unscoped job tokens in %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"An attacker alters a build script inside a lower-trust project.",
+				"The pipeline job token crosses project boundaries to read code or artefacts from sibling projects.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.DevOps, f, "Limit Azure DevOps pipeline job authorisation scope to the current project and explicit repositories", "cloud_config", "E8-P5 / ISO 27001 A.8.25"),
+			},
+			DefenderKQL: "AADServicePrincipalSignInLogs\n| where TimeGenerated > ago(14d)\n| project TimeGenerated, ServicePrincipalName, AppId, IPAddress, ResourceDisplayName, ResultType\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 

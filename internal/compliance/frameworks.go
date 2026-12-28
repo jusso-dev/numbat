@@ -276,7 +276,7 @@ func otherFrameworks(f *facts) []FrameworkScore {
 				{"CIS-M365-5.1.4.2", "Require MFA to register or join devices in Entra ID", srcM365, entraDeviceJoinMFA},
 				{"CIS-M365-5.1.4.3", "Limit the maximum number of Entra ID devices per user", srcM365, entraDeviceQuota},
 				{"CIS-M365-5.1.4.4", "Do not make every user a local administrator when joining devices to Entra ID", srcM365, entraJoinLocalAdmin},
-				{"CIS-M365-5.1.6", "Restrict guest directory access and invitations", srcM365, all(entraGuestRestrictions, entraGroupGuestsRestricted, entraExtSelfServiceSignUp, entraCrossTenantPartners)},
+				{"CIS-M365-5.1.6", "Restrict guest directory access and invitations", srcM365, all(entraGuestRestrictions, entraCrossTenantOutbound, entraGroupGuestsRestricted, entraExtSelfServiceSignUp, entraCrossTenantPartners)},
 				{"CIS-M365-5.2.2.3", "Block legacy authentication", srcM365, legacyAuthBlocked},
 				{"CIS-M365-5.2.2.4", "Require MFA for Microsoft Admin Portals", srcM365, entraAdminPortalsMFA},
 				{"CIS-M365-5.2.2.6", "Enable a Conditional Access sign-in risk policy", srcM365, entraSignInRiskPolicy},

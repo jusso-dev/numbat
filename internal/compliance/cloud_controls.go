@@ -336,6 +336,13 @@ func entraExtSelfServiceSignUp(f *facts) assessment {
 	}, "Microsoft Entra ID: External Identities self-service guest sign-up via user flows is disabled.")
 }
 
+func entraCrossTenantOutbound(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaCrossTenant, checkID: "M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND", label: "Default outbound cross-tenant B2B collaboration"},
+		{area: m365.AreaCrossTenant, checkID: "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND", label: "Default outbound cross-tenant B2B direct connect"},
+	}, "Microsoft Entra ID: default outbound B2B collaboration and direct connect to unlisted external organisations are blocked.")
+}
+
 func entraCrossTenantPartners(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaCrossTenantPartners, checkID: "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST", label: "Cross-tenant partner inbound MFA and device claim trust"},

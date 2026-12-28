@@ -492,6 +492,22 @@ AuditLogs
 | project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result
 | order by TimeGenerated desc`
 
+	q41 := `// Numbat: Azure web app basic publishing credentials changes and reads
+// Looks for FTP or SCM basic publishing credential policy edits or credential retrievals over the last 30 days.
+AzureActivity
+| where TimeGenerated > ago(30d)
+| where OperationNameValue has_any ("Microsoft.Web/sites/basicPublishingCredentialsPolicies/write", "Microsoft.Web/sites/config/publishingcredentials/list")
+| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId
+| order by TimeGenerated desc`
+
+	q42 := `// Numbat: Entra ID default cross-tenant access policy changes
+// Looks for updates to the default cross-tenant access policy over the last 30 days.
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName has "Update cross-tenant access policy default" or tostring(TargetResources) has "CrossTenantAccessPolicy"
+| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result
+| order by TimeGenerated desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -772,6 +788,20 @@ AuditLogs
 			Target:      "Microsoft Sentinel",
 			Description: "Additions, updates or deletions of activity-based timeout policies over the last 30 days.",
 			KQL:         q40,
+		},
+		{
+			ID:          "KQL-AZURE-WEB-BASIC-AUTH",
+			Title:       "Azure web app basic publishing credentials changes and reads",
+			Target:      "Microsoft Sentinel",
+			Description: "FTP or SCM basic publishing credential policy edits or credential retrievals over the last 30 days.",
+			KQL:         q41,
+		},
+		{
+			ID:          "KQL-ENTRA-CROSS-TENANT-DEFAULT-CHANGE",
+			Title:       "Entra ID default cross-tenant access policy changes",
+			Target:      "Microsoft Sentinel",
+			Description: "Updates to the default cross-tenant access policy over the last 30 days.",
+			KQL:         q42,
 		},
 	}, nil
 }

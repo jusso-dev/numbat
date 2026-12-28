@@ -1887,7 +1887,22 @@ func TestEntraTokenLifetimeAndExtSelfServiceFailClosed(t *testing.T) {
 		}
 
 		fullAreas := append(append([]string(nil), baseAreas...), m365.AreaAuthFlows, m365.AreaTokenPolicies, m365.AreaIdleTimeout, m365.AreaCrossTenantPartners)
-		snapNoPartners := testM365Snap(append(append([]string(nil), baseAreas...), m365.AreaAuthFlows, m365.AreaTokenPolicies), append(append([]m365.M365Finding(nil), baseFindings...),
+		outboundPass := []m365.M365Finding{
+			{CheckID: "M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND", Status: "pass"},
+			{CheckID: "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND", Status: "pass"},
+		}
+		snapNoOutbound := testM365Snap(fullAreas, append(append([]m365.M365Finding(nil), baseFindings...),
+			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-IDLE-TIMEOUT", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT", Status: "pass"},
+		)...)
+		if st := getCtrl(snapNoOutbound, "CIS-M365-5.1.6"); st != StatusNotAssessed {
+			t.Errorf("CIS-M365-5.1.6 without outbound cross-tenant checks = %q, want not_assessed", st)
+		}
+
+		snapNoPartners := testM365Snap(append(append([]string(nil), baseAreas...), m365.AreaAuthFlows, m365.AreaTokenPolicies), append(append(append([]m365.M365Finding(nil), baseFindings...), outboundPass...),
 			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "pass"},
 		)...)
@@ -1898,7 +1913,7 @@ func TestEntraTokenLifetimeAndExtSelfServiceFailClosed(t *testing.T) {
 			t.Errorf("CIS-M365-5.2.2.8 without AreaIdleTimeout = %q, want not_assessed", st)
 		}
 
-		snapFail := testM365Snap(fullAreas, append(append([]m365.M365Finding(nil), baseFindings...),
+		snapFail := testM365Snap(fullAreas, append(append(append([]m365.M365Finding(nil), baseFindings...), outboundPass...),
 			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "fail", CurrentValue: "enabled"},
 			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "fail", CurrentValue: "long"},
 			m365.M365Finding{CheckID: "M365-ENTRA-IDLE-TIMEOUT", Status: "pass"},
@@ -1912,7 +1927,20 @@ func TestEntraTokenLifetimeAndExtSelfServiceFailClosed(t *testing.T) {
 			t.Errorf("CIS-M365-5.2.2.8 with failing token lifetime = %q, want fail", st)
 		}
 
-		snapIdleFail := testM365Snap(fullAreas, append(append([]m365.M365Finding(nil), baseFindings...),
+		snapOutboundFail := testM365Snap(fullAreas, append(append([]m365.M365Finding(nil), baseFindings...),
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND", Status: "fail", CurrentValue: "allowed"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-IDLE-TIMEOUT", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT", Status: "pass"},
+		)...)
+		if st := getCtrl(snapOutboundFail, "CIS-M365-5.1.6"); st != StatusFail {
+			t.Errorf("CIS-M365-5.1.6 with failing outbound B2B = %q, want fail", st)
+		}
+
+		snapIdleFail := testM365Snap(fullAreas, append(append(append([]m365.M365Finding(nil), baseFindings...), outboundPass...),
 			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-IDLE-TIMEOUT", Status: "fail", CurrentValue: "missing"},
@@ -1923,7 +1951,7 @@ func TestEntraTokenLifetimeAndExtSelfServiceFailClosed(t *testing.T) {
 			t.Errorf("CIS-M365-5.2.2.8 with failing idle timeout = %q, want fail", st)
 		}
 
-		snapPass := testM365Snap(fullAreas, append(append([]m365.M365Finding(nil), baseFindings...),
+		snapPass := testM365Snap(fullAreas, append(append(append([]m365.M365Finding(nil), baseFindings...), outboundPass...),
 			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-IDLE-TIMEOUT", Status: "pass"},
@@ -1937,6 +1965,35 @@ func TestEntraTokenLifetimeAndExtSelfServiceFailClosed(t *testing.T) {
 			t.Errorf("CIS-M365-5.2.2.8 all pass = %q, want pass", st)
 		}
 	})
+}
+
+func TestEntraCrossTenantOutboundFailClosed(t *testing.T) {
+	build := func(cov string, findings ...m365.M365Finding) *m365.Snapshot {
+		return &m365.Snapshot{
+			Coverage: map[string]m365.AreaStatus{m365.AreaCrossTenant: {Status: cov}},
+			Findings: findings,
+		}
+	}
+	b2bPass := m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND", Status: "pass"}
+	directPass := m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND", Status: "pass"}
+	if got := entraCrossTenantOutbound(&facts{}); got.Status != StatusNotAssessed {
+		t.Fatalf("disconnected: got %q", got.Status)
+	}
+	if got := entraCrossTenantOutbound(&facts{m365: build(m365.AreaNoPermission, b2bPass, directPass)}); got.Status != StatusNotAssessed {
+		t.Fatalf("unread: got %q", got.Status)
+	}
+	if got := entraCrossTenantOutbound(&facts{m365: build(m365.AreaOK, b2bPass)}); got.Status != StatusNotAssessed {
+		t.Fatalf("missing finding: got %q", got.Status)
+	}
+	if got := entraCrossTenantOutbound(&facts{m365: build(m365.AreaOK, b2bPass, m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND", Status: "not_assessed"})}); got.Status != StatusNotAssessed {
+		t.Fatalf("partial not_assessed: got %q", got.Status)
+	}
+	if got := entraCrossTenantOutbound(&facts{m365: build(m365.AreaOK, m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND", Status: "fail", CurrentValue: "outbound allowed"}, m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND", Status: "not_assessed"})}); got.Status != StatusFail {
+		t.Fatalf("fail overrides not_assessed: got %q", got.Status)
+	}
+	if got := entraCrossTenantOutbound(&facts{m365: build(m365.AreaOK, b2bPass, directPass)}); got.Status != StatusPass {
+		t.Fatalf("both pass: got %q", got.Status)
+	}
 }
 
 func TestEntraCrossTenantPartnersFailClosed(t *testing.T) {

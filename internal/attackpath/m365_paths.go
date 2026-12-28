@@ -1504,5 +1504,125 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fLim, ok := failingM365Finding(in.M365, m365.AreaIntuneEnrollment, "M365-INTUNE-DEVICE-LIMIT"); ok {
+		score := 72
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:intune-device-limit"
+		vulnID := "vuln:m365:intune-device-limit"
+		crownID := "crown:m365:intune-device-limit"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-INTUNE-DEVICE-LIMIT",
+			Title:           "Default Intune device limit allows excessive enrolled devices per user",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "endpoint",
+			CrownJewel:      "Microsoft 365 data synced to managed endpoints",
+			Likelihood:      fmt.Sprintf("The default Intune device limit restriction in %s allows more than 10 enrolled devices per user.", target),
+			BusinessRisk:    "High or unbounded device enrolment quotas let compromised accounts register extra devices to sync email and files unnoticed.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Intune"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised user account", Sublabel: "Extra device enrolment", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "High Intune device limit", Sublabel: "Default restriction", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Synced email and files", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Enrol an additional endpoint under a valid account", Evidence: cloudSentence(fLim.CurrentValue), Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Sync corporate email and documents to an extra device", Evidence: fmt.Sprintf("High default Intune device limit in %s", target), Exploitability: 0.72},
+			},
+			Steps: []string{
+				fmt.Sprintf("The default Intune device limit restriction in %s permits more than 10 enrolled devices per user.", target),
+				"An attacker with compromised credentials enrols an extra device without hitting the cap.",
+				"Corporate mail and SharePoint files sync onto an unreviewed device.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fLim, "Lower the default Intune device limit restriction to 10 or fewer devices per user", "cloud_config", "ISO 27001 A.8.1 / CIS M365"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(30d)\n| where OperationName has_any (\"deviceEnrollment\", \"enrollment\", \"Register device\", \"Add device\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
+	if fGrpG, ok := failingM365Finding(in.M365, m365.AreaGroupSettings, "M365-ENTRA-GROUP-GUESTS"); ok {
+		score := 74
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:group-guests"
+		vulnID := "vuln:m365:group-guests"
+		crownID := "crown:m365:group-guests"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-GROUP-GUESTS",
+			Title:           "Group owners can add external guests to Microsoft 365 groups",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 Teams, SharePoint sites and group mailboxes",
+			Likelihood:      fmt.Sprintf("Entra ID group settings in %s permit group owners to add external guests.", target),
+			BusinessRisk:    "Unreviewed guest additions widen access to Teams channels, SharePoint libraries and group conversations outside central approval.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Persistence", "Collection"},
+			MITRETechniques: []string{"T1098", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised or careless group owner", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Owner guest additions allowed", Sublabel: "Group.Unified setting", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Group files and Teams channels", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1098", Label: "Add an external guest to a Microsoft 365 group", Evidence: cloudSentence(fGrpG.CurrentValue), Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read shared group files, mail and conversations", Evidence: fmt.Sprintf("Group owners can add guests in %s", target), Exploitability: 0.74},
+			},
+			Steps: []string{
+				fmt.Sprintf("Entra ID in %s leaves AllowToAddGuests enabled (or unset at Microsoft's default) on Group.Unified settings.", target),
+				"A group owner or hijacked account invites an external guest account directly into a group.",
+				"The external guest inherits access to the group mailbox, Teams workspace and SharePoint documents.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fGrpG, "Disable external guest additions by group owners in Entra ID (AllowToAddGuests = false)", "m365_ca", "CIS M365 5.1.6"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(30d)\n| where OperationName has_any (\"Add member to group\", \"Invite external user\", \"Update group\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
+	if fLAPS, ok := failingM365Finding(in.M365, m365.AreaDeviceRegistration, "M365-ENTRA-LAPS"); ok {
+		score := 76
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:entra-laps"
+		vulnID := "vuln:m365:entra-laps"
+		crownID := "crown:m365:entra-laps"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-LAPS",
+			Title:           "Microsoft Entra ID Windows LAPS is turned off",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "endpoint",
+			CrownJewel:      "Local administrator accounts across Windows endpoints",
+			Likelihood:      fmt.Sprintf("Entra ID device registration policy in %s does not enable Windows LAPS.", target),
+			BusinessRisk:    "Without unique rotated local administrator passwords, one stolen endpoint password can unlock lateral movement across Windows workstations.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Credential Access", "Lateral Movement"},
+			MITRETechniques: []string{"T1003", "T1021.002"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "One compromised Windows endpoint", Sublabel: "Static local admin", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Entra Windows LAPS disabled", Sublabel: "Device registration policy", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Local admin across Windows fleet", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1003", Label: "Extract a shared or stale local admin credential", Evidence: cloudSentence(fLAPS.CurrentValue), Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1021.002", Label: "Authenticate laterally over SMB or admin shares", Evidence: fmt.Sprintf("Windows LAPS disabled in %s", target), Exploitability: 0.76},
+			},
+			Steps: []string{
+				fmt.Sprintf("Microsoft Entra ID Windows LAPS is disabled in %s.", target),
+				"An attacker dumps a local administrator password hash from one compromised workstation.",
+				"Because passwords are not uniquely rotated into Entra ID, the credential aids lateral movement to peer hosts.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fLAPS, "Enable Microsoft Entra ID Windows LAPS in device settings", "cloud_config", "ISM-1508 / CIS M365"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(30d)\n| where OperationName has_any (\"Update device registration policy\", \"LAPS\", \"Read device local administrator password\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
