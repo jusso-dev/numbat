@@ -1012,5 +1012,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fPartner, ok := failingM365Finding(in.M365, m365.AreaCrossTenantPartners, "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST"); ok {
+		score := 80
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:partner-trust"
+		vulnID := "vuln:m365:partner-trust"
+		crownID := "crown:m365:partner-trust-data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-PARTNER-TRUST",
+			Title:           "External partner tenants satisfy MFA and device checks for Microsoft 365",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 mailboxes, SharePoint sites and Teams channels",
+			Likelihood:      fmt.Sprintf("One or more Entra ID cross-tenant partner overrides in %s trust external MFA or device claims.", target),
+			BusinessRisk:    "If a partner tenant is compromised or weakens its MFA rules, attackers can enter your tenant without completing your own MFA or device compliance checks.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Defense Evasion"},
+			MITRETechniques: []string{"T1078.004", "T1550.001"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised partner account", Sublabel: "External tenant", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Partner inbound trust enabled", Sublabel: "Cross-tenant override", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 data and Teams", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in as a guest with trusted partner claims", Evidence: cloudSentence(fPartner.CurrentValue), Exploitability: 0.82},
+				{From: vulnID, To: crownID, TechniqueID: "T1550.001", Label: "Bypass local MFA and device compliance checks", Evidence: fmt.Sprintf("Partner inbound trust enabled in %s", target), Exploitability: 0.80},
+			},
+			Steps: []string{
+				fmt.Sprintf("Cross-tenant access partner overrides in %s accept inbound MFA, compliant device or hybrid join claims from external tenants.", target),
+				"An attacker compromises a user or device in that partner organisation.",
+				"Because those claims are trusted automatically, the attacker skips your tenant's MFA and device checks to access shared resources.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fPartner, "Disable inbound MFA and device claim trust on Entra ID cross-tenant partner overrides", "m365_ca", "CIS M365 5.1.6 / E8-MFA"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where UserPrincipalName has \"#EXT#\" and ResultType == \"0\"\n| project TimeGenerated, UserPrincipalName, AppDisplayName, IPAddress, Location, ConditionalAccessStatus, ResultType\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }

@@ -48,31 +48,32 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 		}
 		return "Not met"
 	},
-	"m365Status":                m365Status,
-	"intuneHealthSummary":       intuneHealthSummary,
-	"intuneSettingsSummary":     intuneSettingsSummary,
-	"intuneEnrollmentSummary":   intuneEnrollmentSummary,
-	"sensorSummary":             sensorSummary,
-	"alertSummary":              alertSummary,
-	"securityIncidentsSummary":  securityIncidentsSummary,
-	"riskyUsersSummary":         riskyUsersSummary,
-	"riskyWorkloadsSummary":     riskyWorkloadsSummary,
-	"tokenPoliciesSummary":      tokenPoliciesSummary,
-	"authFlowsSummary":          authFlowsSummary,
-	"entraPolicySummary":        entraPolicySummary,
-	"groupSettingsSummary":      groupSettingsSummary,
-	"namedLocationsSummary":     namedLocationsSummary,
-	"domainPasswordSummary":     domainPasswordSummary,
-	"adminConsentSummary":       adminConsentSummary,
-	"securityDefaultsSummary":   securityDefaultsSummary,
-	"pimPolicySummary":          pimPolicySummary,
-	"appManagementSummary":      appManagementSummary,
-	"appCertificateSummary":     appCertificateSummary,
-	"oauthGrantsSummary":        oauthGrantsSummary,
-	"deviceRegistrationSummary": deviceRegistrationSummary,
-	"crossTenantSummary":        crossTenantSummary,
-	"weakMethodSummary":         weakMethodSummary,
-	"sharePointSummary":         sharePointSummary,
+	"m365Status":                 m365Status,
+	"intuneHealthSummary":        intuneHealthSummary,
+	"intuneSettingsSummary":      intuneSettingsSummary,
+	"intuneEnrollmentSummary":    intuneEnrollmentSummary,
+	"sensorSummary":              sensorSummary,
+	"alertSummary":               alertSummary,
+	"securityIncidentsSummary":   securityIncidentsSummary,
+	"riskyUsersSummary":          riskyUsersSummary,
+	"riskyWorkloadsSummary":      riskyWorkloadsSummary,
+	"tokenPoliciesSummary":       tokenPoliciesSummary,
+	"authFlowsSummary":           authFlowsSummary,
+	"entraPolicySummary":         entraPolicySummary,
+	"groupSettingsSummary":       groupSettingsSummary,
+	"namedLocationsSummary":      namedLocationsSummary,
+	"domainPasswordSummary":      domainPasswordSummary,
+	"adminConsentSummary":        adminConsentSummary,
+	"securityDefaultsSummary":    securityDefaultsSummary,
+	"pimPolicySummary":           pimPolicySummary,
+	"appManagementSummary":       appManagementSummary,
+	"appCertificateSummary":      appCertificateSummary,
+	"oauthGrantsSummary":         oauthGrantsSummary,
+	"deviceRegistrationSummary":  deviceRegistrationSummary,
+	"crossTenantSummary":         crossTenantSummary,
+	"crossTenantPartnersSummary": crossTenantPartnersSummary,
+	"weakMethodSummary":          weakMethodSummary,
+	"sharePointSummary":          sharePointSummary,
 	"severity": func(s string) string {
 		if s == "" {
 			return ""
@@ -705,6 +706,23 @@ func crossTenantSettingWording(accessType string, allUsersTarget *bool, isServic
 	default:
 		return notReported
 	}
+}
+
+func crossTenantPartnersSummary(cp m365.CrossTenantPartnersSummary) string {
+	var issues []string
+	if len(cp.InboundTrustPartners) > 0 {
+		issues = append(issues, fmt.Sprintf("inbound trust on %s", strings.Join(cp.InboundTrustPartners, ", ")))
+	}
+	if len(cp.AutoConsentPartners) > 0 {
+		issues = append(issues, fmt.Sprintf("auto-consent on %s", strings.Join(cp.AutoConsentPartners, ", ")))
+	}
+	if len(issues) > 0 {
+		return strings.Join(issues, "; ")
+	}
+	if cp.TotalPartners == 0 {
+		return "no partner overrides configured"
+	}
+	return fmt.Sprintf("%s checked, no inbound trust or auto-consent", choose(cp.TotalPartners, "1 partner override", fmt.Sprintf("%d partner overrides", cp.TotalPartners)))
 }
 
 func crossTenantSummary(c m365.CrossTenantSummary) string {

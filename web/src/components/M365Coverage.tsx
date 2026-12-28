@@ -21,6 +21,7 @@ const AREA_LABEL: Record<M365Area, string> = {
   device_registration_policy: 'Device registration and LAPS',
   authentication_methods: 'Authentication methods',
   cross_tenant_access: 'Cross-tenant access policy',
+  cross_tenant_partners: 'Cross-tenant partner overrides',
   sharepoint_settings: 'SharePoint and OneDrive sharing',
   email_authentication: 'SPF, DKIM and DMARC',
   exchange_protection: 'Safe Links and Safe Attachments',

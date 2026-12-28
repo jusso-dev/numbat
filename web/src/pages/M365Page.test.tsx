@@ -2075,6 +2075,48 @@ describe('M365Page', () => {
     expect(screen.getByText(/Grant Policy\.Read\.All for auth flows\./)).toBeInTheDocument()
   })
 
+  it('shows flagged cross-tenant partner trust and auto-consent overrides on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_partners: ok },
+      cross_tenant_partners: {
+        total_partners: 2,
+        inbound_trust_partners: ['partner-a (MFA)'],
+        auto_consent_partners: ['partner-b'],
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByRole('heading', { name: 'Cross-tenant partner overrides' })).toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /Partner inbound MFA and device trust/ })).getByText(/Trusted \(partner-a \(MFA\)\)/)).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Partner automatic inbound consent/ })).getByText(/Allowed \(partner-b\)/)).toHaveClass('text-critical')
+  })
+
+  it('shows clean cross-tenant partner overrides on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_partners: ok },
+      cross_tenant_partners: { total_partners: 1, inbound_trust_partners: [], auto_consent_partners: [] },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Partner inbound MFA and device trust/ })).getByText('None across 1 partner override')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Partner automatic inbound consent/ })).getByText('Disabled across 1 partner override')).not.toHaveClass('text-critical')
+  })
+
+  it('shows NotRead when cross_tenant_partners was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: {
+        ...snap.coverage,
+        cross_tenant_partners: { status: 'no_permission', detail: 'Grant Policy.Read.All for partner overrides.' },
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByText(/Grant Policy\.Read\.All for partner overrides\./)).toBeInTheDocument()
+  })
+
   it('exports Microsoft 365 checks CSV from page actions', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:m365')
     URL.revokeObjectURL = vi.fn()

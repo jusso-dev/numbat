@@ -996,6 +996,11 @@ func buildDemoSnapshot() *Snapshot {
 		AuthFlows: AuthFlowsSummary{
 			SelfServiceSignUpEnabled: &authFlowsSelfService,
 		},
+		CrossTenantPartners: CrossTenantPartnersSummary{
+			TotalPartners:        0,
+			InboundTrustPartners: []string{},
+			AutoConsentPartners:  []string{},
+		},
 	}
 	snap.Coverage = fullCoverage()
 	snap.Findings = evaluateM365Findings(snap)

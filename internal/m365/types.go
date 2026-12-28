@@ -15,40 +15,41 @@ type Snapshot struct {
 	Mode          string `json:"mode"`            // ModeLive, ModeDemo or ModeNotConnected
 	Rules         int    `json:"rules,omitempty"` // the JudgingRules that it was read with
 	// Coverage records, for each area, whether this sync could actually read it.
-	Coverage           map[string]AreaStatus     `json:"coverage"`
-	SyncedAt           time.Time                 `json:"synced_at"`
-	SecureScoreCurrent float64                   `json:"secure_score_current"`
-	SecureScoreMax     float64                   `json:"secure_score_max"`
-	SecureScorePct     int                       `json:"secure_score_pct"`
-	SecureScoreActions []SecureScoreAction       `json:"secure_score_actions"`
-	Intune             IntuneComplianceSummary   `json:"intune"`
-	IntuneSettings     IntuneSettingsSummary     `json:"intune_settings"`
-	IntuneEnrollment   IntuneEnrollmentSummary   `json:"intune_enrollment"`
-	Defender           DefenderSummary           `json:"defender"`
-	SecurityIncidents  SecurityIncidentsSummary  `json:"security_incidents"`
-	RiskyUsers         RiskyUsersSummary         `json:"risky_users"`
-	RiskyWorkloads     RiskyWorkloadsSummary     `json:"risky_workloads"`
-	EntraMFA           EntraMFASummary           `json:"entra_mfa"`
-	ConditionalAccess  ConditionalAccessSummary  `json:"conditional_access"`
-	NamedLocations     NamedLocationsSummary     `json:"named_locations"`
-	SecurityDefaults   SecurityDefaultsSummary   `json:"security_defaults"`
-	PrivilegedIdentity PIMSummary                `json:"privileged_identity"`
-	PIMPolicy          PIMRolePolicySummary      `json:"pim_role_policy"`
-	EntraPolicy        EntraPolicySummary        `json:"entra_policy"`
-	TokenPolicies      TokenPoliciesSummary      `json:"token_policies"`
-	AuthFlows          AuthFlowsSummary          `json:"auth_flows"`
-	GroupSettings      GroupSettingsSummary      `json:"group_settings"`
-	Domains            DomainPasswordSummary     `json:"domains"`
-	AdminConsent       AdminConsentSummary       `json:"admin_consent"`
-	AppManagement      AppManagementSummary      `json:"app_management"`
-	DeviceRegistration DeviceRegistrationSummary `json:"device_registration"`
-	AuthMethods        AuthMethodsSummary        `json:"auth_methods"`
-	CrossTenant        CrossTenantSummary        `json:"cross_tenant"`
-	SharePoint         SharePointSummary         `json:"sharepoint"`
-	ExchangeEmail      ExchangeEmailSummary      `json:"exchange_email"`
-	ServicePrincipals  []ServicePrincipalRisk    `json:"service_principals,omitempty"`
-	OAuthGrants        OAuthGrantsSummary        `json:"oauth_grants"`
-	Findings           []M365Finding             `json:"findings"`
+	Coverage            map[string]AreaStatus      `json:"coverage"`
+	SyncedAt            time.Time                  `json:"synced_at"`
+	SecureScoreCurrent  float64                    `json:"secure_score_current"`
+	SecureScoreMax      float64                    `json:"secure_score_max"`
+	SecureScorePct      int                        `json:"secure_score_pct"`
+	SecureScoreActions  []SecureScoreAction        `json:"secure_score_actions"`
+	Intune              IntuneComplianceSummary    `json:"intune"`
+	IntuneSettings      IntuneSettingsSummary      `json:"intune_settings"`
+	IntuneEnrollment    IntuneEnrollmentSummary    `json:"intune_enrollment"`
+	Defender            DefenderSummary            `json:"defender"`
+	SecurityIncidents   SecurityIncidentsSummary   `json:"security_incidents"`
+	RiskyUsers          RiskyUsersSummary          `json:"risky_users"`
+	RiskyWorkloads      RiskyWorkloadsSummary      `json:"risky_workloads"`
+	EntraMFA            EntraMFASummary            `json:"entra_mfa"`
+	ConditionalAccess   ConditionalAccessSummary   `json:"conditional_access"`
+	NamedLocations      NamedLocationsSummary      `json:"named_locations"`
+	SecurityDefaults    SecurityDefaultsSummary    `json:"security_defaults"`
+	PrivilegedIdentity  PIMSummary                 `json:"privileged_identity"`
+	PIMPolicy           PIMRolePolicySummary       `json:"pim_role_policy"`
+	EntraPolicy         EntraPolicySummary         `json:"entra_policy"`
+	TokenPolicies       TokenPoliciesSummary       `json:"token_policies"`
+	AuthFlows           AuthFlowsSummary           `json:"auth_flows"`
+	GroupSettings       GroupSettingsSummary       `json:"group_settings"`
+	Domains             DomainPasswordSummary      `json:"domains"`
+	AdminConsent        AdminConsentSummary        `json:"admin_consent"`
+	AppManagement       AppManagementSummary       `json:"app_management"`
+	DeviceRegistration  DeviceRegistrationSummary  `json:"device_registration"`
+	AuthMethods         AuthMethodsSummary         `json:"auth_methods"`
+	CrossTenant         CrossTenantSummary         `json:"cross_tenant"`
+	CrossTenantPartners CrossTenantPartnersSummary `json:"cross_tenant_partners"`
+	SharePoint          SharePointSummary          `json:"sharepoint"`
+	ExchangeEmail       ExchangeEmailSummary       `json:"exchange_email"`
+	ServicePrincipals   []ServicePrincipalRisk     `json:"service_principals,omitempty"`
+	OAuthGrants         OAuthGrantsSummary         `json:"oauth_grants"`
+	Findings            []M365Finding              `json:"findings"`
 }
 
 // Connector modes.
@@ -60,43 +61,44 @@ const (
 
 // Areas of a tenant that a sync reads separately, because each needs its own permission or licence.
 const (
-	AreaSecureScore        = "secure_score"
-	AreaIntune             = "intune"
-	AreaIntuneSettings     = "intune_settings"
-	AreaIntuneEnrollment   = "intune_enrollment"
-	AreaConditionalAccess  = "conditional_access"
-	AreaNamedLocations     = "named_locations"
-	AreaSecurityDefaults   = "security_defaults"
-	AreaMFA                = "mfa_registration"
-	AreaPrivilegedRoles    = "privileged_roles"
-	AreaPIMPolicy          = "pim_role_policy"
-	AreaEmailAuth          = "email_authentication"
-	AreaExchange           = "exchange_protection"
-	AreaDefender           = "defender"
-	AreaDefenderSensors    = "defender_sensors"
-	AreaDefenderAlerts     = "defender_alerts"
-	AreaSecurityIncidents  = "security_incidents"
-	AreaRiskyUsers         = "risky_users"
-	AreaRiskyWorkloads     = "risky_workloads"
-	AreaEntraPolicies      = "entra_policies"
-	AreaTokenPolicies      = "token_policies"
-	AreaAuthFlows          = "auth_flows"
-	AreaGroupSettings      = "group_settings"
-	AreaDomains            = "domains"
-	AreaAdminConsent       = "admin_consent_policy"
-	AreaAppManagement      = "app_management_policy"
-	AreaDeviceRegistration = "device_registration_policy"
-	AreaAuthMethods        = "authentication_methods"
-	AreaCrossTenant        = "cross_tenant_access"
-	AreaSharePoint         = "sharepoint_settings"
-	AreaAppCredentials     = "app_credentials"
-	AreaOAuthGrants        = "oauth_grants"
+	AreaSecureScore         = "secure_score"
+	AreaIntune              = "intune"
+	AreaIntuneSettings      = "intune_settings"
+	AreaIntuneEnrollment    = "intune_enrollment"
+	AreaConditionalAccess   = "conditional_access"
+	AreaNamedLocations      = "named_locations"
+	AreaSecurityDefaults    = "security_defaults"
+	AreaMFA                 = "mfa_registration"
+	AreaPrivilegedRoles     = "privileged_roles"
+	AreaPIMPolicy           = "pim_role_policy"
+	AreaEmailAuth           = "email_authentication"
+	AreaExchange            = "exchange_protection"
+	AreaDefender            = "defender"
+	AreaDefenderSensors     = "defender_sensors"
+	AreaDefenderAlerts      = "defender_alerts"
+	AreaSecurityIncidents   = "security_incidents"
+	AreaRiskyUsers          = "risky_users"
+	AreaRiskyWorkloads      = "risky_workloads"
+	AreaEntraPolicies       = "entra_policies"
+	AreaTokenPolicies       = "token_policies"
+	AreaAuthFlows           = "auth_flows"
+	AreaGroupSettings       = "group_settings"
+	AreaDomains             = "domains"
+	AreaAdminConsent        = "admin_consent_policy"
+	AreaAppManagement       = "app_management_policy"
+	AreaDeviceRegistration  = "device_registration_policy"
+	AreaAuthMethods         = "authentication_methods"
+	AreaCrossTenant         = "cross_tenant_access"
+	AreaCrossTenantPartners = "cross_tenant_partners"
+	AreaSharePoint          = "sharepoint_settings"
+	AreaAppCredentials      = "app_credentials"
+	AreaOAuthGrants         = "oauth_grants"
 )
 
 // AllAreas lists every area in display order.
 var AllAreas = []string{
 	AreaSecureScore, AreaIntune, AreaIntuneSettings, AreaIntuneEnrollment, AreaConditionalAccess, AreaNamedLocations, AreaSecurityDefaults, AreaMFA, AreaPrivilegedRoles, AreaPIMPolicy,
-	AreaEntraPolicies, AreaTokenPolicies, AreaAuthFlows, AreaGroupSettings, AreaDomains, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaSharePoint, AreaEmailAuth, AreaExchange,
+	AreaEntraPolicies, AreaTokenPolicies, AreaAuthFlows, AreaGroupSettings, AreaDomains, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaCrossTenantPartners, AreaSharePoint, AreaEmailAuth, AreaExchange,
 	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaSecurityIncidents, AreaRiskyUsers, AreaRiskyWorkloads, AreaAppCredentials, AreaOAuthGrants,
 }
 
@@ -253,6 +255,8 @@ func (s *Snapshot) withoutNils() *Snapshot {
 	fill(&s.EntraPolicy.PermissionGrantPoliciesAssigned)
 	fill(&s.TokenPolicies.LongLivedPolicies)
 	fill(&s.TokenPolicies.UnknownPolicies)
+	fill(&s.CrossTenantPartners.InboundTrustPartners)
+	fill(&s.CrossTenantPartners.AutoConsentPartners)
 	fill(&s.Domains.ExpiringDomains)
 	fill(&s.Domains.UnknownExpiryDomains)
 	fill(&s.AuthMethods.WeakMethodsAllUsers)
@@ -444,6 +448,12 @@ type TokenPoliciesSummary struct {
 
 type AuthFlowsSummary struct {
 	SelfServiceSignUpEnabled *bool `json:"self_service_sign_up_enabled,omitempty"`
+}
+
+type CrossTenantPartnersSummary struct {
+	TotalPartners        int      `json:"total_partners"`
+	InboundTrustPartners []string `json:"inbound_trust_partners"`
+	AutoConsentPartners  []string `json:"auto_consent_partners"`
 }
 
 type DefenderVuln struct {

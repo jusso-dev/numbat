@@ -1900,6 +1900,98 @@ func (g graph) authenticationFlowsPolicy(ctx context.Context, snap *Snapshot) er
 	return nil
 }
 
+type graphCrossTenantPartner struct {
+	TenantID     string `json:"tenantId"`
+	InboundTrust *struct {
+		IsMfaAccepted                       *bool `json:"isMfaAccepted"`
+		IsCompliantDeviceAccepted           *bool `json:"isCompliantDeviceAccepted"`
+		IsHybridAzureADJoinedDeviceAccepted *bool `json:"isHybridAzureADJoinedDeviceAccepted"`
+		IsCompliantNetworkAccepted          *bool `json:"isCompliantNetworkAccepted"`
+	} `json:"inboundTrust"`
+	AutomaticUserConsentSettings *struct {
+		InboundAllowed *bool `json:"inboundAllowed"`
+	} `json:"automaticUserConsentSettings"`
+}
+
+func (g graph) crossTenantAccessPartners(ctx context.Context, snap *Snapshot) error {
+	next := "/v1.0/policies/crossTenantAccessPolicy/partners"
+	seen := map[string]bool{}
+	var all []graphCrossTenantPartner
+	for range maxPages {
+		var page struct {
+			Value    *[]graphCrossTenantPartner `json:"value"`
+			NextLink string                     `json:"@odata.nextLink"`
+		}
+		if err := g.get(ctx, next, &page); err != nil {
+			return err
+		}
+		if page.Value == nil {
+			return errors.New("Microsoft Graph cross-tenant partner policies response did not include a value list")
+		}
+		for _, p := range *page.Value {
+			if id := strings.ToLower(strings.TrimSpace(p.TenantID)); id != "" {
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+			}
+			all = append(all, p)
+		}
+		if page.NextLink == "" {
+			snap.CrossTenantPartners = buildCrossTenantPartnersSummary(all)
+			return nil
+		}
+		if !g.c.trustedLink(page.NextLink) {
+			return errors.New("Microsoft Graph returned a next page on a different host")
+		}
+		next = page.NextLink
+	}
+	return fmt.Errorf("stopped after %d pages", maxPages)
+}
+
+func buildCrossTenantPartnersSummary(all []graphCrossTenantPartner) CrossTenantPartnersSummary {
+	sum := CrossTenantPartnersSummary{
+		TotalPartners:        len(all),
+		InboundTrustPartners: []string{},
+		AutoConsentPartners:  []string{},
+	}
+	for _, p := range all {
+		label := strings.TrimSpace(p.TenantID)
+		if label == "" {
+			label = "unnamed partner"
+		}
+		if p.InboundTrust != nil {
+			var claims []string
+			if p.InboundTrust.IsMfaAccepted != nil && *p.InboundTrust.IsMfaAccepted {
+				claims = append(claims, "MFA")
+			}
+			if p.InboundTrust.IsCompliantDeviceAccepted != nil && *p.InboundTrust.IsCompliantDeviceAccepted {
+				claims = append(claims, "compliant device")
+			}
+			if p.InboundTrust.IsHybridAzureADJoinedDeviceAccepted != nil && *p.InboundTrust.IsHybridAzureADJoinedDeviceAccepted {
+				claims = append(claims, "hybrid joined device")
+			}
+			if p.InboundTrust.IsCompliantNetworkAccepted != nil && *p.InboundTrust.IsCompliantNetworkAccepted {
+				claims = append(claims, "compliant network")
+			}
+			if len(claims) > 0 {
+				entry := fmt.Sprintf("%s (%s)", label, strings.Join(claims, ", "))
+				if !slices.Contains(sum.InboundTrustPartners, entry) {
+					sum.InboundTrustPartners = append(sum.InboundTrustPartners, entry)
+				}
+			}
+		}
+		if p.AutomaticUserConsentSettings != nil && p.AutomaticUserConsentSettings.InboundAllowed != nil && *p.AutomaticUserConsentSettings.InboundAllowed {
+			if !slices.Contains(sum.AutoConsentPartners, label) {
+				sum.AutoConsentPartners = append(sum.AutoConsentPartners, label)
+			}
+		}
+	}
+	slices.Sort(sum.InboundTrustPartners)
+	slices.Sort(sum.AutoConsentPartners)
+	return sum
+}
+
 // getDefenderList reads all pages from a Defender for Endpoint collection endpoint using $top/$skip
 // or @odata.nextLink. A missing or null "value" array returns an error so unreadable payloads are
 // never reported as empty clean results.
@@ -3905,6 +3997,47 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaAuthFlows, "fail", "External Identities self-service guest sign-up via user flows is enabled.", extSelfService)
 	default:
 		addWithState(AreaAuthFlows, "pass", "External Identities self-service guest sign-up via user flows is disabled.", extSelfService)
+	}
+
+	partnerTrust := M365Finding{
+		CheckID:     "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Do not trust external MFA or device claims in cross-tenant partner overrides",
+		Remediation: "In Microsoft Entra admin centre, under External Identities > Cross-tenant access settings > Organizational settings, disable inbound MFA, compliant device, hybrid joined device and compliant network trust unless formally approved for a sister tenant.",
+		Frameworks:  []string{"CIS M365 5.1.6"},
+	}
+	cp := s.CrossTenantPartners
+	switch {
+	case s.Coverage[AreaCrossTenantPartners].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaCrossTenantPartners, partnerTrust))
+	case len(cp.InboundTrustPartners) > 0:
+		msg := fmt.Sprintf("%s inbound MFA or device claims: %s.", countOf(len(cp.InboundTrustPartners), "cross-tenant partner override trusts", "cross-tenant partner overrides trust"), someOf(cp.InboundTrustPartners, len(cp.InboundTrustPartners)))
+		addWithState(AreaCrossTenantPartners, "fail", msg, partnerTrust)
+	case cp.TotalPartners == 0:
+		addWithState(AreaCrossTenantPartners, "pass", "No cross-tenant partner overrides trust inbound MFA or device claims.", partnerTrust)
+	default:
+		addWithState(AreaCrossTenantPartners, "pass", fmt.Sprintf("%s checked; none trusts inbound MFA or device claims.", countOf(cp.TotalPartners, "cross-tenant partner override", "cross-tenant partner overrides")), partnerTrust)
+	}
+
+	partnerAutoConsent := M365Finding{
+		CheckID:     "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Disable automatic inbound user consent in cross-tenant partner overrides",
+		Remediation: "In Microsoft Entra admin centre, under External Identities > Cross-tenant access settings > Organizational settings, turn off automatic inbound redemption (automaticUserConsentSettings.inboundAllowed = false) on external partner tenants.",
+		Frameworks:  []string{"CIS M365 5.1.6"},
+	}
+	switch {
+	case s.Coverage[AreaCrossTenantPartners].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaCrossTenantPartners, partnerAutoConsent))
+	case len(cp.AutoConsentPartners) > 0:
+		msg := fmt.Sprintf("%s automatic inbound user consent: %s.", countOf(len(cp.AutoConsentPartners), "cross-tenant partner override allows", "cross-tenant partner overrides allow"), someOf(cp.AutoConsentPartners, len(cp.AutoConsentPartners)))
+		addWithState(AreaCrossTenantPartners, "fail", msg, partnerAutoConsent)
+	case cp.TotalPartners == 0:
+		addWithState(AreaCrossTenantPartners, "pass", "No cross-tenant partner overrides allow automatic inbound user consent.", partnerAutoConsent)
+	default:
+		addWithState(AreaCrossTenantPartners, "pass", fmt.Sprintf("%s checked; none allows automatic inbound user consent.", countOf(cp.TotalPartners, "cross-tenant partner override", "cross-tenant partner overrides")), partnerAutoConsent)
 	}
 
 	return findings

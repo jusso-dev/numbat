@@ -1070,8 +1070,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 82 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 82", failed, total)
+	if failed != 19 || total != 84 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 84", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -2900,6 +2900,122 @@ func TestLiveSyncTokenPoliciesAndAuthFlows(t *testing.T) {
 			t.Fatal(err)
 		}
 		if st := snap2.Coverage[AreaTokenPolicies]; st.Status != AreaFailed || !strings.Contains(st.Detail, "different host") {
+			t.Fatalf("expected untrusted nextLink rejection, got %+v", st)
+		}
+	})
+}
+
+func TestLiveSyncCrossTenantPartners(t *testing.T) {
+	const partnersPath = graph1 + "policies/crossTenantAccessPolicy/partners"
+
+	t.Run("flags inbound trust claims and auto-consent while ignoring nil or false overrides", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			partnersPath: `{"value":[
+				{"tenantId":"partner-a","inboundTrust":{"isMfaAccepted":true,"isCompliantNetworkAccepted":true},"automaticUserConsentSettings":{"inboundAllowed":false}},
+				{"tenantId":"partner-b","inboundTrust":{"isMfaAccepted":false,"isCompliantDeviceAccepted":false},"automaticUserConsentSettings":{"inboundAllowed":true}},
+				{"tenantId":"partner-c"},
+				{"tenantId":"PARTNER-A","inboundTrust":{"isMfaAccepted":true}}
+			]}`,
+		}, nil)
+		if !snap.Covers(AreaCrossTenantPartners) {
+			t.Fatalf("expected %s ok, got %+v", AreaCrossTenantPartners, snap.Coverage[AreaCrossTenantPartners])
+		}
+		cp := snap.CrossTenantPartners
+		if cp.TotalPartners != 3 || len(cp.InboundTrustPartners) != 1 || len(cp.AutoConsentPartners) != 1 {
+			t.Fatalf("unexpected summary: %+v", cp)
+		}
+		fTrust := finding(snap, "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST")
+		if fTrust.Status != "fail" || !strings.Contains(fTrust.CurrentValue, "partner-a (MFA, compliant network)") {
+			t.Errorf("unexpected trust finding: %+v", fTrust)
+		}
+		fAuto := finding(snap, "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT")
+		if fAuto.Status != "fail" || !strings.Contains(fAuto.CurrentValue, "partner-b") {
+			t.Errorf("unexpected auto-consent finding: %+v", fAuto)
+		}
+	})
+
+	t.Run("clean partners and empty list pass", func(t *testing.T) {
+		clean := syncTenant(t, map[string]string{
+			partnersPath: `{"value":[{"tenantId":"partner-ok","inboundTrust":{"isMfaAccepted":false},"automaticUserConsentSettings":{"inboundAllowed":false}}]}`,
+		}, nil)
+		if f := finding(clean, "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST"); f.Status != "pass" {
+			t.Errorf("expected trust pass, got %+v", f)
+		}
+		if f := finding(clean, "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT"); f.Status != "pass" {
+			t.Errorf("expected auto-consent pass, got %+v", f)
+		}
+		empty := syncTenant(t, map[string]string{partnersPath: `{"value":[]}`}, nil)
+		if f := finding(empty, "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST"); f.Status != "pass" || !strings.Contains(f.CurrentValue, "No cross-tenant partner overrides") {
+			t.Errorf("expected empty trust pass, got %+v", f)
+		}
+	})
+
+	t.Run("missing value array fails closed and 403 names Policy.Read.All", func(t *testing.T) {
+		bad := syncTenant(t, map[string]string{partnersPath: `{}`}, nil)
+		if st := bad.Coverage[AreaCrossTenantPartners]; st.Status != AreaFailed {
+			t.Fatalf("expected failed coverage, got %+v", st)
+		}
+		if f := finding(bad, "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST"); f.Status != "not_assessed" {
+			t.Errorf("expected not_assessed, got %+v", f)
+		}
+		denied := syncTenant(t, map[string]string{partnersPath: ""}, nil)
+		if st := denied.Coverage[AreaCrossTenantPartners]; st.Status != AreaNoPermission || !strings.Contains(st.Detail, "Policy.Read.All") {
+			t.Fatalf("expected no_permission with Policy.Read.All, got %+v", st)
+		}
+	})
+
+	t.Run("follows nextLink and rejects untrusted nextLink host", func(t *testing.T) {
+		var srvURL string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token"):
+				_, _ = w.Write([]byte(`{"access_token":"t"}`))
+			case r.URL.Path == partnersPath && r.URL.Query().Get("page") == "":
+				_, _ = w.Write([]byte(`{"value":[{"tenantId":"p-1"}],"@odata.nextLink":"` + srvURL + partnersPath + `?page=2"}`))
+			case r.URL.Path == partnersPath && r.URL.Query().Get("page") == "2":
+				_, _ = w.Write([]byte(`{"value":[{"tenantId":"p-2","inboundTrust":{"isHybridAzureADJoinedDeviceAccepted":true}}]}`))
+			default:
+				_, _ = w.Write([]byte(`{"value":[]}`))
+			}
+		}))
+		defer srv.Close()
+		srvURL = srv.URL
+		st, err := store.Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st.Close() }()
+		c := NewConnector(st, GraphConfig{TenantID: "tid", ClientID: "c", ClientSecret: "s", AuthorityURL: srv.URL, GraphBaseURL: srv.URL, DefenderBaseURL: srv.URL})
+		snap, err := c.Sync(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snap.CrossTenantPartners.TotalPartners != 2 || len(snap.CrossTenantPartners.InboundTrustPartners) != 1 {
+			t.Fatalf("pagination failed: %+v", snap.CrossTenantPartners)
+		}
+
+		evilSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token"):
+				_, _ = w.Write([]byte(`{"access_token":"t"}`))
+			case r.URL.Path == partnersPath:
+				_, _ = w.Write([]byte(`{"value":[],"@odata.nextLink":"https://attacker.example/v1.0/policies/crossTenantAccessPolicy/partners?page=2"}`))
+			default:
+				_, _ = w.Write([]byte(`{"value":[]}`))
+			}
+		}))
+		defer evilSrv.Close()
+		st2, err := store.Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st2.Close() }()
+		c2 := NewConnector(st2, GraphConfig{TenantID: "tid", ClientID: "c", ClientSecret: "s", AuthorityURL: evilSrv.URL, GraphBaseURL: evilSrv.URL, DefenderBaseURL: evilSrv.URL})
+		snap2, err := c2.Sync(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st := snap2.Coverage[AreaCrossTenantPartners]; st.Status != AreaFailed || !strings.Contains(st.Detail, "different host") {
 			t.Fatalf("expected untrusted nextLink rejection, got %+v", st)
 		}
 	})

@@ -188,6 +188,22 @@ function renderExternalSelfServiceSignUp(af: M365Snapshot['auth_flows']): ReactN
   return notReported
 }
 
+function renderCrossTenantPartnerTrust(cp: M365Snapshot['cross_tenant_partners']): ReactNode {
+  const trust = cp?.inbound_trust_partners ?? []
+  const total = cp?.total_partners ?? 0
+  if (trust.length > 0) return <span className={bad}>Trusted ({trust.join(', ')})</span>
+  if (total === 0) return 'No partner overrides configured'
+  return `None across ${plural(total, 'partner override')}`
+}
+
+function renderCrossTenantPartnerAutoConsent(cp: M365Snapshot['cross_tenant_partners']): ReactNode {
+  const auto = cp?.auto_consent_partners ?? []
+  const total = cp?.total_partners ?? 0
+  if (auto.length > 0) return <span className={bad}>Allowed ({auto.join(', ')})</span>
+  if (total === 0) return 'No partner overrides configured'
+  return `Disabled across ${plural(total, 'partner override')}`
+}
+
 function renderRegCampaignState(raw: string | undefined): ReactNode {
   const trimmed = raw?.trim()
   if (!trimmed) return notReported
@@ -1231,6 +1247,24 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Default inbound MFA and device trust</td>
                   <td data-label="Current state">{renderCrossTenantInboundTrust(snap.cross_tenant)}</td>
+                </tr>
+              </Table>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Cross-tenant partner overrides</h4>
+            {!isCovered(snap.coverage, 'cross_tenant_partners') ? (
+              <NotRead coverage={snap.coverage} area="cross_tenant_partners" />
+            ) : (
+              <Table head={['Setting', 'Current state']}>
+                <tr>
+                  <td className="text-ink">Partner inbound MFA and device trust</td>
+                  <td data-label="Current state">{renderCrossTenantPartnerTrust(snap.cross_tenant_partners)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Partner automatic inbound consent</td>
+                  <td data-label="Current state">{renderCrossTenantPartnerAutoConsent(snap.cross_tenant_partners)}</td>
                 </tr>
               </Table>
             )}

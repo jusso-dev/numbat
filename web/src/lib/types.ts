@@ -556,6 +556,7 @@ export type M365Area =
   | 'device_registration_policy'
   | 'authentication_methods'
   | 'cross_tenant_access'
+  | 'cross_tenant_partners'
   | 'sharepoint_settings'
   | 'email_authentication'
   | 'exchange_protection'
@@ -607,10 +608,17 @@ export interface AuthFlowsSummary {
   self_service_sign_up_enabled?: boolean
 }
 
+export interface CrossTenantPartnersSummary {
+  total_partners: number
+  inbound_trust_partners?: string[]
+  auto_consent_partners?: string[]
+}
+
 export interface M365Snapshot {
   coverage?: M365Coverage
   token_policies?: TokenPoliciesSummary
   auth_flows?: AuthFlowsSummary
+  cross_tenant_partners?: CrossTenantPartnersSummary
   tenant_id: string
   tenant_name: string
   primary_domain: string

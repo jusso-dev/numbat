@@ -356,32 +356,33 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	lockout10 := 10
 	b, _ := render(t, e, everySection)
 	b.M365 = &m365.Snapshot{
-		Coverage:           coveredAreas(m365.AreaSecureScore, m365.AreaIntune, m365.AreaIntuneSettings, m365.AreaIntuneEnrollment, m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaSecurityIncidents, m365.AreaRiskyUsers, m365.AreaRiskyWorkloads, m365.AreaEntraPolicies, m365.AreaTokenPolicies, m365.AreaAuthFlows, m365.AreaGroupSettings, m365.AreaNamedLocations, m365.AreaDomains, m365.AreaSecurityDefaults, m365.AreaConditionalAccess, m365.AreaPIMPolicy, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaOAuthGrants, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint),
-		SecureScorePct:     73,
-		SecureScoreActions: []m365.SecureScoreAction{{ControlName: "mdo_safelinks", Title: "Turn on Safe Links", Category: "Apps", Service: "MDO", Score: 0, MaxScore: 9, ScorePct: 0, Remediation: "Enable Safe Links."}},
-		Intune:             m365.IntuneComplianceSummary{TotalDevices: 10, CompliantCount: 7, NonCompliantCount: 3, EncryptedCount: 6, UnencryptedCount: 2, UnknownEncryptionCount: 2, StaleDevicesCount: 1, UnknownSyncCount: 1},
-		IntuneSettings:     m365.IntuneSettingsSummary{SecureByDefault: &yes, ComplianceCheckinThresholdDays: &days30},
-		IntuneEnrollment:   m365.IntuneEnrollmentSummary{DefaultPlatformPolicyFound: true, PersonalAllowedPlatforms: []string{}, UnknownPersonalPlatforms: []string{}, AndroidDABlocked: &yes, DefaultDeviceLimit: &limit5},
-		Defender:           m365.DefenderSummary{DeviceSecureScore: 61, OnboardedDevices: 12, ImpairedSensors: 2, InactiveSensors: 1, UnknownSensors: 3, ActiveAlerts: 4, UnknownSeverityAlerts: 2},
-		SecurityIncidents:  m365.SecurityIncidentsSummary{ActiveHighCount: 2, ActiveMediumCount: 3, UnknownSeverityCount: 1, UnknownStatusCount: 1},
-		RiskyUsers:         m365.RiskyUsersSummary{ConfirmedCompromisedCount: 1, HighRiskCount: 2, MediumRiskCount: 3, UnknownRiskCount: 1, UnknownStateCount: 1},
-		RiskyWorkloads:     m365.RiskyWorkloadsSummary{ConfirmedCompromisedCount: 1, HighRiskCount: 1, MediumRiskCount: 2, UnknownRiskCount: 1, UnknownStateCount: 1},
-		EntraPolicy:        m365.EntraPolicySummary{AllowedToCreateApps: &no, AllowedToCreateTenants: &no, AllowedToCreateSecurityGroups: &no, BlockMsolPowerShell: &yes, AllowedToReadBitlockerKeysForOwnedDevice: &no, AllowEmailVerifiedUsersToJoinOrganization: &no, AllowedToSignUpEmailBasedSubscriptions: &no, PermissionGrantPoliciesKnown: true, GuestUserRoleID: "2af84b1e-32c8-42b7-82bc-daa82404023b", AllowInvitesFrom: "adminsAndGuestInviters"},
-		TokenPolicies:      m365.TokenPoliciesSummary{TotalPolicies: 1, LongLivedPolicies: []string{"Long Session (08:00:00)"}, UnknownPolicies: []string{}},
-		AuthFlows:          m365.AuthFlowsSummary{SelfServiceSignUpEnabled: &no},
-		GroupSettings:      m365.GroupSettingsSummary{GroupUnifiedConfigured: true, EnableGroupCreation: &no, AllowToAddGuests: &no, PasswordRulesConfigured: true, EnableBannedPasswordCheck: &yes, LockoutThreshold: &lockout10},
-		NamedLocations:     m365.NamedLocationsSummary{TotalLocationCount: 2, TrustedLocationCount: 1},
-		Domains:            m365.DomainPasswordSummary{ManagedVerifiedDomains: 1, ExpiringDomains: []string{}, UnknownExpiryDomains: []string{}},
-		SecurityDefaults:   m365.SecurityDefaultsSummary{IsEnabled: &no},
-		ConditionalAccess:  m365.ConditionalAccessSummary{EnabledCount: 2},
-		PIMPolicy:          m365.PIMRolePolicySummary{PolicyFound: true, ActivationMFARequired: &yes, ActivationApprovalRequired: &yes, ActivationExpirationRequired: &yes, ActivationMaxDuration: "PT8H", ActivationMaxHours: 8, ActiveAdminExpirationRequired: &yes},
-		AdminConsent:       m365.AdminConsentSummary{IsEnabled: &yes, ReviewersKnown: true, ReviewerCount: 2},
-		AppManagement:      m365.AppManagementSummary{IsEnabled: &yes, RestrictionsKnown: true, PasswordLifetimeCapped: true, MaxPasswordLifetime: "P180D", MaxPasswordLifetimeDays: 180, KeyRestrictionsKnown: true, KeyLifetimeCapped: true, MaxKeyLifetime: "P365D", MaxKeyLifetimeDays: 365},
-		OAuthGrants:        m365.OAuthGrantsSummary{TotalAllPrincipalsGrants: 3, RiskyGrants: []m365.RiskyOAuthGrant{}},
-		DeviceRegistration: m365.DeviceRegistrationSummary{MultiFactorAuthConfiguration: "required", LocalAdminPasswordEnabled: &yes},
-		CrossTenant:        m365.CrossTenantSummary{IsServiceDefault: &no, B2BInboundUsersAccessType: "blocked", B2BInboundAllUsersTarget: &yes, B2BDirectInboundUsersAccessType: "blocked", B2BDirectInboundAllUsersTarget: &yes, InboundTrustMFAAccepted: &no, InboundTrustCompliantDeviceAccepted: &no, InboundTrustHybridDeviceAccepted: &no},
-		AuthMethods:        m365.AuthMethodsSummary{PolicyMigrationState: "migrationComplete", SMSEnabledAllUsers: &yes, VoiceEnabledAllUsers: &no, AuthenticatorState: "enabled", AuthenticatorAppContext: &yes, AuthenticatorLocationContext: &yes},
-		SharePoint:         m365.SharePointSummary{SharingCapability: "externalUserAndGuestSharing", ResharingByExternalUsers: &yes, RequireAcceptingUserMatch: &yes, LegacyAuthProtocolsEnabled: &no, IdleSessionSignOutEnabled: &yes, IdleSessionSignOutAfterSeconds: 3600, UnmanagedSyncAppRestricted: &yes},
+		Coverage:            coveredAreas(m365.AreaSecureScore, m365.AreaIntune, m365.AreaIntuneSettings, m365.AreaIntuneEnrollment, m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaSecurityIncidents, m365.AreaRiskyUsers, m365.AreaRiskyWorkloads, m365.AreaEntraPolicies, m365.AreaTokenPolicies, m365.AreaAuthFlows, m365.AreaGroupSettings, m365.AreaNamedLocations, m365.AreaDomains, m365.AreaSecurityDefaults, m365.AreaConditionalAccess, m365.AreaPIMPolicy, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaOAuthGrants, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaCrossTenantPartners, m365.AreaAuthMethods, m365.AreaSharePoint),
+		SecureScorePct:      73,
+		SecureScoreActions:  []m365.SecureScoreAction{{ControlName: "mdo_safelinks", Title: "Turn on Safe Links", Category: "Apps", Service: "MDO", Score: 0, MaxScore: 9, ScorePct: 0, Remediation: "Enable Safe Links."}},
+		Intune:              m365.IntuneComplianceSummary{TotalDevices: 10, CompliantCount: 7, NonCompliantCount: 3, EncryptedCount: 6, UnencryptedCount: 2, UnknownEncryptionCount: 2, StaleDevicesCount: 1, UnknownSyncCount: 1},
+		IntuneSettings:      m365.IntuneSettingsSummary{SecureByDefault: &yes, ComplianceCheckinThresholdDays: &days30},
+		IntuneEnrollment:    m365.IntuneEnrollmentSummary{DefaultPlatformPolicyFound: true, PersonalAllowedPlatforms: []string{}, UnknownPersonalPlatforms: []string{}, AndroidDABlocked: &yes, DefaultDeviceLimit: &limit5},
+		Defender:            m365.DefenderSummary{DeviceSecureScore: 61, OnboardedDevices: 12, ImpairedSensors: 2, InactiveSensors: 1, UnknownSensors: 3, ActiveAlerts: 4, UnknownSeverityAlerts: 2},
+		SecurityIncidents:   m365.SecurityIncidentsSummary{ActiveHighCount: 2, ActiveMediumCount: 3, UnknownSeverityCount: 1, UnknownStatusCount: 1},
+		RiskyUsers:          m365.RiskyUsersSummary{ConfirmedCompromisedCount: 1, HighRiskCount: 2, MediumRiskCount: 3, UnknownRiskCount: 1, UnknownStateCount: 1},
+		RiskyWorkloads:      m365.RiskyWorkloadsSummary{ConfirmedCompromisedCount: 1, HighRiskCount: 1, MediumRiskCount: 2, UnknownRiskCount: 1, UnknownStateCount: 1},
+		EntraPolicy:         m365.EntraPolicySummary{AllowedToCreateApps: &no, AllowedToCreateTenants: &no, AllowedToCreateSecurityGroups: &no, BlockMsolPowerShell: &yes, AllowedToReadBitlockerKeysForOwnedDevice: &no, AllowEmailVerifiedUsersToJoinOrganization: &no, AllowedToSignUpEmailBasedSubscriptions: &no, PermissionGrantPoliciesKnown: true, GuestUserRoleID: "2af84b1e-32c8-42b7-82bc-daa82404023b", AllowInvitesFrom: "adminsAndGuestInviters"},
+		TokenPolicies:       m365.TokenPoliciesSummary{TotalPolicies: 1, LongLivedPolicies: []string{"Long Session (08:00:00)"}, UnknownPolicies: []string{}},
+		AuthFlows:           m365.AuthFlowsSummary{SelfServiceSignUpEnabled: &no},
+		GroupSettings:       m365.GroupSettingsSummary{GroupUnifiedConfigured: true, EnableGroupCreation: &no, AllowToAddGuests: &no, PasswordRulesConfigured: true, EnableBannedPasswordCheck: &yes, LockoutThreshold: &lockout10},
+		NamedLocations:      m365.NamedLocationsSummary{TotalLocationCount: 2, TrustedLocationCount: 1},
+		Domains:             m365.DomainPasswordSummary{ManagedVerifiedDomains: 1, ExpiringDomains: []string{}, UnknownExpiryDomains: []string{}},
+		SecurityDefaults:    m365.SecurityDefaultsSummary{IsEnabled: &no},
+		ConditionalAccess:   m365.ConditionalAccessSummary{EnabledCount: 2},
+		PIMPolicy:           m365.PIMRolePolicySummary{PolicyFound: true, ActivationMFARequired: &yes, ActivationApprovalRequired: &yes, ActivationExpirationRequired: &yes, ActivationMaxDuration: "PT8H", ActivationMaxHours: 8, ActiveAdminExpirationRequired: &yes},
+		AdminConsent:        m365.AdminConsentSummary{IsEnabled: &yes, ReviewersKnown: true, ReviewerCount: 2},
+		AppManagement:       m365.AppManagementSummary{IsEnabled: &yes, RestrictionsKnown: true, PasswordLifetimeCapped: true, MaxPasswordLifetime: "P180D", MaxPasswordLifetimeDays: 180, KeyRestrictionsKnown: true, KeyLifetimeCapped: true, MaxKeyLifetime: "P365D", MaxKeyLifetimeDays: 365},
+		OAuthGrants:         m365.OAuthGrantsSummary{TotalAllPrincipalsGrants: 3, RiskyGrants: []m365.RiskyOAuthGrant{}},
+		DeviceRegistration:  m365.DeviceRegistrationSummary{MultiFactorAuthConfiguration: "required", LocalAdminPasswordEnabled: &yes},
+		CrossTenant:         m365.CrossTenantSummary{IsServiceDefault: &no, B2BInboundUsersAccessType: "blocked", B2BInboundAllUsersTarget: &yes, B2BDirectInboundUsersAccessType: "blocked", B2BDirectInboundAllUsersTarget: &yes, InboundTrustMFAAccepted: &no, InboundTrustCompliantDeviceAccepted: &no, InboundTrustHybridDeviceAccepted: &no},
+		CrossTenantPartners: m365.CrossTenantPartnersSummary{TotalPartners: 1, InboundTrustPartners: []string{"partner-tid (MFA)"}, AutoConsentPartners: []string{"partner-tid"}},
+		AuthMethods:         m365.AuthMethodsSummary{PolicyMigrationState: "migrationComplete", SMSEnabledAllUsers: &yes, VoiceEnabledAllUsers: &no, AuthenticatorState: "enabled", AuthenticatorAppContext: &yes, AuthenticatorLocationContext: &yes},
+		SharePoint:          m365.SharePointSummary{SharingCapability: "externalUserAndGuestSharing", ResharingByExternalUsers: &yes, RequireAcceptingUserMatch: &yes, LegacyAuthProtocolsEnabled: &no, IdleSessionSignOutEnabled: &yes, IdleSessionSignOutAfterSeconds: 3600, UnmanagedSyncAppRestricted: &yes},
 		Findings: []m365.M365Finding{
 			{CheckID: "M365-PASS", Title: "Passing check", Status: "pass", CurrentValue: "Fine.", Remediation: "Nothing."},
 			{CheckID: "M365-FAIL", Title: "Failing check", Status: "fail", CurrentValue: "Broken.", Remediation: "Fix it."},
@@ -418,6 +419,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		"<td>Device registration and LAPS</td><td>MFA to join devices: required. Entra LAPS: enabled. Local admin on Entra join: Not reported. Entra join scope: Not reported. Device quota per user: Not reported.</td>",
 		"SMS: on for all users. Voice: not on for all users. Unified policy migration: complete. Authenticator context: enabled for all users. FIDO2/passkeys: Not reported. Email OTP: Not reported. Registration campaign: Not reported.",
 		"<td>Cross-tenant B2B access</td><td>Inbound collaboration: blocked for unlisted external organisations. Inbound direct connect: blocked for unlisted external organisations. Inbound trust: not trusted for unlisted external organisations.</td>",
+		"<td>Cross-tenant partner overrides</td><td>inbound trust on partner-tid (MFA); auto-consent on partner-tid</td>",
 		"External sharing: anonymous links allowed. Guest resharing: allowed. Legacy auth: blocked. Idle sign-out: enabled (1 hour). Unmanaged sync: blocked. Guest invite match: required. Domain restrictions: Not reported.",
 		"<h3>Microsoft 365 checks</h3>",
 		"<h3>Microsoft Secure Score improvement actions</h3>",
@@ -494,7 +496,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	// What was not read is not checked, never 0 and never fine.
 	b.M365.Coverage = coveredAreas()
 	page, _ = RenderReportHTML(b)
-	for _, row := range []string{"Intune device health", "Intune compliance settings", "Intune enrolment restrictions", "Defender sensors", "Active High and Critical Defender alerts", "Defender XDR active incidents", "Entra ID risky users", "Entra ID risky workload identities", "Entra ID tenant policies", "Token lifetime policies", "External self-service guest sign-up", "Microsoft 365 groups and password protection", "Trusted IP named locations", "Domain password expiration", "Security Defaults", "Global Administrator PIM policy", "Admin consent workflow", "App credential policy", "App certificate policy", "Tenant-wide OAuth grants", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive"} {
+	for _, row := range []string{"Intune device health", "Intune compliance settings", "Intune enrolment restrictions", "Defender sensors", "Active High and Critical Defender alerts", "Defender XDR active incidents", "Entra ID risky users", "Entra ID risky workload identities", "Entra ID tenant policies", "Token lifetime policies", "External self-service guest sign-up", "Microsoft 365 groups and password protection", "Trusted IP named locations", "Domain password expiration", "Security Defaults", "Global Administrator PIM policy", "Admin consent workflow", "App credential policy", "App certificate policy", "Tenant-wide OAuth grants", "Device registration and LAPS", "Cross-tenant B2B access", "Cross-tenant partner overrides", "Weak sign-in methods", "SharePoint and OneDrive"} {
 		if !strings.Contains(string(page), "<td>"+row+"</td><td>Not checked</td>") {
 			t.Errorf("%s should be not checked", row)
 		}
@@ -504,10 +506,10 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	}
 
 	// None of it is in the report for the board, which stays short.
-	b.M365.Coverage = coveredAreas(m365.AreaSecureScore, m365.AreaIntune, m365.AreaIntuneSettings, m365.AreaIntuneEnrollment, m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaSecurityIncidents, m365.AreaRiskyUsers, m365.AreaRiskyWorkloads, m365.AreaEntraPolicies, m365.AreaTokenPolicies, m365.AreaAuthFlows, m365.AreaGroupSettings, m365.AreaNamedLocations, m365.AreaDomains, m365.AreaSecurityDefaults, m365.AreaConditionalAccess, m365.AreaPIMPolicy, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaOAuthGrants, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint)
+	b.M365.Coverage = coveredAreas(m365.AreaSecureScore, m365.AreaIntune, m365.AreaIntuneSettings, m365.AreaIntuneEnrollment, m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaSecurityIncidents, m365.AreaRiskyUsers, m365.AreaRiskyWorkloads, m365.AreaEntraPolicies, m365.AreaTokenPolicies, m365.AreaAuthFlows, m365.AreaGroupSettings, m365.AreaNamedLocations, m365.AreaDomains, m365.AreaSecurityDefaults, m365.AreaConditionalAccess, m365.AreaPIMPolicy, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaOAuthGrants, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaCrossTenantPartners, m365.AreaAuthMethods, m365.AreaSharePoint)
 	b.Audience = "board"
 	page, _ = RenderReportHTML(b)
-	for _, absent := range []string{"Intune device health", "Intune compliance settings", "Intune enrolment restrictions", "Defender Secure Score for Devices", "Defender sensors", "Defender alerts", "Defender XDR active incidents", "Entra ID risky users", "Entra ID risky workload identities", "Entra ID tenant policies", "Token lifetime policies", "External self-service guest sign-up", "Microsoft 365 groups and password protection", "Trusted IP named locations", "Domain password expiration", "Security Defaults", "Global Administrator PIM policy", "Admin consent workflow", "App credential policy", "App certificate policy", "Tenant-wide OAuth grants", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive", "Microsoft 365 checks", "Microsoft Secure Score improvement actions", "M365-PASS"} {
+	for _, absent := range []string{"Intune device health", "Intune compliance settings", "Intune enrolment restrictions", "Defender Secure Score for Devices", "Defender sensors", "Defender alerts", "Defender XDR active incidents", "Entra ID risky users", "Entra ID risky workload identities", "Entra ID tenant policies", "Token lifetime policies", "External self-service guest sign-up", "Microsoft 365 groups and password protection", "Trusted IP named locations", "Domain password expiration", "Security Defaults", "Global Administrator PIM policy", "Admin consent workflow", "App credential policy", "App certificate policy", "Tenant-wide OAuth grants", "Device registration and LAPS", "Cross-tenant B2B access", "Cross-tenant partner overrides", "Weak sign-in methods", "SharePoint and OneDrive", "Microsoft 365 checks", "Microsoft Secure Score improvement actions", "M365-PASS"} {
 		if strings.Contains(string(page), absent) {
 			t.Errorf("the board report has %q", absent)
 		}
