@@ -353,9 +353,10 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	yes, no := true, false
 	days30 := 30
 	limit5 := 5
+	lockout10 := 10
 	b, _ := render(t, e, everySection)
 	b.M365 = &m365.Snapshot{
-		Coverage:           coveredAreas(m365.AreaSecureScore, m365.AreaIntune, m365.AreaIntuneSettings, m365.AreaIntuneEnrollment, m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaNamedLocations, m365.AreaDomains, m365.AreaSecurityDefaults, m365.AreaConditionalAccess, m365.AreaPIMPolicy, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaOAuthGrants, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint),
+		Coverage:           coveredAreas(m365.AreaSecureScore, m365.AreaIntune, m365.AreaIntuneSettings, m365.AreaIntuneEnrollment, m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaGroupSettings, m365.AreaNamedLocations, m365.AreaDomains, m365.AreaSecurityDefaults, m365.AreaConditionalAccess, m365.AreaPIMPolicy, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaOAuthGrants, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint),
 		SecureScorePct:     73,
 		SecureScoreActions: []m365.SecureScoreAction{{ControlName: "mdo_safelinks", Title: "Turn on Safe Links", Category: "Apps", Service: "MDO", Score: 0, MaxScore: 9, ScorePct: 0, Remediation: "Enable Safe Links."}},
 		Intune:             m365.IntuneComplianceSummary{TotalDevices: 10, CompliantCount: 7, NonCompliantCount: 3, EncryptedCount: 6, UnencryptedCount: 2, UnknownEncryptionCount: 2, StaleDevicesCount: 1, UnknownSyncCount: 1},
@@ -363,6 +364,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		IntuneEnrollment:   m365.IntuneEnrollmentSummary{DefaultPlatformPolicyFound: true, PersonalAllowedPlatforms: []string{}, UnknownPersonalPlatforms: []string{}, AndroidDABlocked: &yes, DefaultDeviceLimit: &limit5},
 		Defender:           m365.DefenderSummary{DeviceSecureScore: 61, OnboardedDevices: 12, ImpairedSensors: 2, InactiveSensors: 1, UnknownSensors: 3, ActiveAlerts: 4, UnknownSeverityAlerts: 2},
 		EntraPolicy:        m365.EntraPolicySummary{AllowedToCreateApps: &no, AllowedToCreateTenants: &no, AllowedToCreateSecurityGroups: &no, BlockMsolPowerShell: &yes, AllowedToReadBitlockerKeysForOwnedDevice: &no, AllowEmailVerifiedUsersToJoinOrganization: &no, AllowedToSignUpEmailBasedSubscriptions: &no, PermissionGrantPoliciesKnown: true, GuestUserRoleID: "2af84b1e-32c8-42b7-82bc-daa82404023b", AllowInvitesFrom: "adminsAndGuestInviters"},
+		GroupSettings:      m365.GroupSettingsSummary{GroupUnifiedConfigured: true, EnableGroupCreation: &no, AllowToAddGuests: &no, PasswordRulesConfigured: true, EnableBannedPasswordCheck: &yes, LockoutThreshold: &lockout10},
 		NamedLocations:     m365.NamedLocationsSummary{TotalLocationCount: 2, TrustedLocationCount: 1},
 		Domains:            m365.DomainPasswordSummary{ManagedVerifiedDomains: 1, ExpiringDomains: []string{}, UnknownExpiryDomains: []string{}},
 		SecurityDefaults:   m365.SecurityDefaultsSummary{IsEnabled: &no},
@@ -396,6 +398,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 		"App registration: users cannot register apps. User consent: disabled. Guest role: restricted guest. Guest invitations: adminsAndGuestInviters. Tenant creation: users cannot create tenants. MSOL PowerShell: blocked. BitLocker recovery keys: blocked. Self-service sign-up: blocked. Security groups: users cannot create security groups. Risky app consent: Not reported.",
 		"<td>Trusted IP named locations</td><td>tightly scoped (1 trusted IP location)</td>",
 		"<td>Domain password expiration</td><td>never expire (1 verified cloud-managed domain)</td>",
+		"<td>Microsoft 365 groups and password protection</td><td>Group creation: restricted. External guests in groups: blocked. Custom banned passwords: enabled. Smart Lockout: 10 failed attempts.</td>",
 		"<td>Admin consent workflow</td><td>enabled with 2 reviewer scopes</td>",
 		"<td>Security Defaults</td><td>disabled (Conditional Access active)</td>",
 		"<td>Global Administrator PIM policy</td><td>Activation MFA: required. Approval: required. Max duration: PT8H. Active assignment expiry: required.</td>",
@@ -481,7 +484,7 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	// What was not read is not checked, never 0 and never fine.
 	b.M365.Coverage = coveredAreas()
 	page, _ = RenderReportHTML(b)
-	for _, row := range []string{"Intune device health", "Intune compliance settings", "Intune enrolment restrictions", "Defender sensors", "Active High and Critical Defender alerts", "Entra ID tenant policies", "Trusted IP named locations", "Domain password expiration", "Security Defaults", "Global Administrator PIM policy", "Admin consent workflow", "App credential policy", "App certificate policy", "Tenant-wide OAuth grants", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive"} {
+	for _, row := range []string{"Intune device health", "Intune compliance settings", "Intune enrolment restrictions", "Defender sensors", "Active High and Critical Defender alerts", "Entra ID tenant policies", "Microsoft 365 groups and password protection", "Trusted IP named locations", "Domain password expiration", "Security Defaults", "Global Administrator PIM policy", "Admin consent workflow", "App credential policy", "App certificate policy", "Tenant-wide OAuth grants", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive"} {
 		if !strings.Contains(string(page), "<td>"+row+"</td><td>Not checked</td>") {
 			t.Errorf("%s should be not checked", row)
 		}
@@ -491,10 +494,10 @@ func TestDeepM365DetailIsForTheTechnicalReport(t *testing.T) {
 	}
 
 	// None of it is in the report for the board, which stays short.
-	b.M365.Coverage = coveredAreas(m365.AreaSecureScore, m365.AreaIntune, m365.AreaIntuneSettings, m365.AreaIntuneEnrollment, m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaNamedLocations, m365.AreaDomains, m365.AreaSecurityDefaults, m365.AreaConditionalAccess, m365.AreaPIMPolicy, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaOAuthGrants, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint)
+	b.M365.Coverage = coveredAreas(m365.AreaSecureScore, m365.AreaIntune, m365.AreaIntuneSettings, m365.AreaIntuneEnrollment, m365.AreaDefender, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaEntraPolicies, m365.AreaGroupSettings, m365.AreaNamedLocations, m365.AreaDomains, m365.AreaSecurityDefaults, m365.AreaConditionalAccess, m365.AreaPIMPolicy, m365.AreaAdminConsent, m365.AreaAppManagement, m365.AreaOAuthGrants, m365.AreaDeviceRegistration, m365.AreaCrossTenant, m365.AreaAuthMethods, m365.AreaSharePoint)
 	b.Audience = "board"
 	page, _ = RenderReportHTML(b)
-	for _, absent := range []string{"Intune device health", "Intune compliance settings", "Intune enrolment restrictions", "Defender Secure Score for Devices", "Defender sensors", "Defender alerts", "Entra ID tenant policies", "Trusted IP named locations", "Domain password expiration", "Security Defaults", "Global Administrator PIM policy", "Admin consent workflow", "App credential policy", "App certificate policy", "Tenant-wide OAuth grants", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive", "Microsoft 365 checks", "Microsoft Secure Score improvement actions", "M365-PASS"} {
+	for _, absent := range []string{"Intune device health", "Intune compliance settings", "Intune enrolment restrictions", "Defender Secure Score for Devices", "Defender sensors", "Defender alerts", "Entra ID tenant policies", "Microsoft 365 groups and password protection", "Trusted IP named locations", "Domain password expiration", "Security Defaults", "Global Administrator PIM policy", "Admin consent workflow", "App credential policy", "App certificate policy", "Tenant-wide OAuth grants", "Device registration and LAPS", "Cross-tenant B2B access", "Weak sign-in methods", "SharePoint and OneDrive", "Microsoft 365 checks", "Microsoft Secure Score improvement actions", "M365-PASS"} {
 		if strings.Contains(string(page), absent) {
 			t.Errorf("the board report has %q", absent)
 		}

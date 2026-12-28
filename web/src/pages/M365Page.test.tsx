@@ -1774,6 +1774,74 @@ describe('M365Page', () => {
     expect(screen.getByText(/Grant Directory\.Read\.All\./)).toBeInTheDocument()
   })
 
+  it('shows hardened Microsoft 365 group governance and password protection on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, group_settings: ok },
+      group_settings: {
+        group_unified_configured: true,
+        enable_group_creation: false,
+        allow_to_add_guests: false,
+        password_rules_configured: true,
+        enable_banned_password_check: true,
+        lockout_threshold: 10,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByRole('heading', { name: 'Microsoft 365 groups and password protection' })).toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /Microsoft 365 group creation/ })).getByText('Restricted')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /External guests in Microsoft 365 groups/ })).getByText('Blocked')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Custom banned password list/ })).getByText('Enabled')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Smart Lockout threshold/ })).getByText('10 failed attempts')).not.toHaveClass('text-critical')
+  })
+
+  it('flags Microsoft defaults and permissive group governance and password settings', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, group_settings: ok },
+      group_settings: {
+        enable_group_creation: true,
+        lockout_threshold: 15,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Microsoft 365 group creation/ })).getByText('Allowed for all users')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /External guests in Microsoft 365 groups/ })).getByText('Allowed (Microsoft default)')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Custom banned password list/ })).getByText('Disabled (Microsoft default)')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Smart Lockout threshold/ })).getByText('15 failed attempts (above 10)')).toHaveClass('text-critical')
+  })
+
+  it('warns on unrecognised group governance and password protection values', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, group_settings: ok },
+      group_settings: {
+        enable_group_creation_raw: 'maybe',
+        allow_to_add_guests_raw: 'sometimes',
+        enable_banned_password_raw: 'unknown',
+        lockout_threshold_raw: 'abc',
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Microsoft 365 group creation/ })).getByText('Unrecognised (maybe)')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /External guests in Microsoft 365 groups/ })).getByText('Unrecognised (sometimes)')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Custom banned password list/ })).getByText('Unrecognised (unknown)')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Smart Lockout threshold/ })).getByText('Unrecognised (abc)')).toHaveClass('text-warning')
+  })
+
+  it('shows NotRead when group_settings was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, group_settings: { status: 'no_permission', detail: 'Grant GroupSettings.Read.All.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByText(/Grant GroupSettings\.Read\.All\./)).toBeInTheDocument()
+  })
+
   it('exports Microsoft 365 checks CSV from page actions', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:m365')
     URL.revokeObjectURL = vi.fn()

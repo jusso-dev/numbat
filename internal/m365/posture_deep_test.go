@@ -1054,6 +1054,9 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-OAUTH-RISKY-GRANTS":  "pass",
 		"M365-INTUNE-PERSONAL-ENROL":     "pass",
 		"M365-INTUNE-ANDROID-DA":         "pass",
+		"M365-ENTRA-GROUP-CREATION":      "pass",
+		"M365-ENTRA-GROUP-GUESTS":        "pass",
+		"M365-ENTRA-PASSWORD-PROTECTION": "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -1064,8 +1067,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 74 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 74", failed, total)
+	if failed != 19 || total != 77 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 77", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -2200,6 +2203,131 @@ func TestIntuneEnrollmentChecks(t *testing.T) {
 		}
 		if !snap.Covers(AreaIntuneSettings) || finding(snap, "M365-INTUNE-SECURE-BY-DEFAULT").Status != "pass" {
 			t.Errorf("intune_settings should stay independent: %+v", snap.Coverage[AreaIntuneSettings])
+		}
+	})
+}
+
+func TestGroupSettingsChecks(t *testing.T) {
+	const groupPath = graph1 + "groupSettings"
+	const authzPath = graph1 + "policies/authorizationPolicy"
+
+	t.Run("hardened settings pass all three checks", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			groupPath: `{"value":[
+				{"id":"g1","displayName":"Group.Unified","templateId":"` + groupUnifiedTemplateID + `","values":[
+					{"name":"EnableGroupCreation","value":"false"},
+					{"name":"AllowToAddGuests","value":"false"}
+				]},
+				{"id":"p1","displayName":"Password Rule Settings","templateId":"` + passwordRuleSettingsTemplateID + `","values":[
+					{"name":"EnableBannedPasswordCheck","value":"true"},
+					{"name":"LockoutThreshold","value":"10"}
+				]}
+			]}`,
+		}, nil)
+		for _, id := range []string{"M365-ENTRA-GROUP-CREATION", "M365-ENTRA-GROUP-GUESTS", "M365-ENTRA-PASSWORD-PROTECTION"} {
+			if f := finding(snap, id); f.Status != "pass" {
+				t.Errorf("%s: got %s (%s), want pass", id, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("empty overrides fail all three checks using Microsoft defaults", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{groupPath: `{"value":[]}`}, nil)
+		for _, id := range []string{"M365-ENTRA-GROUP-CREATION", "M365-ENTRA-GROUP-GUESTS", "M365-ENTRA-PASSWORD-PROTECTION"} {
+			if f := finding(snap, id); f.Status != "fail" {
+				t.Errorf("%s: got %s (%s), want fail", id, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("permissive explicit values fail all three checks", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			groupPath: `{"value":[
+				{"id":"g1","templateId":"` + groupUnifiedTemplateID + `","values":[
+					{"name":"EnableGroupCreation","value":"true"},
+					{"name":"AllowToAddGuests","value":"true"}
+				]},
+				{"id":"p1","templateId":"` + passwordRuleSettingsTemplateID + `","values":[
+					{"name":"EnableBannedPasswordCheck","value":"false"},
+					{"name":"LockoutThreshold","value":"20"}
+				]}
+			]}`,
+		}, nil)
+		for _, id := range []string{"M365-ENTRA-GROUP-CREATION", "M365-ENTRA-GROUP-GUESTS", "M365-ENTRA-PASSWORD-PROTECTION"} {
+			if f := finding(snap, id); f.Status != "fail" {
+				t.Errorf("%s: got %s (%s), want fail", id, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("banned password enabled with lockout 15 fails", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			groupPath: `{"value":[{"id":"p1","templateId":"` + passwordRuleSettingsTemplateID + `","values":[
+				{"name":"EnableBannedPasswordCheck","value":"true"},
+				{"name":"LockoutThreshold","value":"15"}
+			]}]}`,
+		}, nil)
+		f := finding(snap, "M365-ENTRA-PASSWORD-PROTECTION")
+		if f.Status != "fail" || !strings.Contains(f.CurrentValue, "15") {
+			t.Fatalf("expected fail mentioning 15, got %+v", f)
+		}
+	})
+
+	t.Run("omitted lockout with banned passwords enabled passes using default 10", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			groupPath: `{"value":[{"id":"p1","templateId":"` + passwordRuleSettingsTemplateID + `","values":[
+				{"name":"EnableBannedPasswordCheck","value":"true"}
+			]}]}`,
+		}, nil)
+		if f := finding(snap, "M365-ENTRA-PASSWORD-PROTECTION"); f.Status != "pass" || !strings.Contains(f.CurrentValue, "default 10") {
+			t.Fatalf("expected pass mentioning default 10, got %+v", f)
+		}
+	})
+
+	t.Run("unrecognised values return not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			groupPath: `{"value":[
+				{"id":"g1","templateId":"` + groupUnifiedTemplateID + `","values":[
+					{"name":"EnableGroupCreation","value":"maybe"},
+					{"name":"AllowToAddGuests","value":"sometimes"}
+				]},
+				{"id":"p1","templateId":"` + passwordRuleSettingsTemplateID + `","values":[
+					{"name":"EnableBannedPasswordCheck","value":"unknown"},
+					{"name":"LockoutThreshold","value":"abc"}
+				]}
+			]}`,
+		}, nil)
+		for _, id := range []string{"M365-ENTRA-GROUP-CREATION", "M365-ENTRA-GROUP-GUESTS", "M365-ENTRA-PASSWORD-PROTECTION"} {
+			if f := finding(snap, id); f.Status != "not_assessed" {
+				t.Errorf("%s: got %s (%s), want not_assessed", id, f.Status, f.CurrentValue)
+			}
+		}
+		zeroLockout := syncTenant(t, map[string]string{
+			groupPath: `{"value":[{"id":"p1","templateId":"` + passwordRuleSettingsTemplateID + `","values":[
+				{"name":"EnableBannedPasswordCheck","value":"true"},
+				{"name":"LockoutThreshold","value":"0"}
+			]}]}`,
+		}, nil)
+		if f := finding(zeroLockout, "M365-ENTRA-PASSWORD-PROTECTION"); f.Status != "not_assessed" {
+			t.Errorf("zero lockout: got %+v, want not_assessed", f)
+		}
+	})
+
+	t.Run("403 returns no_permission and keeps entra_policies independent", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			groupPath: "",
+			authzPath: `{"allowInvitesFrom":"none","guestUserRoleId":"` + guestRoleRestrictedID + `","defaultUserRolePermissions":{"allowedToCreateApps":false,"permissionGrantPoliciesAssigned":[]}}`,
+		}, nil)
+		if st := snap.Coverage[AreaGroupSettings]; st.Status != AreaNoPermission || !strings.Contains(st.Detail, "GroupSettings.Read.All") {
+			t.Fatalf("unexpected coverage: %+v", st)
+		}
+		for _, id := range []string{"M365-ENTRA-GROUP-CREATION", "M365-ENTRA-GROUP-GUESTS", "M365-ENTRA-PASSWORD-PROTECTION"} {
+			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "GroupSettings.Read.All") {
+				t.Errorf("%s on 403: got %+v", id, f)
+			}
+		}
+		if !snap.Covers(AreaEntraPolicies) || finding(snap, "M365-ENTRA-USER-APP-REG").Status != "pass" {
+			t.Errorf("entra_policies should remain independent: %+v", snap.Coverage[AreaEntraPolicies])
 		}
 	})
 }

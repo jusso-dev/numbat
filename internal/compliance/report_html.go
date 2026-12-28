@@ -55,6 +55,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"sensorSummary":             sensorSummary,
 	"alertSummary":              alertSummary,
 	"entraPolicySummary":        entraPolicySummary,
+	"groupSettingsSummary":      groupSettingsSummary,
 	"namedLocationsSummary":     namedLocationsSummary,
 	"domainPasswordSummary":     domainPasswordSummary,
 	"adminConsentSummary":       adminConsentSummary,
@@ -439,6 +440,44 @@ func oauthGrantsSummary(og m365.OAuthGrantsSummary) string {
 		return fmt.Sprintf("risky grants on %s", strings.Join(names, "; "))
 	}
 	return fmt.Sprintf("no risky non-Microsoft grants (%s checked)", choose(og.TotalAllPrincipalsGrants, "1 tenant-wide grant", fmt.Sprintf("%d tenant-wide grants", og.TotalAllPrincipalsGrants)))
+}
+
+func groupSettingsSummary(gs m365.GroupSettingsSummary) string {
+	creation := "allowed for all users (Microsoft default)"
+	switch {
+	case gs.EnableGroupCreation == nil && gs.EnableGroupCreationRaw != "":
+		creation = "Unrecognised (" + gs.EnableGroupCreationRaw + ")"
+	case gs.EnableGroupCreation != nil && !*gs.EnableGroupCreation:
+		creation = "restricted"
+	case gs.EnableGroupCreation != nil && *gs.EnableGroupCreation:
+		creation = "allowed for all users"
+	}
+	guests := "allowed (Microsoft default)"
+	switch {
+	case gs.AllowToAddGuests == nil && gs.AllowToAddGuestsRaw != "":
+		guests = "Unrecognised (" + gs.AllowToAddGuestsRaw + ")"
+	case gs.AllowToAddGuests != nil && !*gs.AllowToAddGuests:
+		guests = "blocked"
+	case gs.AllowToAddGuests != nil && *gs.AllowToAddGuests:
+		guests = "allowed"
+	}
+	banned := "disabled (Microsoft default)"
+	switch {
+	case gs.EnableBannedPasswordCheck == nil && gs.EnableBannedPasswordRaw != "":
+		banned = "Unrecognised (" + gs.EnableBannedPasswordRaw + ")"
+	case gs.EnableBannedPasswordCheck != nil && *gs.EnableBannedPasswordCheck:
+		banned = "enabled"
+	case gs.EnableBannedPasswordCheck != nil && !*gs.EnableBannedPasswordCheck:
+		banned = "disabled"
+	}
+	lockout := "default (10 failed attempts)"
+	switch {
+	case gs.LockoutThreshold == nil && gs.LockoutThresholdRaw != "":
+		lockout = "Unrecognised (" + gs.LockoutThresholdRaw + ")"
+	case gs.LockoutThreshold != nil:
+		lockout = choose(*gs.LockoutThreshold, "1 failed attempt", fmt.Sprintf("%d failed attempts", *gs.LockoutThreshold))
+	}
+	return fmt.Sprintf("Group creation: %s. External guests in groups: %s. Custom banned passwords: %s. Smart Lockout: %s.", creation, guests, banned, lockout)
 }
 
 func deviceRegistrationSummary(d m365.DeviceRegistrationSummary) string {

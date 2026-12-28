@@ -640,6 +640,10 @@ func buildDemoSnapshot() *Snapshot {
 	intuneCheckinDays := 30
 	intuneAndroidDABlocked := true
 	intuneDeviceLimit := 5
+	groupCreateOff := false
+	groupGuestsOff := false
+	bannedPwdOn := true
+	lockoutTen := 10
 	snap := &Snapshot{
 		TenantID:           "7a8c91d4-3f2b-4c6e-9a10-550e8400e29b",
 		TenantName:         "Southern Cross Civic Services",
@@ -816,6 +820,14 @@ func buildDemoSnapshot() *Snapshot {
 			PermissionGrantPoliciesAssigned:           []string{legacyUserConsentPolicy},
 			AllowInvitesFrom:                          "adminsAndGuestInviters",
 			GuestUserRoleID:                           guestRoleRestrictedID,
+		},
+		GroupSettings: GroupSettingsSummary{
+			GroupUnifiedConfigured:    true,
+			EnableGroupCreation:       &groupCreateOff,
+			AllowToAddGuests:          &groupGuestsOff,
+			PasswordRulesConfigured:   true,
+			EnableBannedPasswordCheck: &bannedPwdOn,
+			LockoutThreshold:          &lockoutTen,
 		},
 		Domains: DomainPasswordSummary{
 			ManagedVerifiedDomains: 1,

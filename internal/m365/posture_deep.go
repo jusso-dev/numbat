@@ -19,6 +19,9 @@ const (
 	guestRoleGuestID      = "10dae51f-b6af-4016-8d66-8c2a99b929b3"
 	guestRoleRestrictedID = "2af84b1e-32c8-42b7-82bc-daa82404023b"
 
+	groupUnifiedTemplateID         = "62375ab9-6b52-47ed-826b-58e47e0e304b"
+	passwordRuleSettingsTemplateID = "5cf42378-d67d-4f36-ba46-e8b86229381d"
+
 	// Built-in Entra ID app user consent policies assigned via permissionGrantPoliciesAssigned.
 	legacyUserConsentPolicy      = "ManagePermissionGrantsForSelf.microsoft-user-default-legacy"
 	lowUserConsentPolicy         = "ManagePermissionGrantsForSelf.microsoft-user-default-low"
@@ -92,6 +95,20 @@ type DomainPasswordSummary struct {
 	FederatedDomains       int      `json:"federated_domains,omitempty"`
 	ExpiringDomains        []string `json:"expiring_domains"`
 	UnknownExpiryDomains   []string `json:"unknown_expiry_domains"`
+}
+
+// GroupSettingsSummary holds tenant-wide Group.Unified and Password Rule Settings overrides.
+type GroupSettingsSummary struct {
+	GroupUnifiedConfigured    bool   `json:"group_unified_configured,omitempty"`
+	EnableGroupCreation       *bool  `json:"enable_group_creation,omitempty"`
+	EnableGroupCreationRaw    string `json:"enable_group_creation_raw,omitempty"`
+	AllowToAddGuests          *bool  `json:"allow_to_add_guests,omitempty"`
+	AllowToAddGuestsRaw       string `json:"allow_to_add_guests_raw,omitempty"`
+	PasswordRulesConfigured   bool   `json:"password_rules_configured,omitempty"`
+	EnableBannedPasswordCheck *bool  `json:"enable_banned_password_check,omitempty"`
+	EnableBannedPasswordRaw   string `json:"enable_banned_password_raw,omitempty"`
+	LockoutThreshold          *int   `json:"lockout_threshold,omitempty"`
+	LockoutThresholdRaw       string `json:"lockout_threshold_raw,omitempty"`
 }
 
 // NamedLocationsSummary captures Conditional Access IP and country named location posture.
@@ -599,6 +616,78 @@ func (g graph) domainsPolicy(ctx context.Context, snap *Snapshot) error {
 	slices.Sort(sum.ExpiringDomains)
 	slices.Sort(sum.UnknownExpiryDomains)
 	snap.Domains = sum
+	return nil
+}
+
+type graphGroupSetting struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	TemplateID  string `json:"templateId"`
+	Values      []struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	} `json:"values"`
+}
+
+func parseSettingBool(raw string) (*bool, string) {
+	s := strings.TrimSpace(raw)
+	switch strings.ToLower(s) {
+	case "true":
+		v := true
+		return &v, ""
+	case "false":
+		v := false
+		return &v, ""
+	default:
+		return nil, s
+	}
+}
+
+func parseSettingInt(raw string) (*int, string) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil, ""
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 {
+		return nil, s
+	}
+	return &n, ""
+}
+
+func (g graph) groupSettings(ctx context.Context, snap *Snapshot) error {
+	settings, err := getAll[graphGroupSetting](ctx, g, "/v1.0/groupSettings")
+	if err != nil {
+		return err
+	}
+	var sum GroupSettingsSummary
+	for _, st := range settings {
+		tid := strings.TrimSpace(st.TemplateID)
+		name := strings.TrimSpace(st.DisplayName)
+		switch {
+		case strings.EqualFold(tid, groupUnifiedTemplateID) || strings.EqualFold(name, "Group.Unified"):
+			sum.GroupUnifiedConfigured = true
+			for _, kv := range st.Values {
+				switch strings.ToLower(strings.TrimSpace(kv.Name)) {
+				case "enablegroupcreation":
+					sum.EnableGroupCreation, sum.EnableGroupCreationRaw = parseSettingBool(kv.Value)
+				case "allowtoaddguests":
+					sum.AllowToAddGuests, sum.AllowToAddGuestsRaw = parseSettingBool(kv.Value)
+				}
+			}
+		case strings.EqualFold(tid, passwordRuleSettingsTemplateID) || strings.EqualFold(name, "Password Rule Settings"):
+			sum.PasswordRulesConfigured = true
+			for _, kv := range st.Values {
+				switch strings.ToLower(strings.TrimSpace(kv.Name)) {
+				case "enablebannedpasswordcheck":
+					sum.EnableBannedPasswordCheck, sum.EnableBannedPasswordRaw = parseSettingBool(kv.Value)
+				case "lockoutthreshold":
+					sum.LockoutThreshold, sum.LockoutThresholdRaw = parseSettingInt(kv.Value)
+				}
+			}
+		}
+	}
+	snap.GroupSettings = sum
 	return nil
 }
 
@@ -2946,6 +3035,98 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaIntuneEnrollment, "fail", "Default Intune enrolment restriction still allows legacy Android Device Administrator enrolment.", androidDA)
 	default:
 		addWithState(AreaIntuneEnrollment, "pass", "Default Intune enrolment restriction blocks legacy Android Device Administrator enrolment.", androidDA)
+	}
+
+	groupCreation := M365Finding{
+		CheckID:     "M365-ENTRA-GROUP-CREATION",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Restrict who can create Microsoft 365 groups and Teams",
+		Remediation: "In Microsoft Entra ID, set EnableGroupCreation to false in the Group.Unified directory setting and specify a GroupCreationAllowedGroupId security group.",
+		Frameworks:  []string{"CIS M365 5.1.2"},
+	}
+	switch {
+	case s.Coverage[AreaGroupSettings].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaGroupSettings, groupCreation))
+	case s.GroupSettings.EnableGroupCreation == nil && s.GroupSettings.EnableGroupCreationRaw != "":
+		groupCreation.Status = "not_assessed"
+		groupCreation.CurrentValue = fmt.Sprintf("Microsoft Graph returned an unrecognised EnableGroupCreation value (%s).", s.GroupSettings.EnableGroupCreationRaw)
+		groupCreation.Remediation = "Review the Group.Unified directory setting in Microsoft Entra ID, then sync again."
+		findings = append(findings, groupCreation)
+	case s.GroupSettings.EnableGroupCreation != nil && !*s.GroupSettings.EnableGroupCreation:
+		addWithState(AreaGroupSettings, "pass", "Microsoft 365 group creation is restricted (EnableGroupCreation is false).", groupCreation)
+	case s.GroupSettings.EnableGroupCreation != nil && *s.GroupSettings.EnableGroupCreation:
+		addWithState(AreaGroupSettings, "fail", "All users can create Microsoft 365 groups and Teams (EnableGroupCreation is true).", groupCreation)
+	default:
+		addWithState(AreaGroupSettings, "fail", "No Group.Unified override restricts group creation, so Microsoft's default allows all users to create Microsoft 365 groups and Teams.", groupCreation)
+	}
+
+	groupGuests := M365Finding{
+		CheckID:     "M365-ENTRA-GROUP-GUESTS",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Restrict group owners from adding external guests to Microsoft 365 groups",
+		Remediation: "In Microsoft Entra ID, set AllowToAddGuests to false in the Group.Unified directory setting unless guest access is managed through an approved workflow.",
+		Frameworks:  []string{"CIS M365 5.1.6"},
+	}
+	switch {
+	case s.Coverage[AreaGroupSettings].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaGroupSettings, groupGuests))
+	case s.GroupSettings.AllowToAddGuests == nil && s.GroupSettings.AllowToAddGuestsRaw != "":
+		groupGuests.Status = "not_assessed"
+		groupGuests.CurrentValue = fmt.Sprintf("Microsoft Graph returned an unrecognised AllowToAddGuests value (%s).", s.GroupSettings.AllowToAddGuestsRaw)
+		groupGuests.Remediation = "Review the Group.Unified directory setting in Microsoft Entra ID, then sync again."
+		findings = append(findings, groupGuests)
+	case s.GroupSettings.AllowToAddGuests != nil && !*s.GroupSettings.AllowToAddGuests:
+		addWithState(AreaGroupSettings, "pass", "Group owners cannot add external guests to Microsoft 365 groups (AllowToAddGuests is false).", groupGuests)
+	case s.GroupSettings.AllowToAddGuests != nil && *s.GroupSettings.AllowToAddGuests:
+		addWithState(AreaGroupSettings, "fail", "Group owners can add external guests to Microsoft 365 groups (AllowToAddGuests is true).", groupGuests)
+	default:
+		addWithState(AreaGroupSettings, "fail", "No Group.Unified override disables guest additions, so Microsoft's default allows group owners to add external guests.", groupGuests)
+	}
+
+	pwdProtect := M365Finding{
+		CheckID:     "M365-ENTRA-PASSWORD-PROTECTION",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Enable custom banned password protection and keep Smart Lockout at 10 or fewer attempts",
+		Remediation: "In Microsoft Entra admin centre, under Protection > Authentication methods > Password protection, enable the custom banned password list and set Lockout threshold to 10 or fewer failed attempts.",
+		Frameworks:  []string{"CIS M365 1.3.2"},
+	}
+	if s.Coverage[AreaGroupSettings].Status != AreaOK {
+		findings = append(findings, notAssessed(AreaGroupSettings, pwdProtect))
+	} else {
+		var fails, unknowns []string
+		gs := s.GroupSettings
+		if gs.LockoutThresholdRaw != "" && gs.LockoutThreshold == nil {
+			unknowns = append(unknowns, fmt.Sprintf("unrecognised LockoutThreshold value (%s)", gs.LockoutThresholdRaw))
+		} else if gs.LockoutThreshold != nil && *gs.LockoutThreshold > 10 {
+			fails = append(fails, fmt.Sprintf("Smart Lockout threshold is %d (recommended 10 or fewer)", *gs.LockoutThreshold))
+		}
+		if gs.EnableBannedPasswordRaw != "" && gs.EnableBannedPasswordCheck == nil {
+			unknowns = append(unknowns, fmt.Sprintf("unrecognised EnableBannedPasswordCheck value (%s)", gs.EnableBannedPasswordRaw))
+		} else if gs.EnableBannedPasswordCheck == nil || !*gs.EnableBannedPasswordCheck {
+			fails = append(fails, "Custom banned password protection is not enabled")
+		}
+		switch {
+		case len(fails) > 0:
+			msg := strings.Join(fails, "; ") + "."
+			if len(unknowns) > 0 {
+				msg += " Also unable to parse: " + strings.Join(unknowns, "; ") + "."
+			}
+			addWithState(AreaGroupSettings, "fail", msg, pwdProtect)
+		case len(unknowns) > 0:
+			pwdProtect.Status = "not_assessed"
+			pwdProtect.CurrentValue = "Microsoft Graph returned incomplete or unrecognised password protection settings: " + strings.Join(unknowns, "; ") + "."
+			pwdProtect.Remediation = "Review Password Rule Settings in Microsoft Entra ID, then sync again."
+			findings = append(findings, pwdProtect)
+		default:
+			lockMsg := "default 10"
+			if gs.LockoutThreshold != nil {
+				lockMsg = strconv.Itoa(*gs.LockoutThreshold)
+			}
+			addWithState(AreaGroupSettings, "pass", fmt.Sprintf("Custom banned password protection is enabled (EnableBannedPasswordCheck is true) and Smart Lockout threshold is %s failed attempts.", lockMsg), pwdProtect)
+		}
 	}
 
 	return findings

@@ -294,6 +294,44 @@ function renderNamedLocations(nl: M365Snapshot['named_locations']): ReactNode {
   return `Tightly scoped (${plural(trusted, 'trusted IP location')})`
 }
 
+function renderGroupCreation(gs: M365Snapshot['group_settings']): ReactNode {
+  if (gs?.enable_group_creation == null && gs?.enable_group_creation_raw) {
+    return <span className={warn}>Unrecognised ({gs.enable_group_creation_raw})</span>
+  }
+  if (gs?.enable_group_creation === false) return 'Restricted'
+  if (gs?.enable_group_creation === true) return <span className={bad}>Allowed for all users</span>
+  return <span className={bad}>Allowed for all users (Microsoft default)</span>
+}
+
+function renderGroupGuests(gs: M365Snapshot['group_settings']): ReactNode {
+  if (gs?.allow_to_add_guests == null && gs?.allow_to_add_guests_raw) {
+    return <span className={warn}>Unrecognised ({gs.allow_to_add_guests_raw})</span>
+  }
+  if (gs?.allow_to_add_guests === false) return 'Blocked'
+  if (gs?.allow_to_add_guests === true) return <span className={bad}>Allowed</span>
+  return <span className={bad}>Allowed (Microsoft default)</span>
+}
+
+function renderBannedPasswords(gs: M365Snapshot['group_settings']): ReactNode {
+  if (gs?.enable_banned_password_check == null && gs?.enable_banned_password_raw) {
+    return <span className={warn}>Unrecognised ({gs.enable_banned_password_raw})</span>
+  }
+  if (gs?.enable_banned_password_check === true) return 'Enabled'
+  if (gs?.enable_banned_password_check === false) return <span className={bad}>Disabled</span>
+  return <span className={bad}>Disabled (Microsoft default)</span>
+}
+
+function renderSmartLockout(gs: M365Snapshot['group_settings']): ReactNode {
+  if (gs?.lockout_threshold == null && gs?.lockout_threshold_raw) {
+    return <span className={warn}>Unrecognised ({gs.lockout_threshold_raw})</span>
+  }
+  if (gs?.lockout_threshold != null) {
+    const label = plural(gs.lockout_threshold, 'failed attempt')
+    return gs.lockout_threshold > 10 ? <span className={bad}>{label} (above 10)</span> : label
+  }
+  return 'Default (10 failed attempts)'
+}
+
 function renderDomainPasswordPolicy(d: M365Snapshot['domains']): ReactNode {
   const expiring = d?.expiring_domains ?? []
   const unknown = d?.unknown_expiry_domains ?? []
@@ -887,6 +925,32 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Cloud-managed password expiration</td>
                   <td data-label="Current state">{renderDomainPasswordPolicy(snap.domains)}</td>
+                </tr>
+              </Table>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Microsoft 365 groups and password protection</h4>
+            {!isCovered(snap.coverage, 'group_settings') ? (
+              <NotRead coverage={snap.coverage} area="group_settings" />
+            ) : (
+              <Table head={['Setting', 'Current state']}>
+                <tr>
+                  <td className="text-ink">Microsoft 365 group creation</td>
+                  <td data-label="Current state">{renderGroupCreation(snap.group_settings)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">External guests in Microsoft 365 groups</td>
+                  <td data-label="Current state">{renderGroupGuests(snap.group_settings)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Custom banned password list</td>
+                  <td data-label="Current state">{renderBannedPasswords(snap.group_settings)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Smart Lockout threshold</td>
+                  <td data-label="Current state">{renderSmartLockout(snap.group_settings)}</td>
                 </tr>
               </Table>
             )}

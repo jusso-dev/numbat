@@ -547,6 +547,7 @@ export type M365Area =
   | 'privileged_roles'
   | 'pim_role_policy'
   | 'entra_policies'
+  | 'group_settings'
   | 'domains'
   | 'admin_consent_policy'
   | 'app_management_policy'
@@ -732,6 +733,18 @@ export interface M365Snapshot {
     permission_grant_policies_known?: boolean
     allow_invites_from?: string
     guest_user_role_id?: string
+  }
+  group_settings?: {
+    group_unified_configured?: boolean
+    enable_group_creation?: boolean
+    enable_group_creation_raw?: string
+    allow_to_add_guests?: boolean
+    allow_to_add_guests_raw?: string
+    password_rules_configured?: boolean
+    enable_banned_password_check?: boolean
+    enable_banned_password_raw?: string
+    lockout_threshold?: number
+    lockout_threshold_raw?: string
   }
   domains?: {
     managed_verified_domains?: number
