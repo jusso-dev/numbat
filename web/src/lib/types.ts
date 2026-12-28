@@ -566,6 +566,20 @@ export interface M365AreaStatus {
 
 export type M365Coverage = Partial<Record<M365Area, M365AreaStatus>>
 
+export interface SecureScoreAction {
+  control_name: string
+  title: string
+  category: string
+  service?: string
+  score: number
+  max_score?: number
+  score_gap?: number
+  score_pct: number
+  implementation_cost?: string
+  implementation_status?: string
+  remediation?: string
+}
+
 export interface M365Snapshot {
   coverage?: M365Coverage
   tenant_id: string
@@ -576,6 +590,7 @@ export interface M365Snapshot {
   secure_score_current: number
   secure_score_max: number
   secure_score_pct: number
+  secure_score_actions?: SecureScoreAction[]
   intune: {
     total_devices: number
     compliant_count: number

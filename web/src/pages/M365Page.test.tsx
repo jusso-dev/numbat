@@ -1571,6 +1571,51 @@ describe('M365Page', () => {
     expect(screen.getByText(/Grant Domain\.Read\.All\./)).toBeInTheDocument()
   })
 
+  it('shows Microsoft Secure Score improvement actions when secure_score is covered', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, secure_score: ok },
+      secure_score_actions: [
+        {
+          control_name: 'mdo_safelinks',
+          title: 'Turn on Safe Links policies',
+          category: 'Apps',
+          service: 'MDO',
+          score: 1,
+          max_score: 9,
+          score_gap: 8,
+          score_pct: 11,
+          implementation_cost: 'Low',
+          implementation_status: 'Safe Links missing for Teams.',
+          remediation: 'Enable Safe Links in Defender.',
+        },
+      ],
+    })
+    expect(await screen.findByRole('heading', { name: 'Microsoft Secure Score improvement actions' })).toBeInTheDocument()
+    expect(screen.getByText('Turn on Safe Links policies')).toBeInTheDocument()
+    expect(screen.getByText('1 / 9')).toBeInTheDocument()
+  })
+
+  it('hides Microsoft Secure Score improvement actions when secure_score is not covered', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, secure_score: { status: 'no_permission', detail: 'Grant SecurityEvents.Read.All.' } },
+      secure_score_actions: [
+        {
+          control_name: 'mdo_safelinks',
+          title: 'Turn on Safe Links policies',
+          category: 'Apps',
+          score: 0,
+          score_pct: 0,
+        },
+      ],
+    })
+    await screen.findByRole('heading', { name: 'What Numbat could not read' })
+    expect(screen.queryByRole('heading', { name: 'Microsoft Secure Score improvement actions' })).not.toBeInTheDocument()
+  })
+
   it('exports Microsoft 365 checks CSV from page actions', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:m365')
     URL.revokeObjectURL = vi.fn()

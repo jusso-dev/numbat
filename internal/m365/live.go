@@ -2,11 +2,15 @@ package m365
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -227,11 +231,56 @@ func (g graph) organisation(ctx context.Context, snap *Snapshot) ([]string, erro
 	return domains, err
 }
 
+const maxSecureScoreActions = 25
+
+var (
+	htmlTagPattern    = regexp.MustCompile(`<[^>]+>`)
+	whitespacePattern = regexp.MustCompile(`\s+`)
+)
+
+func cleanSecureScoreText(raw string) string {
+	s := htmlTagPattern.ReplaceAllString(raw, " ")
+	s = html.UnescapeString(s)
+	s = strings.ReplaceAll(s, "\u2014", " - ")
+	s = whitespacePattern.ReplaceAllString(s, " ")
+	return strings.TrimSpace(s)
+}
+
+func isRawFalse(raw json.RawMessage) bool {
+	s := strings.TrimSpace(strings.ToLower(string(raw)))
+	return s == "false" || s == `"false"`
+}
+
+type secureScoreControlProfile struct {
+	ID                  string  `json:"id"`
+	Title               string  `json:"title"`
+	MaxScore            float64 `json:"maxScore"`
+	Remediation         string  `json:"remediation"`
+	Deprecated          bool    `json:"deprecated"`
+	ImplementationCost  string  `json:"implementationCost"`
+	ControlCategory     string  `json:"controlCategory"`
+	Service             string  `json:"service"`
+	ControlStateUpdates []struct {
+		State           string    `json:"state"`
+		UpdatedDateTime time.Time `json:"updatedDateTime"`
+	} `json:"controlStateUpdates"`
+}
+
 func (g graph) secureScore(ctx context.Context, snap *Snapshot) error {
 	var resp struct {
 		Value []struct {
-			CurrentScore float64 `json:"currentScore"`
-			MaxScore     float64 `json:"maxScore"`
+			CurrentScore  float64 `json:"currentScore"`
+			MaxScore      float64 `json:"maxScore"`
+			ControlScores []struct {
+				ControlName          string          `json:"controlName"`
+				ControlCategory      string          `json:"controlCategory"`
+				Description          string          `json:"description"`
+				ControlState         string          `json:"controlState"`
+				ImplementationStatus string          `json:"implementationStatus"`
+				Score                float64         `json:"score"`
+				ScoreInPercentage    *float64        `json:"scoreInPercentage"`
+				IsApplicable         json.RawMessage `json:"IsApplicable"`
+			} `json:"controlScores"`
 		} `json:"value"`
 	}
 	if err := g.get(ctx, "/v1.0/security/secureScores?$top=1", &resp); err != nil {
@@ -242,6 +291,110 @@ func (g graph) secureScore(ctx context.Context, snap *Snapshot) error {
 	}
 	snap.SecureScoreCurrent, snap.SecureScoreMax = resp.Value[0].CurrentScore, resp.Value[0].MaxScore
 	snap.SecureScorePct = int(snap.SecureScoreCurrent / snap.SecureScoreMax * 100)
+
+	// Control profiles enrich titles and remediation steps; treat failures as best-effort so Secure Score still succeeds.
+	profileByID := map[string]secureScoreControlProfile{}
+	if profiles, err := getAll[secureScoreControlProfile](ctx, g, "/v1.0/security/secureScoreControlProfiles?$top=999"); err == nil {
+		for _, p := range profiles {
+			if id := strings.ToLower(strings.TrimSpace(p.ID)); id != "" {
+				profileByID[id] = p
+			}
+		}
+	}
+
+	actions := []SecureScoreAction{}
+	for _, cs := range resp.Value[0].ControlScores {
+		name := strings.TrimSpace(cs.ControlName)
+		if name == "" {
+			continue
+		}
+		profile := profileByID[strings.ToLower(name)]
+		if profile.Deprecated || isRawFalse(cs.IsApplicable) {
+			continue
+		}
+		state := strings.TrimSpace(cs.ControlState)
+		if len(profile.ControlStateUpdates) > 0 {
+			latest := profile.ControlStateUpdates[0]
+			for _, upd := range profile.ControlStateUpdates[1:] {
+				if !upd.UpdatedDateTime.Before(latest.UpdatedDateTime) {
+					latest = upd
+				}
+			}
+			if s := strings.TrimSpace(latest.State); s != "" {
+				state = s
+			}
+		}
+		switch strings.ToLower(state) {
+		case "ignored", "thirdparty", "alternative", "resolved":
+			continue
+		}
+		if cs.ScoreInPercentage != nil && *cs.ScoreInPercentage >= 99.9 {
+			continue
+		}
+		if profile.MaxScore > 0 && cs.Score >= profile.MaxScore-1e-6 {
+			continue
+		}
+		if cs.ScoreInPercentage == nil && profile.MaxScore <= 0 {
+			continue
+		}
+		scoreGap := 0.0
+		if profile.MaxScore > cs.Score {
+			scoreGap = profile.MaxScore - cs.Score
+		}
+		var pctFloat float64
+		if cs.ScoreInPercentage != nil {
+			pctFloat = *cs.ScoreInPercentage
+		} else {
+			pctFloat = cs.Score / profile.MaxScore * 100
+		}
+		scorePct := int(math.Round(pctFloat))
+		if scorePct < 0 {
+			scorePct = 0
+		} else if scorePct > 100 {
+			scorePct = 100
+		}
+		title := cleanSecureScoreText(profile.Title)
+		if title == "" {
+			title = name
+		}
+		category := strings.TrimSpace(cs.ControlCategory)
+		if category == "" {
+			category = strings.TrimSpace(profile.ControlCategory)
+		}
+		remediation := cleanSecureScoreText(profile.Remediation)
+		if remediation == "" {
+			remediation = cleanSecureScoreText(cs.Description)
+		}
+		actions = append(actions, SecureScoreAction{
+			ControlName:          name,
+			Title:                title,
+			Category:             category,
+			Service:              strings.TrimSpace(profile.Service),
+			Score:                cs.Score,
+			MaxScore:             profile.MaxScore,
+			ScoreGap:             scoreGap,
+			ScorePct:             scorePct,
+			ImplementationCost:   strings.TrimSpace(profile.ImplementationCost),
+			ImplementationStatus: cleanSecureScoreText(cs.ImplementationStatus),
+			Remediation:          remediation,
+		})
+	}
+	slices.SortFunc(actions, func(a, b SecureScoreAction) int {
+		if a.ScoreGap != b.ScoreGap {
+			if a.ScoreGap > b.ScoreGap {
+				return -1
+			}
+			return 1
+		}
+		if a.ScorePct != b.ScorePct {
+			return a.ScorePct - b.ScorePct
+		}
+		return strings.Compare(a.Title, b.Title)
+	})
+	if len(actions) > maxSecureScoreActions {
+		actions = actions[:maxSecureScoreActions]
+	}
+	snap.SecureScoreActions = actions
 	return nil
 }
 

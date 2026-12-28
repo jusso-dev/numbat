@@ -1927,3 +1927,59 @@ func TestDomainPasswordExpiryChecks(t *testing.T) {
 		}
 	})
 }
+
+func TestSecureScoreActionsParsing(t *testing.T) {
+	const (
+		scoresPath   = graph1 + "security/secureScores"
+		profilesPath = graph1 + "security/secureScoreControlProfiles"
+	)
+	scoresBody := `{"value":[{"currentScore":10,"maxScore":30,"controlScores":[
+		{"controlName":"open_big","controlCategory":"Apps","score":1,"scoreInPercentage":10,"implementationStatus":"<p>Partially done</p>"},
+		{"controlName":"open_small","controlCategory":"Data","score":2,"scoreInPercentage":50,"description":"Fallback description"},
+		{"controlName":"complete_one","controlCategory":"Identity","score":5,"scoreInPercentage":100},
+		{"controlName":"deprecated_one","controlCategory":"Identity","score":0,"scoreInPercentage":0},
+		{"controlName":"not_applicable","controlCategory":"Device","score":0,"scoreInPercentage":0,"IsApplicable":"false"},
+		{"controlName":"ignored_one","controlCategory":"Identity","score":0,"scoreInPercentage":0},
+		{"controlName":"third_party_one","controlCategory":"Device","score":0,"scoreInPercentage":0}
+	]}]}`
+	profilesBody := `{"value":[
+		{"id":"open_big","title":"Big Action \u2014 Enable Now","maxScore":10,"remediation":"<div>Go to <b>portal</b>\u2014click on.</div>","implementationCost":"Low","service":"MDO"},
+		{"id":"open_small","title":"Small Action","maxScore":4,"implementationCost":"Moderate","service":"Exchange"},
+		{"id":"deprecated_one","title":"Deprecated Action","maxScore":9,"deprecated":true},
+		{"id":"ignored_one","title":"Ignored Action","maxScore":8,"controlStateUpdates":[{"state":"Default","updatedDateTime":"2026-01-01T00:00:00Z"},{"state":"Ignored","updatedDateTime":"2026-06-01T00:00:00Z"}]},
+		{"id":"third_party_one","title":"Third Party Action","maxScore":7,"controlStateUpdates":[{"state":"ThirdParty","updatedDateTime":"2026-06-01T00:00:00Z"}]}
+	]}`
+
+	t.Run("joins profiles, scrubs HTML and em dashes, filters and sorts", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{scoresPath: scoresBody, profilesPath: profilesBody}, nil)
+		if snap.Coverage[AreaSecureScore].Status != AreaOK || snap.SecureScorePct != 33 {
+			t.Fatalf("unexpected secure score summary: cov=%+v pct=%d", snap.Coverage[AreaSecureScore], snap.SecureScorePct)
+		}
+		if len(snap.SecureScoreActions) != 2 {
+			t.Fatalf("got %d actions (%+v), want 2", len(snap.SecureScoreActions), snap.SecureScoreActions)
+		}
+		first, second := snap.SecureScoreActions[0], snap.SecureScoreActions[1]
+		if first.ControlName != "open_big" || first.ScoreGap != 9 || first.Title != "Big Action - Enable Now" {
+			t.Fatalf("unexpected first action: %+v", first)
+		}
+		if strings.Contains(first.Remediation, "<") || strings.Contains(first.Remediation, "\u2014") || first.Remediation != "Go to portal - click on." {
+			t.Fatalf("unexpected cleaned remediation: %q", first.Remediation)
+		}
+		if first.ImplementationStatus != "Partially done" || first.Service != "MDO" {
+			t.Fatalf("unexpected cleaned status/service: %+v", first)
+		}
+		if second.ControlName != "open_small" || second.ScoreGap != 2 || second.Remediation != "Fallback description" {
+			t.Fatalf("unexpected second action: %+v", second)
+		}
+	})
+
+	t.Run("falls back cleanly when profiles endpoint returns 403", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{scoresPath: scoresBody, profilesPath: ""}, nil)
+		if snap.Coverage[AreaSecureScore].Status != AreaOK || snap.SecureScorePct != 33 {
+			t.Fatalf("secure score should still succeed when profiles fail: %+v", snap.Coverage[AreaSecureScore])
+		}
+		if len(snap.SecureScoreActions) == 0 {
+			t.Fatalf("expected fallback actions from controlScores")
+		}
+	})
+}

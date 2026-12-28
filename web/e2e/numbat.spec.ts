@@ -551,6 +551,7 @@ test.describe('Numbat', () => {
     await page.getByText('51 checks pass').click()
     await expect(page.getByText('Block old sign-in methods that skip MFA')).toBeVisible()
     await expect(page.getByText('Required for everyone, in every app.')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Microsoft Secure Score improvement actions' })).toBeVisible()
 
     await page.getByRole('tab', { name: 'Identity' }).click()
     await expect(page.getByRole('row', { name: /Legacy Domain Admin.*Global Administrator.*All the time/ })).toBeVisible()

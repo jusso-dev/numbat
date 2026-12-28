@@ -20,6 +20,7 @@ type Snapshot struct {
 	SecureScoreCurrent float64                   `json:"secure_score_current"`
 	SecureScoreMax     float64                   `json:"secure_score_max"`
 	SecureScorePct     int                       `json:"secure_score_pct"`
+	SecureScoreActions []SecureScoreAction       `json:"secure_score_actions"`
 	Intune             IntuneComplianceSummary   `json:"intune"`
 	IntuneSettings     IntuneSettingsSummary     `json:"intune_settings"`
 	Defender           DefenderSummary           `json:"defender"`
@@ -218,6 +219,7 @@ func (s *Snapshot) EmergencyAccounts() int {
 
 // withoutNils replaces nil lists with empty ones, because clients expect a JSON array and not null.
 func (s *Snapshot) withoutNils() *Snapshot {
+	fill(&s.SecureScoreActions)
 	fill(&s.Intune.Devices)
 	fill(&s.Defender.Vulnerabilities)
 	fill(&s.EntraMFA.Users)
@@ -273,6 +275,21 @@ func notConnectedSnapshot(configured bool) *Snapshot {
 		s.Coverage[a] = AreaStatus{Status: AreaNotConnected, Detail: detail}
 	}
 	return s.withoutNils()
+}
+
+// SecureScoreAction represents an open Microsoft Secure Score improvement action from Microsoft Graph.
+type SecureScoreAction struct {
+	ControlName          string  `json:"control_name"`
+	Title                string  `json:"title"`
+	Category             string  `json:"category"`
+	Service              string  `json:"service,omitempty"`
+	Score                float64 `json:"score"`
+	MaxScore             float64 `json:"max_score,omitempty"`
+	ScoreGap             float64 `json:"score_gap,omitempty"`
+	ScorePct             int     `json:"score_pct"`
+	ImplementationCost   string  `json:"implementation_cost,omitempty"`
+	ImplementationStatus string  `json:"implementation_status,omitempty"`
+	Remediation          string  `json:"remediation,omitempty"`
 }
 
 // ServicePrincipalRisk captures an Entra ID Enterprise App or App Registration holding privileged Microsoft Graph permissions.

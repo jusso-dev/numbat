@@ -602,6 +602,31 @@ export function Checks({ snap }: { snap: M365Snapshot }) {
           </ul>
         </details>
       )}
+      {isCovered(snap.coverage, 'secure_score') && (snap.secure_score_actions?.length ?? 0) > 0 && (
+        <Section
+          title="Microsoft Secure Score improvement actions"
+          about="Open recommendations reported directly by Microsoft Secure Score, including Exchange Online, Defender for Office 365 and Teams."
+        >
+          <Table head={['Recommendation', 'Area', 'Score', 'Current state']}>
+            {snap.secure_score_actions!.map((a) => (
+              <tr key={a.control_name}>
+                <td>
+                  <span className="font-medium text-ink">{a.title}</span>
+                  {a.remediation && <span className="mt-0.5 block text-xs text-ink-2">{a.remediation}</span>}
+                </td>
+                <td data-label="Area">
+                  {[a.service, a.category].filter(Boolean).join(' / ') || 'Microsoft 365'}
+                  {a.implementation_cost && <span className="block text-xs text-muted">Effort: {a.implementation_cost}</span>}
+                </td>
+                <td data-label="Score" className="tabular-nums">
+                  {a.max_score ? `${a.score} / ${a.max_score}` : `${a.score_pct}%`}
+                </td>
+                <td data-label="Current state">{a.implementation_status || `${a.score_pct}% implemented`}</td>
+              </tr>
+            ))}
+          </Table>
+        </Section>
+      )}
     </div>
   )
 }

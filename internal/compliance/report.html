@@ -220,6 +220,15 @@
     {{range .Findings}}<tr><td class="id">{{.CheckID}}</td><td>{{.Title}}</td><td class="id">{{m365Status .Status}}</td><td>{{.CurrentValue}}</td><td>{{.Remediation}}</td></tr>
     {{end}}</tbody>
   </table>
+  {{end}}
+  {{if and (.Covers "secure_score") .SecureScoreActions}}
+  <h3>Microsoft Secure Score improvement actions</h3>
+  <table>
+    <thead><tr><th class="asks">Recommendation</th><th>Area</th><th class="n">Score</th><th class="shows">Current state</th></tr></thead>
+    <tbody>
+    {{range .SecureScoreActions}}<tr><td><strong>{{.Title}}</strong>{{if .Remediation}}<br>{{.Remediation}}{{end}}</td><td>{{if .Service}}{{.Service}}{{else}}{{.Category}}{{end}}</td><td class="n">{{if gt .MaxScore 0.0}}{{.Score}} / {{.MaxScore}}{{else}}{{.ScorePct}}%{{end}}</td><td>{{if .ImplementationStatus}}{{.ImplementationStatus}}{{else}}{{.ScorePct}}% implemented{{end}}</td></tr>
+    {{end}}</tbody>
+  </table>
   {{end}}{{end}}
   {{end}}
 
