@@ -3509,6 +3509,67 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	fWinPatch, hasWinPatch := failed["AZ-VM-PATCH-MODE"]
+	fVMSSUpgrade, hasVMSSUpgrade := failed["AZ-VMSS-AUTO-UPGRADE"]
+	if hasWinPatch || hasVMSSUpgrade {
+		var actions []RemediationAction
+		var active []cloud.Finding
+		var steps []string
+		var gaps []string
+		blast := 0
+		if hasWinPatch {
+			active = append(active, fWinPatch)
+			blast += maxInt(cloudCount(fWinPatch), 1)
+			names := cloudNames(fWinPatch, 3, "Windows virtual machine", "Windows virtual machines")
+			steps = append(steps, fmt.Sprintf("Automatic OS patching is disabled or manual on %s.", names))
+			gaps = append(gaps, cloudGapPhrase(fWinPatch.Problem))
+			actions = append(actions, cloudAction(cloud.Azure, fWinPatch, "Enable automatic OS patching on Windows virtual machines", "cloud_config", "E8-POS / ISM-1691"))
+		}
+		if hasVMSSUpgrade {
+			active = append(active, fVMSSUpgrade)
+			blast += maxInt(cloudCount(fVMSSUpgrade), 1)
+			names := cloudNames(fVMSSUpgrade, 3, "virtual machine scale set", "virtual machine scale sets")
+			steps = append(steps, fmt.Sprintf("Automatic OS image upgrades are disabled on %s.", names))
+			gaps = append(gaps, cloudGapPhrase(fVMSSUpgrade.Problem))
+			actions = append(actions, cloudAction(cloud.Azure, fVMSSUpgrade, "Enable automatic OS image upgrades on virtual machine scale sets", "cloud_config", "E8-POS / ISM-1691"))
+		}
+		score := 74
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:cloud:azure-vm-patching"
+		vulnID := "vuln:cloud:az-vm-patching"
+		crownID := "crown:cloud:azure-vm-patching"
+		steps = append(steps,
+			"Unpatched operating systems remain exposed to publicly known exploits past remediation windows.",
+			"An attacker exploits a missed OS patch to gain execution or valid access on Azure compute instances.",
+		)
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-VM-PATCHING",
+			Title:           "Azure compute instances lack automatic OS patching",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "network",
+			CrownJewel:      "Azure virtual machines, scale sets and hosted workloads",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("In Azure, %s.", andList(gaps)), svc),
+			BusinessRisk:    "Windows virtual machines and scale sets without automatic patching accumulate known OS vulnerabilities that attackers exploit for initial access or privilege escalation.",
+			BlastRadius:     blast,
+			MITRETactics:    []string{"Initial Access", "Defense Evasion"},
+			MITRETechniques: []string{"T1190", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, active, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "Known OS vulnerability", Sublabel: "Unpatched compute", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Automatic OS patching off", Sublabel: countOf(len(active), "compute type", "compute types"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Azure VMs and scale sets", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1190", Label: "Target an unpatched operating system", Evidence: andList(gaps), Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Gain execution or credentials on compute", Evidence: fmt.Sprintf("Automatic patching missing across %s", countOf(len(active), "compute type", "compute types")), Exploitability: 0.74},
+			},
+			Steps:         steps,
+			BreakTheChain: actions,
+			DefenderKQL:   "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.Compute/virtualMachines/write\", \"Microsoft.Compute/virtualMachineScaleSets/write\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 

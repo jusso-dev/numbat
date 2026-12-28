@@ -2191,3 +2191,55 @@ func TestAzureSubnetNoNSGAndAMLManagedNetwork(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureVMPatchModeAndVMSSAutoUpgrade(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.compute/virtualmachines"] = strings.Join([]string{
+		`{"name":"vm-win-plat","group":"rg1","subscription":"s1","osType":"Windows","hasWindowsConfig":true,"winPatchMode":"AutomaticByPlatform","winAutoUpdates":false}`,
+		`{"name":"vm-win-os-ok","group":"rg1","subscription":"s1","osType":"Windows","hasWindowsConfig":true,"winPatchMode":"AutomaticByOS","winAutoUpdates":true}`,
+		`{"name":"vm-win-os-off","group":"rg1","subscription":"s1","osType":"Windows","hasWindowsConfig":true,"winPatchMode":"AutomaticByOS","winAutoUpdates":false}`,
+		`{"name":"vm-win-manual","group":"rg1","subscription":"s1","osType":"Windows","hasWindowsConfig":true,"winPatchMode":"Manual","winAutoUpdates":true}`,
+		`{"name":"vm-win-unknown","group":"rg1","subscription":"s1","osType":"Windows","hasWindowsConfig":true}`,
+		`{"name":"vm-win-weird","group":"rg1","subscription":"s1","osType":"Windows","hasWindowsConfig":true,"winPatchMode":"ImageDefault"}`,
+		`{"name":"vm-linux","group":"rg1","subscription":"s1","osType":"Linux","hasLinuxConfig":true,"disablePasswordAuth":true}`,
+	}, ",")
+	f.rows["microsoft.compute/virtualmachinescalesets"] = strings.Join([]string{
+		`{"name":"vmss-ok","group":"rg1","subscription":"s1","osType":"Linux","autoOSUpgrade":true}`,
+		`{"name":"vmss-off","group":"rg1","subscription":"s1","osType":"Linux","autoOSUpgrade":false}`,
+		`{"name":"vmss-unknown","group":"rg1","subscription":"s1","osType":"Linux"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, vmPatchMode.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 2 {
+		t.Errorf("%s: unexpected finding %+v", vmPatchMode.ID, got)
+	}
+	if got := result(t, snap, vmssAutoUpgrade.ID); got.Status != Fail || got.WrongTotal != 1 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", vmssAutoUpgrade.ID, got)
+	}
+
+	fLinux := newFakeAzure(t)
+	fLinux.rows["microsoft.compute/virtualmachines"] = `{"name":"vm-linux","group":"rg1","subscription":"s1","osType":"Linux","hasLinuxConfig":true,"disablePasswordAuth":true}`
+	snapLinux, err := fLinux.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snapLinux, vmPatchMode.ID); got.Status != Nothing {
+		t.Errorf("%s linux-only: got %s, want not_applicable", vmPatchMode.ID, got.Status)
+	}
+
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.compute/virtualmachines"] = http.StatusForbidden
+	fFail.fails["microsoft.compute/virtualmachinescalesets"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{vmPatchMode.ID, vmssAutoUpgrade.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}

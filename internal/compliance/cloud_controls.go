@@ -496,9 +496,9 @@ func azureSubscriptionAccess(f *facts) assessment {
 
 func azureComputeAndAKSHardening(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-VM-SSH-PASSWORD", "AZ-VMSS-SSH-PASSWORD", "AZ-DISK-ENTRA-AUTH", "AZ-SNAPSHOT-ENTRA-AUTH", "AZ-AKS-RBAC", "AZ-AKS-AZURE-RBAC", "AZ-AKS-LOCAL-ACCOUNTS", "AZ-AKS-NET-POLICY", "AZ-AKS-AZURE-POLICY"},
+		[]string{"AZ-VM-SSH-PASSWORD", "AZ-VMSS-SSH-PASSWORD", "AZ-VM-PATCH-MODE", "AZ-VMSS-AUTO-UPGRADE", "AZ-DISK-ENTRA-AUTH", "AZ-SNAPSHOT-ENTRA-AUTH", "AZ-AKS-RBAC", "AZ-AKS-AZURE-RBAC", "AZ-AKS-LOCAL-ACCOUNTS", "AZ-AKS-NET-POLICY", "AZ-AKS-AZURE-POLICY"},
 		"Azure compute and AKS hardening",
-		"Azure: Linux virtual machines and scale sets disable SSH password authentication, managed disks and disk snapshots require Entra ID authorisation, and AKS clusters enable RBAC, Azure RBAC, network policies and the Azure Policy add-on while disabling local admin accounts.",
+		"Azure: Linux virtual machines and scale sets disable SSH password authentication, Windows virtual machines enable automatic OS patching, virtual machine scale sets enable automatic OS image upgrades, managed disks and disk snapshots require Entra ID authorisation, and AKS clusters enable RBAC, Azure RBAC, network policies and the Azure Policy add-on while disabling local admin accounts.",
 	)
 }
 

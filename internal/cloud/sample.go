@@ -83,8 +83,11 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Backup vaults": {
 				{Name: "bv-civic-postgres", Group: "rg-backup", Subscription: prod, SoftDeleteState: "AlwaysOn", ImmutabilityState: "Locked"},
 			},
-			"virtual machines":                    {{Name: "vm-portal-01", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true), OSType: "Linux", DisablePasswordAuth: yes(true)}},
-			"virtual machine scale sets":          {{Name: "vmss-portal-web", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true), OSType: "Linux", DisablePasswordAuth: yes(true)}},
+			"virtual machines": {
+				{Name: "vm-portal-01", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true), OSType: "Linux", DisablePasswordAuth: yes(true)},
+				{Name: "vm-app-win01", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true), OSType: "Windows", HasWindowsConfig: yes(true), WinPatchMode: "AutomaticByPlatform"},
+			},
+			"virtual machine scale sets":          {{Name: "vmss-portal-web", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true), OSType: "Linux", DisablePasswordAuth: yes(true), AutoOSUpgrade: yes(true)}},
 			"SQL servers":                         {{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Sql/servers/sql-citizen-portal", Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true), TLS: "1.2", RestrictOutbound: "Enabled"}},
 			"SQL firewall rules":                  {{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Sql/servers/sql-citizen-portal/firewallRules/office-gateway", Name: "office-gateway", Group: "rg-web", Subscription: prod, StartIP: "203.0.113.10", EndIP: "203.0.113.10"}},
 			"SQL Managed Instances":               {{Name: "sqlmi-civic-core", Group: "rg-data", Subscription: prod, PublicDataEndpoint: yes(false), Entra: yes(true), TLS: "1.2"}},

@@ -1759,6 +1759,68 @@ func TestAzureDatabaseEntraAndVaultRBACAttackPaths(t *testing.T) {
 	assertCloudPathInvariants(t, emptyRes)
 }
 
+func TestAzureVMPatchingAttackPath(t *testing.T) {
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+			cloud.Finding{Check: cloud.Check{ID: "AZ-VM-PATCH-MODE"}, Status: st},
+			cloud.Finding{Check: cloud.Check{ID: "AZ-VMSS-AUTO-UPGRADE"}, Status: st},
+		)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.Azure, Name: "Azure", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: []cloud.Finding{failFinding("AZ-VM-PATCH-MODE", "manual", "Enable auto patching.", "vm-win-01")}},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+
+	single := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		failFinding("AZ-VM-PATCH-MODE", "Windows virtual machines do not have automatic OS patching enabled", "Enable auto patching.", "vm-win-01"),
+	)}})
+	sp := findPath(t, single, "AP-CLOUD-AZURE-VM-PATCHING")
+	if sp.Severity != "high" || sp.EntryVector != "network" || len(sp.BreakTheChain) != 1 || !sp.BreakTheChain[0].Breaks {
+		t.Fatalf("unexpected single path: %+v", sp)
+	}
+	if sim := Simulate(single, []string{sp.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+		t.Fatalf("expected Simulate to drop paths to 0, got %d", sim.After.TotalPaths)
+	}
+	if probs := kqlcheck.Problems(sp.DefenderKQL); len(probs) > 0 {
+		t.Fatalf("KQL problems: %v", probs)
+	}
+	assertCloudPathInvariants(t, single)
+
+	combined := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		failFinding("AZ-VM-PATCH-MODE", "Windows virtual machines do not have automatic OS patching enabled", "Enable auto patching.", "vm-win-01"),
+		failFinding("AZ-VMSS-AUTO-UPGRADE", "Virtual machine scale sets have automatic OS image upgrades turned off", "Enable VMSS auto upgrades.", "vmss-01"),
+	)}})
+	cp := findPath(t, combined, "AP-CLOUD-AZURE-VM-PATCHING")
+	if len(cp.BreakTheChain) != 2 || cp.BreakTheChain[0].Breaks || cp.BreakTheChain[1].Breaks {
+		t.Fatalf("expected neither single fix to close combined patching path, got %+v", cp.BreakTheChain)
+	}
+	id0, id1 := cp.BreakTheChain[0].ID, cp.BreakTheChain[1].ID
+	if !slices.Contains(cp.NeedsAll, id0) || !slices.Contains(cp.NeedsAll, id1) {
+		t.Fatalf("expected NeedsAll to contain %q and %q, got %v", id0, id1, cp.NeedsAll)
+	}
+	if simOne := Simulate(combined, []string{id0}); simOne.After.TotalPaths != 1 {
+		t.Fatalf("fixing one should leave path open, got %d", simOne.After.TotalPaths)
+	}
+	if simBoth := Simulate(combined, []string{id0, id1}); simBoth.After.TotalPaths != 0 {
+		t.Fatalf("fixing both should close path, got %d", simBoth.After.TotalPaths)
+	}
+	assertCloudPathInvariants(t, combined)
+
+	empty := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		cloud.Finding{Check: cloud.Check{ID: "AZ-VMSS-AUTO-UPGRADE", Problem: "Automatic OS image upgrades off", Fix: "Enable auto upgrade."}, Status: cloud.Fail, Found: "1 scale set."},
+	)}})
+	if len(empty.Paths) != 1 {
+		t.Fatalf("expected 1 path for empty Wrong list, got %d", len(empty.Paths))
+	}
+	assertCloudPathInvariants(t, empty)
+}
+
 func TestAzureAKSLocalAccountsRegistryAdminSFTPAndFirewallAttackPaths(t *testing.T) {
 	cases := []struct {
 		id, problem, fix, target, wantID, wantEntry string
