@@ -1114,6 +1114,43 @@ func TestAzureSQLFirewallAndDevOpsSecureFileAttackPaths(t *testing.T) {
 	}
 }
 
+func TestAzureAutomationAppConfigDatabricksAndAKSRBACAttackPaths(t *testing.T) {
+	checkIDs := []string{"AZ-AUTOMATION-AUTH", "AZ-APPCONFIG-AUTH", "AZ-DATABRICKS-NPIP", "AZ-AKS-AZURE-RBAC"}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, id := range checkIDs {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: id}, Status: st})
+		}
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	for _, tc := range []struct {
+		id, problem, fix, target, wantID, wantEntry string
+	}{
+		{"AZ-AUTOMATION-AUTH", "Automation accounts allow local key authentication", "Disable local auth.", "aa-01", "AP-CLOUD-AZURE-AUTOMATION-AUTH", "cloud_identity"},
+		{"AZ-APPCONFIG-AUTH", "App Configuration stores allow local access key authentication", "Disable local keys.", "appcs-01", "AP-CLOUD-AZURE-APPCONFIG-AUTH", "cloud_identity"},
+		{"AZ-DATABRICKS-NPIP", "Databricks workspaces assign public IP addresses to compute clusters", "Enable no public IP.", "dbw-01", "AP-CLOUD-AZURE-DATABRICKS-NPIP", "internet"},
+		{"AZ-AKS-AZURE-RBAC", "AKS clusters do not enable managed Microsoft Entra ID with Azure RBAC", "Enable Azure RBAC.", "aks-01", "AP-CLOUD-AZURE-AKS-AZURE-RBAC", "cloud_identity"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != "high" || p.EntryVector != tc.wantEntry {
+				t.Fatalf("%s: got sev=%s entry=%s, want high/%s", tc.id, p.Severity, p.EntryVector, tc.wantEntry)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", tc.id, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", tc.id, sim.After.TotalPaths)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+}
+
 func TestAzureDiskSnapshotAttackPaths(t *testing.T) {
 	checkIDs := []string{"AZ-SNAPSHOT-PUBLIC", "AZ-SNAPSHOT-ENTRA-AUTH"}
 	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {

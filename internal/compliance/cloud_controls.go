@@ -285,6 +285,12 @@ func defenderSensorsAndAlerts(f *facts) assessment {
 	}, "Microsoft Defender for Endpoint: all onboarded devices have active sensors, and no unresolved High or Critical alerts are active.")
 }
 
+func defenderXDRIncidents(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaSecurityIncidents, checkID: "M365-DEFENDER-XDR-INCIDENTS", label: "Active High Microsoft Defender XDR incidents"},
+	}, "Microsoft Defender XDR: no active High or Critical incidents are open.")
+}
+
 func sharePointSharingAndLegacyAuth(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaSharePoint, checkID: "M365-SPO-ANONYMOUS-LINKS", label: "SharePoint and OneDrive anonymous links"},

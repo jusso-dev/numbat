@@ -411,6 +411,22 @@ AzureActivity
 | project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId
 | order by TimeGenerated desc`
 
+	q31 := `// Numbat: Azure managed disk and snapshot export token requests
+// Finds callers requesting shared access export links for managed disks or snapshots over the last 14 days.
+AzureActivity
+| where TimeGenerated > ago(14d)
+| where OperationNameValue has_any ("Microsoft.Compute/snapshots/beginGetAccess", "Microsoft.Compute/disks/beginGetAccess")
+| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId
+| order by TimeGenerated desc`
+
+	q32 := `// Numbat: Entra ID directory and group governance setting changes
+// Finds changes to Group.Unified or Password Rule Settings directory settings in Entra ID over the last 30 days.
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName has_any ("Add directory setting", "Update directory setting", "Delete directory setting")
+| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result
+| order by TimeGenerated desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -621,6 +637,20 @@ AzureActivity
 			Target:      "Microsoft Sentinel",
 			Description: "Callers listing storage account keys, generating SAS tokens or listing Redis access keys over the last 14 days.",
 			KQL:         q30,
+		},
+		{
+			ID:          "KQL-AZURE-SNAPSHOT-EXPORT",
+			Title:       "Azure managed disk and snapshot export token requests",
+			Target:      "Microsoft Sentinel",
+			Description: "Callers requesting shared access export links for managed disks or snapshots over the last 14 days.",
+			KQL:         q31,
+		},
+		{
+			ID:          "KQL-ENTRA-GROUP-SETTINGS-CHANGE",
+			Title:       "Entra ID directory and group governance setting changes",
+			Target:      "Microsoft Sentinel",
+			Description: "Changes to Group.Unified or Password Rule Settings directory settings in Entra ID over the last 30 days.",
+			KQL:         q32,
 		},
 	}, nil
 }

@@ -2598,6 +2598,206 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-AUTOMATION-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Automation account", "Automation accounts")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Automation account allows local key authentication", "Azure Automation accounts allow local key authentication")
+		entryID := "entry:cloud:azure-automation-auth"
+		vulnID := "vuln:cloud:az-automation-auth"
+		crownID := "crown:cloud:azure-automation"
+		step := "Local key authentication is enabled on one or more Azure Automation accounts."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local key authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local key authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AUTOMATION-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Runbooks, secrets and managed identities in Azure Automation",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Local key authentication bypasses Entra ID MFA and RBAC on %s.", names), svc),
+			BusinessRisk:    "Anyone holding a leaked Automation key or webhook can run arbitrary runbooks under the account's managed identity.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Defense Evasion", "Persistence"},
+			MITRETechniques: []string{"T1552", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked Automation key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local auth enabled", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Runbooks, secrets and managed identities in Azure Automation", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a local key or webhook", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Execute runbooks as the Automation identity", Evidence: fmt.Sprintf("Local authentication enabled on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"An attacker obtains an Automation registration key, hybrid worker token or webhook URL from scripts, logs or source control.",
+				"Because local authentication is enabled, they trigger runbooks without Entra ID sign-in to steal variables or pivot with the account's Azure identity.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local authentication on Azure Automation accounts", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.Automation/automationAccounts/listKeys\", \"Microsoft.Automation/automationAccounts/jobs/write\", \"Microsoft.Automation/automationAccounts/webhooks/write\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-APPCONFIG-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "App Configuration store", "App Configuration stores")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure App Configuration store allows local access keys", "Azure App Configuration stores allow local access keys")
+		entryID := "entry:cloud:azure-appconfig-auth"
+		vulnID := "vuln:cloud:az-appconfig-auth"
+		crownID := "crown:cloud:azure-appconfig"
+		step := "Local access keys are enabled on one or more Azure App Configuration stores."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local access keys are enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local access keys are enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-APPCONFIG-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Application settings, feature flags and Key Vault references",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Shared access keys bypass Entra ID on %s.", names), svc),
+			BusinessRisk:    "A leaked App Configuration connection string grants silent read or write access to application configuration and feature flags.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked connection string", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local access keys enabled", Sublabel: cloudNames(f, 2, "store", "stores"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Application settings and Key Vault references", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Use a static App Configuration access key", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read or tamper with configuration keys", Evidence: fmt.Sprintf("Local access keys allowed on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"An attacker extracts an App Configuration connection string from application code, CI logs or a compromised host.",
+				"Using the static key, they read sensitive settings, enumerate Key Vault references or alter feature flags without Entra ID review.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local access keys on Azure App Configuration stores", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.AppConfiguration/configurationStores/listKeys\", \"Microsoft.AppConfiguration/configurationStores/listKeyValue\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-DATABRICKS-NPIP"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Databricks workspace", "Databricks workspaces")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Databricks workspace assigns public IPs to compute nodes", "Azure Databricks workspaces assign public IPs to compute nodes")
+		entryID := "entry:cloud:azure-databricks-npip"
+		vulnID := "vuln:cloud:az-databricks-npip"
+		crownID := "crown:cloud:azure-databricks"
+		step := "Secure cluster connectivity (no public IP) is disabled on one or more Azure Databricks workspaces."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Public IPs are assigned to compute nodes in %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Public IPs are assigned to compute nodes in %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-DATABRICKS-NPIP",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Analytics clusters, notebooks and data lakes in Databricks",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Cluster nodes have public IP addresses in %s.", names), svc),
+			BusinessRisk:    "Assigning public IP addresses to Databricks cluster nodes increases exposure to direct inbound probing and network misconfiguration.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Collection"},
+			MITRETechniques: []string{"T1595", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Public cluster IPs", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "No public IP disabled", Sublabel: cloudNames(f, 2, "workspace", "workspaces"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Analytics clusters and data lakes in Databricks", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Reach Databricks cluster node public IPs", Evidence: f.Found, Exploitability: 0.75},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Access notebooks, jobs or attached storage", Evidence: fmt.Sprintf("Public cluster IPs enabled on %s", names), Exploitability: 0.73},
+			},
+			Steps: []string{
+				step,
+				"Cluster nodes in the Databricks data plane receive public IP addresses rather than using private relay connectivity.",
+				"A network rule slip or vulnerable service exposes analytics jobs and data lake credentials directly to internet callers.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable secure cluster connectivity (no public IP) on Azure Databricks workspaces", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Databricks/workspaces\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-AKS-AZURE-RBAC"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An AKS cluster does not enforce Entra ID and Azure RBAC", "AKS clusters do not enforce Entra ID and Azure RBAC")
+		entryID := "entry:cloud:azure-aks-azure-rbac"
+		vulnID := "vuln:cloud:az-aks-azure-rbac"
+		crownID := "crown:cloud:azure-aks-rbac"
+		step := "Managed Microsoft Entra ID with Azure RBAC is not enabled on one or more AKS clusters."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Managed Microsoft Entra ID with Azure RBAC is not enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Managed Microsoft Entra ID with Azure RBAC is not enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-AZURE-RBAC",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Kubernetes workloads and cluster secrets in AKS",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Cluster authorisation bypasses central Azure RBAC on %s.", names), svc),
+			BusinessRisk:    "Without managed Entra ID and Azure RBAC, cluster access drifts outside central Conditional Access, PIM and access reviews.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Defense Evasion", "Persistence", "Privilege Escalation"},
+			MITRETechniques: []string{"T1078.004", "T1098"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "Unmanaged cluster access", Sublabel: "Outside Azure RBAC", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Azure RBAC for AKS disabled", Sublabel: cloudNames(f, 2, "cluster", "clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Kubernetes workloads and cluster secrets in AKS", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Use separate Kubernetes role bindings", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Retain or expand cluster-admin access", Evidence: fmt.Sprintf("Azure RBAC not enabled on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"Permissions are granted inside Kubernetes separately from central Azure roles and Entra ID reviews.",
+				"Stale or over-privileged cluster credentials persist undetected and allow control over workloads and secrets.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable managed Entra ID and Azure RBAC on AKS clusters", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.ContainerService/managedClusters/listClusterUserCredential\", \"Microsoft.ContainerService/managedClusters/listClusterAdminCredential\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 

@@ -482,6 +482,70 @@ func TestDefenderSensorsAndAlertsFailClosed(t *testing.T) {
 	}
 }
 
+func TestDefenderXDRIncidentsFailClosed(t *testing.T) {
+	allAreas := []string{m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaSecurityIncidents}
+	cases := []struct {
+		name string
+		snap *m365.Snapshot
+		want Status
+	}{
+		{name: "nil snapshot", snap: nil, want: StatusNotAssessed},
+		{name: "area unread", snap: testM365Snap([]string{m365.AreaDefenderSensors, m365.AreaDefenderAlerts},
+			m365.M365Finding{CheckID: "M365-DEFENDER-XDR-INCIDENTS", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "finding missing", snap: testM365Snap(allAreas), want: StatusNotAssessed},
+		{name: "not_assessed", snap: testM365Snap(allAreas,
+			m365.M365Finding{CheckID: "M365-DEFENDER-XDR-INCIDENTS", Status: "not_assessed", CurrentValue: "Unknown incident severity."},
+		), want: StatusNotAssessed},
+		{name: "fail", snap: testM365Snap(allAreas,
+			m365.M365Finding{CheckID: "M365-DEFENDER-XDR-INCIDENTS", Status: "fail", CurrentValue: "1 active High incident open."},
+		), want: StatusFail},
+		{name: "pass", snap: testM365Snap(allAreas,
+			m365.M365Finding{CheckID: "M365-DEFENDER-XDR-INCIDENTS", Status: "pass"},
+		), want: StatusPass},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := defenderXDRIncidents(&facts{m365: tc.snap}); got.Status != tc.want {
+				t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
+			}
+		})
+	}
+
+	// Verify A.8.16 and DE.CM-09 fail when Defender XDR incidents fail, and are not_assessed when unread.
+	for _, scenario := range []struct {
+		name string
+		snap *m365.Snapshot
+		want Status
+	}{
+		{name: "xdr fails", snap: testM365Snap(allAreas,
+			m365.M365Finding{CheckID: "M365-DEFENDER-SENSORS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-ALERTS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-XDR-INCIDENTS", Status: "fail", CurrentValue: "1 active High incident open."},
+		), want: StatusFail},
+		{name: "xdr unread", snap: testM365Snap([]string{m365.AreaDefenderSensors, m365.AreaDefenderAlerts},
+			m365.M365Finding{CheckID: "M365-DEFENDER-SENSORS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-ALERTS", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "all pass", snap: testM365Snap(allAreas,
+			m365.M365Finding{CheckID: "M365-DEFENDER-SENSORS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-ALERTS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-XDR-INCIDENTS", Status: "pass"},
+		), want: StatusPass},
+	} {
+		fws := otherFrameworks(&facts{m365: scenario.snap})
+		for _, fw := range fws {
+			for _, c := range fw.Controls {
+				if (fw.FrameworkID == "iso-27001" && c.ControlID == "A.8.16") || (fw.FrameworkID == "nist-csf" && c.ControlID == "DE.CM-09") {
+					if c.Status != scenario.want {
+						t.Errorf("%s %s/%s: got %q, want %q (%s)", scenario.name, fw.FrameworkID, c.ControlID, c.Status, scenario.want, c.Evidence)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestEntraGuestRestrictionsFailClosed(t *testing.T) {
 	allAreas := []string{m365.AreaEntraPolicies, m365.AreaCrossTenant, m365.AreaPrivilegedRoles}
 	cases := []struct {
