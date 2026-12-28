@@ -395,6 +395,22 @@ AzureActivity
 | summarize Events=count(), DistinctIPs=dcount(CallerIpAddress), Statuses=make_set(ActivityStatusValue, 5) by Caller, OperationNameValue, SubscriptionId, ResourceGroup
 | order by Events desc`
 
+	q29 := `// Numbat: OAuth application consent and delegated permission grants
+// Finds tenant-wide or delegated OAuth consent grants in Entra ID over the last 30 days.
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName has_any ("Consent to application", "Add delegated permission grant", "Add OAuth2PermissionGrant", "Add app role assignment to service principal")
+| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result
+| order by TimeGenerated desc`
+
+	q30 := `// Numbat: Azure Storage and Redis shared key or SAS token enumeration
+// Finds callers listing storage account keys, generating SAS tokens or listing Redis access keys over the last 14 days.
+AzureActivity
+| where TimeGenerated > ago(14d)
+| where OperationNameValue has_any ("Microsoft.Storage/storageAccounts/listKeys", "listAccountSas", "listServiceSas", "Microsoft.Cache/Redis/listKeys")
+| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId
+| order by TimeGenerated desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -591,6 +607,20 @@ AzureActivity
 			Target:      "Microsoft Sentinel",
 			Description: "Control-plane write or delete actions on Azure policy assignments, network security groups, Defender settings and SQL firewall rules over the last 14 days.",
 			KQL:         q28,
+		},
+		{
+			ID:          "KQL-ENTRA-OAUTH-CONSENT",
+			Title:       "OAuth application consent and delegated permission grants in Entra ID",
+			Target:      "Microsoft Sentinel",
+			Description: "Tenant-wide or delegated OAuth consent grants and service principal app role assignments in Entra ID over the last 30 days.",
+			KQL:         q29,
+		},
+		{
+			ID:          "KQL-AZURE-STORAGE-SAS-KEYS",
+			Title:       "Azure Storage and Redis shared key or SAS token enumeration",
+			Target:      "Microsoft Sentinel",
+			Description: "Callers listing storage account keys, generating SAS tokens or listing Redis access keys over the last 14 days.",
+			KQL:         q30,
 		},
 	}, nil
 }

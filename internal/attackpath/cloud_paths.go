@@ -1648,6 +1648,206 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-AKS-LOCAL-ACCOUNTS"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An AKS cluster leaves local admin accounts enabled", "AKS clusters leave local admin accounts enabled")
+		entryID := "entry:cloud:azure-aks-local"
+		vulnID := "vuln:cloud:az-aks-local"
+		crownID := "crown:cloud:azure-aks-local-admin"
+		step := "One or more AKS clusters leave local cluster administrator accounts enabled."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local cluster administrator accounts remain enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local cluster administrator accounts remain enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-LOCAL-ACCOUNTS",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Cluster administrator control and workloads in AKS",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Local administrator credentials can be fetched outside Entra ID RBAC on %s.", names), svc),
+			BusinessRisk:    "A shared cluster admin kubeconfig bypasses Entra ID MFA, Conditional Access and per-user audit trails across every namespace.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Persistence"},
+			MITRETechniques: []string{"T1078.004", "T1098"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A stolen local admin kubeconfig", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local AKS admin enabled", Sublabel: cloudNames(f, 2, "cluster", "clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Cluster administrator control and workloads in AKS", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Authenticate with local cluster admin credentials", Evidence: f.Found, Exploitability: 0.82},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Control cluster workloads and secrets", Evidence: fmt.Sprintf("Local admin accounts enabled on %s", names), Exploitability: 0.80},
+			},
+			Steps: []string{
+				step,
+				"An attacker retrieves or steals a static cluster administrator certificate from a developer machine or build pipeline.",
+				"Because local accounts bypass Entra ID RBAC and Conditional Access, they gain unrestricted access to the cluster.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local admin accounts on AKS clusters", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.ContainerService/managedClusters/listClusterAdminCredential\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
+	if f, ok := failed["AZ-REGISTRY-ADMIN"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "container registry", "container registries")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure container registry leaves its shared admin user enabled", "Azure container registries leave shared admin users enabled")
+		entryID := "entry:cloud:azure-acr-admin"
+		vulnID := "vuln:cloud:az-acr-admin"
+		crownID := "crown:cloud:azure-acr-images"
+		step := "One or more Azure container registries have the shared administrator user turned on."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("The shared administrator user is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("The shared administrator user is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-REGISTRY-ADMIN",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Private container images and deployment pipelines",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Shared administrator credentials work against %s without Entra ID identities.", names), svc),
+			BusinessRisk:    "A leaked admin password lets an attacker download proprietary images or push tampered images into production deployments.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Persistence"},
+			MITRETechniques: []string{"T1552", "T1098"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked registry admin password", Sublabel: "Shared credential", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Shared registry admin enabled", Sublabel: cloudNames(f, 2, "registry", "registries"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Private container images and deployment pipelines", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Sign in with the shared admin password", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Pull secrets or push altered container images", Evidence: fmt.Sprintf("Shared admin enabled on %s", names), Exploitability: 0.78},
+			},
+			Steps: []string{
+				step,
+				"An attacker extracts the shared administrator password from build variables, scripts or logs.",
+				"They sign in without Entra ID attribution to download private images or push malicious code into deployed workloads.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable the shared administrator user on Azure container registries", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.ContainerRegistry/registries/listCredentials\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
+	if f, ok := failed["AZ-STORAGE-SFTP"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "storage account", "storage accounts")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure storage account allows SFTP or local user sign-in", "Azure storage accounts allow SFTP or local user sign-in")
+		entryID := "entry:cloud:azure-storage-sftp"
+		vulnID := "vuln:cloud:az-storage-sftp"
+		crownID := "crown:cloud:azure-storage-sftp-data"
+		step := "One or more Azure storage accounts allow SFTP or local user authentication."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("SFTP or local user sign-in is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("SFTP or local user sign-in is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-STORAGE-SFTP",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Files and records stored in Azure Storage",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Local SFTP credentials bypass Entra ID MFA and Conditional Access on %s.", names), svc),
+			BusinessRisk:    "Attackers can target local user passwords or stolen SSH keys over SFTP to read or alter stored files without Entra ID checks.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1110", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An external SFTP connection", Sublabel: "Local credentials", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "SFTP or local users enabled", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Files and records stored in Azure Storage", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1110", Label: "Guess or replay local SFTP credentials", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Download or modify files over SFTP", Evidence: fmt.Sprintf("SFTP or local users enabled on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"An attacker targets local SFTP usernames, passwords or leaked SSH keys directly against the storage endpoint.",
+				"Because local accounts bypass Entra ID MFA and Conditional Access, they copy or modify stored files.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable SFTP and local user accounts on Azure storage accounts", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Storage/storageAccounts/localUsers\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
+	if f, ok := failed["AZ-FIREWALL-THREATINTEL"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Azure Firewall", "Azure Firewalls")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Firewall does not block known malicious traffic", "Azure Firewalls do not block known malicious traffic")
+		entryID := "entry:cloud:azure-fw-threatintel"
+		vulnID := "vuln:cloud:az-fw-threatintel"
+		crownID := "crown:cloud:azure-fw-workloads"
+		step := "One or more Azure Firewalls do not set Threat Intelligence mode to Deny."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Threat Intelligence mode is not set to Deny on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Threat Intelligence mode is not set to Deny on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-FIREWALL-THREATINTEL",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "network",
+			CrownJewel:      "Internal networks and workloads behind Azure Firewall",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Known malicious IP addresses and domains are not blocked automatically by %s.", names), svc),
+			BusinessRisk:    "Traffic to and from known command-and-control hosts passes through instead of being stopped at the perimeter.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Discovery"},
+			MITRETechniques: []string{"T1190", "T1046"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "Known malicious hosts", Sublabel: "Unblocked traffic", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Threat Intelligence not denying", Sublabel: cloudNames(f, 2, "firewall", "firewalls"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Internal networks and workloads behind Azure Firewall", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1190", Label: "Send traffic through alert-only firewall", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1046", Label: "Reach internal networks and services", Evidence: fmt.Sprintf("Threat Intelligence not denying on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"Compromised hosts or external scanners communicate with known malicious addresses through the firewall.",
+				"Because Threat Intelligence is not set to Deny, traffic passes into or out of internal networks.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Set Azure Firewall Threat Intelligence mode to Deny", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(14d)\n| where Category has_any (\"AzureFirewallThreatIntelLog\", \"AZFWThreatIntel\")\n| extend Action = tostring(column_ifexists(\"Action_s\", \"\")), Destination = tostring(column_ifexists(\"DestinationIp_s\", \"\")), Source = tostring(column_ifexists(\"SourceIp_s\", \"\"))\n| summarize Events=count(), Sources=dcount(Source) by Action, Destination",
+		})
+	}
+
 	return paths
 }
 
