@@ -1848,6 +1848,206 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-SQL-ENTRA"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "SQL server", "SQL servers")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure SQL server accepts local passwords without Entra ID", "Azure SQL servers accept local passwords without Entra ID")
+		entryID := "entry:cloud:azure-sql-entra"
+		vulnID := "vuln:cloud:az-sql-entra"
+		crownID := "crown:cloud:azure-sql-entra-data"
+		step := "One or more Azure SQL servers allow SQL password authentication instead of Entra ID only."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local SQL password authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local SQL password authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SQL-ENTRA",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Azure SQL databases and stored records",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Local SQL passwords bypass Entra ID MFA and Conditional Access on %s.", names), svc),
+			BusinessRisk:    "A leaked or guessed SQL password gives direct database access with no MFA, no Conditional Access and no central offboarding.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked SQL password", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "SQL password sign-in allowed", Sublabel: cloudNames(f, 2, "server", "servers"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Azure SQL databases and stored records", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in with a local SQL password", Evidence: f.Found, Exploitability: 0.82},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Query or export database records", Evidence: fmt.Sprintf("Password authentication enabled on %s", names), Exploitability: 0.80},
+			},
+			Steps: []string{
+				step,
+				"An attacker steals or guesses a SQL login password from application settings, source code or backups.",
+				"They sign in directly without an Entra ID MFA check and read or alter stored database records.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Require Microsoft Entra ID-only authentication on Azure SQL servers", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(14d)\n| where ResourceType =~ \"SERVERS\" and Category =~ \"SQLSecurityAuditEvents\"\n| extend Server = tostring(column_ifexists(\"server_instance_name_s\", \"\")), Principal = tostring(column_ifexists(\"server_principal_name_s\", \"\")), ClientIP = tostring(column_ifexists(\"client_ip_s\", \"\")), Action = tostring(column_ifexists(\"action_name_s\", \"\"))\n| summarize Events=count(), Callers=dcount(ClientIP) by Server, Principal, Action",
+		})
+	}
+
+	if f, ok := failed["AZ-PG-ENTRA-ONLY"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "PostgreSQL server", "PostgreSQL servers")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure PostgreSQL server allows password sign-in without Entra ID", "Azure PostgreSQL servers allow password sign-in without Entra ID")
+		entryID := "entry:cloud:azure-pg-entra"
+		vulnID := "vuln:cloud:az-pg-entra"
+		crownID := "crown:cloud:azure-pg-data"
+		step := "One or more Azure PostgreSQL flexible servers allow local password authentication."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local password authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local password authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-PG-ENTRA",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "PostgreSQL databases and application records",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Local database passwords bypass Entra ID MFA on %s.", names), svc),
+			BusinessRisk:    "A leaked PostgreSQL password works until rotated, bypassing Entra ID MFA, Conditional Access and central offboarding.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked PostgreSQL password", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Password sign-in allowed", Sublabel: cloudNames(f, 2, "server", "servers"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "PostgreSQL databases and application records", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in with a local database password", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Query or export database records", Evidence: fmt.Sprintf("Password authentication enabled on %s", names), Exploitability: 0.78},
+			},
+			Steps: []string{
+				step,
+				"An attacker obtains a local PostgreSQL password from configuration files, logs or application settings.",
+				"They connect directly without Entra ID MFA and read or alter stored database records.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Require Microsoft Entra ID-only authentication on Azure PostgreSQL servers", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(14d)\n| where ResourceType =~ \"FLEXIBLESERVERS\" and Category =~ \"PostgreSQLLogs\"\n| extend Server = tostring(column_ifexists(\"Resource\", \"\")), Message = tostring(column_ifexists(\"Message\", \"\"))\n| where Message has_any (\"authentication failed\", \"connection authorized\")\n| summarize Events=count() by Server",
+		})
+	}
+
+	if f, ok := failed["AZ-COSMOS-KEYS"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Cosmos DB account", "Cosmos DB accounts")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Cosmos DB account allows master key sign-in", "Azure Cosmos DB accounts allow master key sign-in")
+		entryID := "entry:cloud:azure-cosmos-keys"
+		vulnID := "vuln:cloud:az-cosmos-keys"
+		crownID := "crown:cloud:azure-cosmos-records"
+		step := "One or more Azure Cosmos DB accounts allow local master key authentication."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local master keys remain enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local master keys remain enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-COSMOS-KEYS",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Cosmos DB documents and application data",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Master keys grant broad access outside Entra ID RBAC on %s.", names), svc),
+			BusinessRisk:    "A leaked Cosmos DB master key gives full data-plane access with no MFA, expiry or per-user attribution until rotated.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked Cosmos DB master key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local master keys enabled", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Cosmos DB documents and application data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a leaked master key", Evidence: f.Found, Exploitability: 0.82},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read or alter documents across containers", Evidence: fmt.Sprintf("Master keys enabled on %s", names), Exploitability: 0.80},
+			},
+			Steps: []string{
+				step,
+				"An attacker copies a Cosmos DB master key from code, build logs or an application setting.",
+				"Because local keys bypass Entra ID RBAC, they read, modify or delete documents across the database account.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local master keys on Azure Cosmos DB accounts", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.DocumentDB/databaseAccounts/listKeys\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
+	if f, ok := failed["AZ-VAULT-RBAC"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Key Vault", "Key Vaults")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Key Vault uses legacy access policies instead of Azure RBAC", "Azure Key Vaults use legacy access policies instead of Azure RBAC")
+		entryID := "entry:cloud:azure-vault-rbac"
+		vulnID := "vuln:cloud:az-vault-rbac"
+		crownID := "crown:cloud:azure-vault-secrets"
+		step := "One or more Azure Key Vaults use legacy vault access policies rather than Azure RBAC."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Legacy access policies are used instead of Azure RBAC on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Legacy access policies are used instead of Azure RBAC on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-VAULT-RBAC",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Secrets, keys and certificates in Azure Key Vault",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Access on %s is managed outside central Azure RBAC and PIM reviews.", names), svc),
+			BusinessRisk:    "Broad vault-wide legacy access policies bypass per-secret permissions, PIM approval workflows and central role reviews.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Persistence", "Credential Access"},
+			MITRETechniques: []string{"T1098", "T1552"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An over-privileged vault policy", Sublabel: "Bypasses Azure RBAC", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Legacy Key Vault policies", Sublabel: cloudNames(f, 2, "vault", "vaults"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Secrets, keys and certificates in Azure Key Vault", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1098", Label: "Grant or abuse broad vault-level policy", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1552", Label: "Read secrets, signing keys and certificates", Evidence: fmt.Sprintf("Legacy access policies on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"Permissions are granted across the entire vault without per-secret scoping, PIM approval or central Azure RBAC reviews.",
+				"An attacker with a compromised policy holder or vault write permission retrieves secrets, keys and certificates.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Switch Azure Key Vaults from legacy access policies to Azure RBAC", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.KeyVault/vaults/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
 	return paths
 }
 

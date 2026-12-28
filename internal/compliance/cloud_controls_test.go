@@ -1479,4 +1479,57 @@ func TestCISSecurityDefaultsAndPIMPolicyFailClosed(t *testing.T) {
 			t.Fatalf("all pass: got %q", got.Status)
 		}
 	})
+
+	t.Run("CIS-M365-5.1.2 oauth risky grants", func(t *testing.T) {
+		buildSnap := func(cov, status string) *m365.Snapshot {
+			return &m365.Snapshot{
+				Coverage: map[string]m365.AreaStatus{m365.AreaOAuthGrants: {Status: cov}},
+				Findings: []m365.M365Finding{
+					{CheckID: "M365-ENTRA-OAUTH-RISKY-GRANTS", Status: status, CurrentValue: "v", Remediation: "r"},
+				},
+			}
+		}
+		if got := entraOAuthRiskyGrants(&facts{}); got.Status != StatusNotAssessed {
+			t.Fatalf("disconnected: got %q", got.Status)
+		}
+		if got := entraOAuthRiskyGrants(&facts{m365: buildSnap(m365.AreaNoPermission, "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("unread: got %q", got.Status)
+		}
+		if got := entraOAuthRiskyGrants(&facts{m365: buildSnap(m365.AreaOK, "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("not_assessed: got %q", got.Status)
+		}
+		if got := entraOAuthRiskyGrants(&facts{m365: buildSnap(m365.AreaOK, "fail")}); got.Status != StatusFail {
+			t.Fatalf("fail: got %q", got.Status)
+		}
+		if got := entraOAuthRiskyGrants(&facts{m365: buildSnap(m365.AreaOK, "pass")}); got.Status != StatusPass {
+			t.Fatalf("pass: got %q", got.Status)
+		}
+	})
+
+	t.Run("ISO 27001 A.8.1 intune enrolment restrictions", func(t *testing.T) {
+		buildSnap := func(cov, s1, s2 string) *m365.Snapshot {
+			return &m365.Snapshot{
+				Coverage: map[string]m365.AreaStatus{m365.AreaIntuneEnrollment: {Status: cov}},
+				Findings: []m365.M365Finding{
+					{CheckID: "M365-INTUNE-PERSONAL-ENROL", Status: s1, CurrentValue: "v", Remediation: "r"},
+					{CheckID: "M365-INTUNE-ANDROID-DA", Status: s2, CurrentValue: "v", Remediation: "r"},
+				},
+			}
+		}
+		if got := intuneEnrollmentRestrictions(&facts{}); got.Status != StatusNotAssessed {
+			t.Fatalf("disconnected: got %q", got.Status)
+		}
+		if got := intuneEnrollmentRestrictions(&facts{m365: buildSnap(m365.AreaNoPermission, "not_assessed", "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("unread: got %q", got.Status)
+		}
+		if got := intuneEnrollmentRestrictions(&facts{m365: buildSnap(m365.AreaOK, "pass", "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("partial not_assessed: got %q", got.Status)
+		}
+		if got := intuneEnrollmentRestrictions(&facts{m365: buildSnap(m365.AreaOK, "fail", "not_assessed")}); got.Status != StatusFail {
+			t.Fatalf("fail overrides not_assessed: got %q", got.Status)
+		}
+		if got := intuneEnrollmentRestrictions(&facts{m365: buildSnap(m365.AreaOK, "pass", "pass")}); got.Status != StatusPass {
+			t.Fatalf("all pass: got %q", got.Status)
+		}
+	})
 }

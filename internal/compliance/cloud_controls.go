@@ -197,6 +197,19 @@ func intuneSecureByDefault(f *facts) assessment {
 	}, "Microsoft Intune: unassigned devices are marked non-compliant by default and compliance status expires within 30 days.")
 }
 
+func entraOAuthRiskyGrants(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaOAuthGrants, checkID: "M365-ENTRA-OAUTH-RISKY-GRANTS", label: "Non-Microsoft tenant-wide OAuth delegated grants"},
+	}, "Microsoft Entra ID: no non-Microsoft application holds tenant-wide high-risk OAuth delegated consent.")
+}
+
+func intuneEnrollmentRestrictions(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaIntuneEnrollment, checkID: "M365-INTUNE-PERSONAL-ENROL", label: "Intune default personal (BYOD) enrolment restriction"},
+		{area: m365.AreaIntuneEnrollment, checkID: "M365-INTUNE-ANDROID-DA", label: "Intune legacy Android Device Administrator restriction"},
+	}, "Microsoft Intune: default enrolment restrictions block personal (BYOD) devices and legacy Android Device Administrator enrolment.")
+}
+
 func entraPIMRolePolicy(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaPIMPolicy, checkID: "M365-ENTRA-PIM-GA-MFA", label: "Global Administrator PIM activation MFA"},

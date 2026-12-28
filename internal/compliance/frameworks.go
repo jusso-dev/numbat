@@ -271,7 +271,7 @@ func otherFrameworks(f *facts) []FrameworkScore {
 				{"CIS-M365-1.3.2", "Set cloud-managed Entra ID passwords not to expire", srcM365, entraPasswordExpiry},
 				{"CIS-M365-2.1", "Authenticate outgoing email with SPF, DKIM and DMARC", srcDNS, all(spfHardFail, dkimSigned, dmarcReject)},
 				{"CIS-M365-5.1.1", "Enforce Entra ID Security Defaults or Conditional Access", srcM365, entraSecurityDefaults},
-				{"CIS-M365-5.1.2", "Restrict app registration and unverified user consent", srcM365, entraAppConsentAndReg},
+				{"CIS-M365-5.1.2", "Restrict app registration and unverified user consent", srcM365, all(entraAppConsentAndReg, entraOAuthRiskyGrants)},
 				{"CIS-M365-5.1.4.1", "Restrict which users can join devices to Entra ID", srcM365, entraJoinScope},
 				{"CIS-M365-5.1.4.2", "Require MFA to register or join devices in Entra ID", srcM365, entraDeviceJoinMFA},
 				{"CIS-M365-5.1.4.3", "Limit the maximum number of Entra ID devices per user", srcM365, entraDeviceQuota},
@@ -302,7 +302,7 @@ func otherFrameworks(f *facts) []FrameworkScore {
 			"Numbat checks 12 of 93 Annex A controls", build(f, []control{
 				{"A.5.9", "Inventory of information and other associated assets", srcAgent, inventory},
 				{"A.5.23", "Information security for use of cloud services", srcCloud, cloudServicesPosture},
-				{"A.8.1", "User endpoint devices", srcAgent + " and Intune", all(encrypted, intuneCompliant, intuneNoJailbroken, intuneSecureByDefault)},
+				{"A.8.1", "User endpoint devices", srcAgent + " and Intune", all(encrypted, intuneCompliant, intuneNoJailbroken, intuneSecureByDefault, intuneEnrollmentRestrictions)},
 				{"A.8.2", "Privileged access rights", srcAgent + " and Microsoft 365", leastPrivilege},
 				{"A.8.5", "Secure authentication", srcM365, checkMFAEnforced},
 				{"A.8.7", "Protection against malware", srcAgent, malware},
