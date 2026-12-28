@@ -399,9 +399,9 @@ func checkCloudServiceFindings(f *facts, serviceID, serviceLabel string, ids []s
 
 func azurePerimeterAndPublicData(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-APPGW-WAF", "AZ-FRONTDOOR-WAF", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC", "AZ-WEB-REMOTE-DEBUG", "AZ-SQL-FIREWALL", "AZ-LOGICAPP-TRIGGERS"},
+		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-APPGW-WAF", "AZ-FRONTDOOR-WAF", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC", "AZ-WEB-REMOTE-DEBUG", "AZ-SQL-FIREWALL", "AZ-SQL-OUTBOUND", "AZ-LOGICAPP-TRIGGERS"},
 		"Azure perimeter and public data",
-		"Azure: no open remote access or database rules, broad SQL firewall rules, unrestricted Logic App HTTP triggers, unprotected public interfaces, Application Gateways or Front Door WAF policies without blocking WAF rules, anonymous storage access, anonymous container registry pulls, open AKS API servers, public managed disks or web apps with remote debugging were found.",
+		"Azure: no open remote access or database rules, broad SQL firewall rules, unrestricted SQL outbound access, unrestricted Logic App HTTP triggers, unprotected public interfaces, Application Gateways or Front Door WAF policies without blocking WAF rules, anonymous storage access, anonymous container registry pulls, open AKS API servers, public managed disks or web apps with remote debugging were found.",
 	)
 }
 
@@ -464,7 +464,7 @@ func azureLoggingSecurity(f *facts) assessment {
 func azureEntraOnlyAuth(f *facts) assessment {
 	return checkAzureFindings(f,
 		[]string{
-			"AZ-STORAGE-KEYS", "AZ-STORAGE-OAUTH", "AZ-STORAGE-SFTP",
+			"AZ-STORAGE-KEYS", "AZ-STORAGE-OAUTH", "AZ-STORAGE-SFTP", "AZ-STORAGE-SAS-POLICY", "AZ-STORAGE-KEY-ROTATION",
 			"AZ-SQL-ENTRA", "AZ-SQLMI-ENTRA", "AZ-PG-ENTRA-ONLY",
 			"AZ-COSMOS-KEYS", "AZ-COSMOS-META-WRITE", "AZ-REDIS-AUTH",
 			"AZ-MESSAGING-AUTH", "AZ-EVENTGRID-AUTH", "AZ-SIGNALR-AUTH", "AZ-WEBPUBSUB-AUTH", "AZ-ACS-AUTH",
@@ -473,7 +473,7 @@ func azureEntraOnlyAuth(f *facts) assessment {
 			"AZ-BATCH-AUTH", "AZ-APPINSIGHTS-AUTH", "AZ-GRAFANA-APIKEY", "AZ-IOTHUB-AUTH",
 		},
 		"Azure Entra ID authentication",
-		"Azure: storage, databases, messaging, registries, AI, data, automation, monitoring and IoT services disable local access keys and shared secrets in favour of Entra ID authentication.",
+		"Azure: storage (including SAS expiration and key rotation reminders where shared keys remain enabled), databases, messaging, registries, AI, data, automation, monitoring and IoT services disable local access keys and shared secrets in favour of Entra ID authentication.",
 	)
 }
 

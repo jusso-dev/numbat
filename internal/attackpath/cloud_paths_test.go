@@ -1256,3 +1256,68 @@ func TestAzureLogicAppAKSRBACRedisAndMHSMPurgeAttackPaths(t *testing.T) {
 	}
 	assertCloudPathInvariants(t, emptyRes)
 }
+
+func TestAzureRedisAuthStorageSASAndSQLOutboundAttackPaths(t *testing.T) {
+	cases := []struct {
+		id, problem, fix, target, wantID, wantEntry string
+	}{
+		{"AZ-REDIS-AUTH", "Redis caches allow shared access key authentication", "Disable access key authentication on Redis caches.", "redis-open-01", "AP-CLOUD-AZURE-REDIS-AUTH", "cloud_identity"},
+		{"AZ-STORAGE-SAS-POLICY", "Storage accounts allow long-lived or unrestricted SAS tokens", "Configure a SAS expiration policy of 7 days or less.", "acctsas01", "AP-CLOUD-AZURE-STORAGE-SAS", "internet"},
+		{"AZ-SQL-OUTBOUND", "SQL servers allow unrestricted outbound network access", "Enable outbound network restrictions on SQL servers.", "sql-outbound-01", "AP-CLOUD-AZURE-SQL-OUTBOUND", "cloud_identity"},
+	}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, tc := range cases {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: tc.id}, Status: st})
+		}
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	var discFindings []cloud.Finding
+	for _, tc := range cases {
+		discFindings = append(discFindings, failFinding(tc.id, tc.problem, tc.fix, tc.target))
+	}
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.Azure, Name: "Azure", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: discFindings},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != "high" || p.EntryVector != tc.wantEntry {
+				t.Fatalf("%s: got sev=%s entry=%s, want high/%s", tc.id, p.Severity, p.EntryVector, tc.wantEntry)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", tc.id, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", tc.id, sim.After.TotalPaths)
+			}
+			if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+				t.Fatalf("%s KQL problems: %v", tc.id, probs)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+
+	var emptyFindings []cloud.Finding
+	for _, tc := range cases {
+		emptyFindings = append(emptyFindings, cloud.Finding{
+			Check:  cloud.Check{ID: tc.id, Problem: tc.problem, Fix: tc.fix},
+			Status: cloud.Fail,
+			Found:  "1 resource.",
+		})
+	}
+	emptyRes := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", emptyFindings...)}})
+	if len(emptyRes.Paths) != len(cases) {
+		t.Fatalf("expected %d paths for empty Wrong lists, got %d", len(cases), len(emptyRes.Paths))
+	}
+	assertCloudPathInvariants(t, emptyRes)
+}

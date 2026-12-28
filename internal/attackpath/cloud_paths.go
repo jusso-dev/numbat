@@ -1498,6 +1498,156 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-REDIS-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Redis cache", "Redis caches")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Redis cache allows shared access key sign-in", "Azure Redis caches allow shared access key sign-in")
+		entryID := "entry:cloud:azure-redis-auth"
+		vulnID := "vuln:cloud:az-redis-auth"
+		crownID := "crown:cloud:azure-redis-data"
+		step := "One or more Azure Redis caches allow shared access key authentication."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Shared access key authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Shared access key authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-REDIS-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Cached sessions, tokens and application data in Redis",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Shared access keys still unlock %s outside Microsoft Entra ID.", names), svc),
+			BusinessRisk:    "A leaked Redis access key gives broad read and write access without expiry, MFA or per-identity audit trails.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked Redis access key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Shared access keys enabled", Sublabel: cloudNames(f, 2, "cache", "caches"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Cached sessions, tokens and application data in Redis", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a shared access key", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read or tamper with cached sessions and data", Evidence: fmt.Sprintf("Shared access keys enabled on %s", names), Exploitability: 0.78},
+			},
+			Steps: []string{
+				step,
+				"An attacker obtains a cache access key from code, logs or application settings.",
+				"Because shared keys bypass Microsoft Entra ID, they read or alter cached sessions and tokens until the key is rotated.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable shared access key authentication on Azure Redis caches", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Cache/Redis/listKeys\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
+	if f, ok := failed["AZ-STORAGE-SAS-POLICY"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "storage account", "storage accounts")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure storage account allows long-lived shared access links", "Azure storage accounts allow long-lived shared access links")
+		entryID := "entry:cloud:azure-storage-sas"
+		vulnID := "vuln:cloud:az-storage-sas"
+		crownID := "crown:cloud:azure-storage-sas-data"
+		step := "One or more Azure storage accounts allow shared access signatures without a 7-day expiration policy."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("No 7-day SAS expiration policy is enforced on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("No 7-day SAS expiration policy is enforced on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-STORAGE-SAS",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Blobs, files and backups in Azure Storage",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Shared keys remain enabled without a short SAS expiration policy on %s.", names), svc),
+			BusinessRisk:    "A leaked shared access signature can let outsiders read or alter stored files for months or years without signing in.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1528", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked shared access link", Sublabel: "Long-lived token", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "No 7-day SAS expiration policy", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Blobs, files and backups in Azure Storage", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1528", Label: "Replay a long-lived SAS token", Evidence: f.Found, Exploitability: 0.82},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Download or alter stored blobs and files", Evidence: fmt.Sprintf("Unrestricted SAS lifetime on %s", names), Exploitability: 0.80},
+			},
+			Steps: []string{
+				step,
+				"A shared access link leaks through logs, source code, emails or client applications.",
+				"Because no short expiry caps the link, an attacker uses it from outside the organisation to read or modify stored data.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enforce a 7-day SAS expiration policy or disable shared keys on Azure storage accounts", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"listAccountSas\", \"listServiceSas\", \"listKeys\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
+	if f, ok := failed["AZ-SQL-OUTBOUND"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "SQL server", "SQL servers")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure SQL server allows unrestricted outbound connections", "Azure SQL servers allow unrestricted outbound connections")
+		entryID := "entry:cloud:azure-sql-outbound"
+		vulnID := "vuln:cloud:az-sql-outbound"
+		crownID := "crown:cloud:azure-sql-data"
+		step := "One or more Azure SQL servers do not restrict outbound network access."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Outbound network access is unrestricted on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Outbound network access is unrestricted on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SQL-OUTBOUND",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Azure SQL databases and exported records",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Outbound firewall restrictions are disabled on %s.", names), svc),
+			BusinessRisk:    "An attacker with database access can send records directly to any external destination without an approved outbound rule.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised SQL login", Sublabel: "Database access", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Outbound firewall unrestricted", Sublabel: cloudNames(f, 2, "server", "servers"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Azure SQL databases and exported records", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Access the SQL server with valid credentials", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Send database records to external hosts", Evidence: fmt.Sprintf("Outbound restrictions disabled on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"An attacker uses compromised credentials or SQL permissions to run queries against the database.",
+				"With no outbound allow-list, the server can send data to arbitrary external endpoints outside your control.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable outbound network restrictions on Azure SQL servers", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Sql/servers/outboundFirewallRules\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
 	return paths
 }
 
