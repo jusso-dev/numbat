@@ -274,6 +274,26 @@ function renderPIMActiveExpiry(p: M365Snapshot['pim_role_policy']): ReactNode {
   return p.active_admin_expiration_required ? 'Required' : <span className={bad}>Permanent allowed</span>
 }
 
+function renderNamedLocations(nl: M365Snapshot['named_locations']): ReactNode {
+  const broad = nl?.broad_trusted_ranges ?? []
+  const unknown = nl?.unknown_trusted_locations ?? []
+  const trusted = nl?.trusted_location_count ?? 0
+  if (broad.length > 0) {
+    return (
+      <span className={bad}>
+        Overly broad ({broad.join(', ')})
+      </span>
+    )
+  }
+  if (unknown.length > 0) {
+    return <span className={warn}>Not reported ({unknown.join(', ')})</span>
+  }
+  if (trusted === 0) {
+    return 'No trusted IP named locations configured'
+  }
+  return `Tightly scoped (${plural(trusted, 'trusted IP location')})`
+}
+
 function renderDomainPasswordPolicy(d: M365Snapshot['domains']): ReactNode {
   const expiring = d?.expiring_domains ?? []
   const unknown = d?.unknown_expiry_domains ?? []
@@ -843,6 +863,20 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Cloud-managed password expiration</td>
                   <td data-label="Current state">{renderDomainPasswordPolicy(snap.domains)}</td>
+                </tr>
+              </Table>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Conditional Access named locations</h4>
+            {!isCovered(snap.coverage, 'named_locations') ? (
+              <NotRead coverage={snap.coverage} area="named_locations" />
+            ) : (
+              <Table head={['Setting', 'Current state']}>
+                <tr>
+                  <td className="text-ink">Trusted IP named locations</td>
+                  <td data-label="Current state">{renderNamedLocations(snap.named_locations)}</td>
                 </tr>
               </Table>
             )}

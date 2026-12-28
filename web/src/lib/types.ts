@@ -540,6 +540,7 @@ export type M365Area =
   | 'intune'
   | 'intune_settings'
   | 'conditional_access'
+  | 'named_locations'
   | 'security_defaults'
   | 'mfa_registration'
   | 'privileged_roles'
@@ -676,6 +677,12 @@ export interface M365Snapshot {
       grant_controls: string[]
       scope_summary: string
     }>
+  }
+  named_locations?: {
+    total_location_count?: number
+    trusted_location_count?: number
+    broad_trusted_ranges?: string[]
+    unknown_trusted_locations?: string[]
   }
   privileged_identity: {
     pim_enabled: boolean

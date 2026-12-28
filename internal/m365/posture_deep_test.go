@@ -1050,6 +1050,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-INTUNE-SECURE-BY-DEFAULT":  "pass",
 		"M365-INTUNE-CHECKIN-THRESHOLD":  "pass",
 		"M365-ENTRA-PASSWORD-EXPIRY":     "pass",
+		"M365-CA-NAMED-LOCATIONS-BROAD":  "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -1060,8 +1061,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 70 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 70", failed, total)
+	if failed != 19 || total != 71 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 71", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1980,6 +1981,42 @@ func TestSecureScoreActionsParsing(t *testing.T) {
 		}
 		if len(snap.SecureScoreActions) == 0 {
 			t.Fatalf("expected fallback actions from controlScores")
+		}
+	})
+}
+
+func TestNamedLocationsChecks(t *testing.T) {
+	const locPath = graph1 + "identity/conditionalAccess/namedLocations"
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{"tight IPv4 /24 passes", `{"value":[{"@odata.type":"#microsoft.graph.ipNamedLocation","id":"1","displayName":"HQ","isTrusted":true,"ipRanges":[{"cidrAddress":"203.0.113.0/24"}]}]}`, "pass"},
+		{"no trusted locations passes", `{"value":[{"@odata.type":"#microsoft.graph.ipNamedLocation","id":"1","displayName":"Guest","isTrusted":false,"ipRanges":[{"cidrAddress":"0.0.0.0/0"}]}]}`, "pass"},
+		{"country location ignored", `{"value":[{"@odata.type":"#microsoft.graph.countryNamedLocation","id":"1","displayName":"AU"}]}`, "pass"},
+		{"IPv4 /8 fails", `{"value":[{"@odata.type":"#microsoft.graph.ipNamedLocation","id":"1","displayName":"Huge","isTrusted":true,"ipRanges":[{"cidrAddress":"10.0.0.0/8"}]}]}`, "fail"},
+		{"IPv4 0.0.0.0/0 fails", `{"value":[{"@odata.type":"#microsoft.graph.ipNamedLocation","id":"1","displayName":"All","isTrusted":true,"ipRanges":[{"cidrAddress":"0.0.0.0/0"}]}]}`, "fail"},
+		{"IPv6 /16 fails", `{"value":[{"@odata.type":"#microsoft.graph.ipNamedLocation","id":"1","displayName":"WideV6","isTrusted":true,"ipRanges":[{"cidrAddress":"2001::/16"}]}]}`, "fail"},
+		{"isTrusted null is not_assessed", `{"value":[{"@odata.type":"#microsoft.graph.ipNamedLocation","id":"1","displayName":"NullTrust","ipRanges":[{"cidrAddress":"203.0.113.0/24"}]}]}`, "not_assessed"},
+		{"invalid CIDR is not_assessed", `{"value":[{"@odata.type":"#microsoft.graph.ipNamedLocation","id":"1","displayName":"BadCIDR","isTrusted":true,"ipRanges":[{"cidrAddress":"not-a-cidr"}]}]}`, "not_assessed"},
+		{"fail overrides unknown", `{"value":[{"@odata.type":"#microsoft.graph.ipNamedLocation","id":"1","displayName":"BadCIDR","isTrusted":true,"ipRanges":[{"cidrAddress":"bad"}]},{"@odata.type":"#microsoft.graph.ipNamedLocation","id":"2","displayName":"Wide","isTrusted":true,"ipRanges":[{"cidrAddress":"1.0.0.0/8"}]}]}`, "fail"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{locPath: tc.body}, nil)
+			if got := finding(snap, "M365-CA-NAMED-LOCATIONS-BROAD"); got.Status != tc.want {
+				t.Errorf("%s: got %s (%s), want %s", tc.name, got.Status, got.CurrentValue, tc.want)
+			}
+		})
+	}
+
+	t.Run("403 returns no_permission and not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{locPath: ""}, nil)
+		if st := snap.Coverage[AreaNamedLocations]; st.Status != AreaNoPermission || !strings.Contains(st.Detail, "Policy.Read.All") {
+			t.Fatalf("unexpected coverage: %+v", st)
+		}
+		if f := finding(snap, "M365-CA-NAMED-LOCATIONS-BROAD"); f.Status != "not_assessed" {
+			t.Fatalf("expected not_assessed on 403, got %+v", f)
 		}
 	})
 }

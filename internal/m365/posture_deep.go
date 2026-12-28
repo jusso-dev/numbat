@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -82,6 +83,14 @@ type DomainPasswordSummary struct {
 	FederatedDomains       int      `json:"federated_domains,omitempty"`
 	ExpiringDomains        []string `json:"expiring_domains"`
 	UnknownExpiryDomains   []string `json:"unknown_expiry_domains"`
+}
+
+// NamedLocationsSummary captures Conditional Access IP and country named location posture.
+type NamedLocationsSummary struct {
+	TotalLocationCount      int      `json:"total_location_count,omitempty"`
+	TrustedLocationCount    int      `json:"trusted_location_count,omitempty"`
+	BroadTrustedRanges      []string `json:"broad_trusted_ranges"`
+	UnknownTrustedLocations []string `json:"unknown_trusted_locations"`
 }
 
 // AdminConsentSummary holds the Entra ID admin consent request workflow policy.
@@ -492,6 +501,68 @@ func (g graph) domainsPolicy(ctx context.Context, snap *Snapshot) error {
 	slices.Sort(sum.ExpiringDomains)
 	slices.Sort(sum.UnknownExpiryDomains)
 	snap.Domains = sum
+	return nil
+}
+
+type graphNamedLocation struct {
+	ODataType   string `json:"@odata.type"`
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	IsTrusted   *bool  `json:"isTrusted"`
+	IPRanges    []struct {
+		CIDRAddress string `json:"cidrAddress"`
+	} `json:"ipRanges"`
+}
+
+func (g graph) namedLocations(ctx context.Context, snap *Snapshot) error {
+	locs, err := getAll[graphNamedLocation](ctx, g, "/v1.0/identity/conditionalAccess/namedLocations")
+	if err != nil {
+		return err
+	}
+	sum := NamedLocationsSummary{
+		BroadTrustedRanges:      []string{},
+		UnknownTrustedLocations: []string{},
+	}
+	for _, loc := range locs {
+		sum.TotalLocationCount++
+		if !strings.EqualFold(strings.TrimPrefix(strings.TrimSpace(loc.ODataType), "#"), "microsoft.graph.ipNamedLocation") {
+			continue
+		}
+		label := strings.TrimSpace(loc.DisplayName)
+		if label == "" {
+			label = loc.ID
+		}
+		if loc.IsTrusted == nil {
+			sum.UnknownTrustedLocations = append(sum.UnknownTrustedLocations, label)
+			continue
+		}
+		if !*loc.IsTrusted {
+			continue
+		}
+		sum.TrustedLocationCount++
+		if len(loc.IPRanges) == 0 {
+			sum.UnknownTrustedLocations = append(sum.UnknownTrustedLocations, label+" (no IP ranges returned)")
+			continue
+		}
+		for _, rng := range loc.IPRanges {
+			cidr := strings.TrimSpace(rng.CIDRAddress)
+			p, err := netip.ParsePrefix(cidr)
+			if err != nil {
+				if cidr == "" {
+					sum.UnknownTrustedLocations = append(sum.UnknownTrustedLocations, label+" (invalid CIDR)")
+				} else {
+					sum.UnknownTrustedLocations = append(sum.UnknownTrustedLocations, fmt.Sprintf("%s (%s)", label, cidr))
+				}
+				continue
+			}
+			if (p.Addr().Is4() && p.Bits() < 16) || (p.Addr().Is6() && p.Bits() < 32) {
+				sum.BroadTrustedRanges = append(sum.BroadTrustedRanges, fmt.Sprintf("%s (%s)", label, cidr))
+			}
+		}
+	}
+	slices.Sort(sum.BroadTrustedRanges)
+	slices.Sort(sum.UnknownTrustedLocations)
+	snap.NamedLocations = sum
 	return nil
 }
 
@@ -2544,6 +2615,34 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		findings = append(findings, pwdExpiry)
 	default:
 		addWithState(AreaDomains, "pass", fmt.Sprintf("All %s are configured so passwords do not expire periodically.", countOf(s.Domains.ManagedVerifiedDomains, "verified cloud-managed domain", "verified cloud-managed domains")), pwdExpiry)
+	}
+
+	namedLocs := M365Finding{
+		CheckID:     "M365-CA-NAMED-LOCATIONS-BROAD",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Keep trusted Conditional Access IP named locations tightly scoped",
+		Remediation: "In Microsoft Entra ID, under Protection, Conditional Access, Named locations, tighten trusted IP ranges to explicit corporate egress CIDRs (/16 or narrower for IPv4, /32 or narrower for IPv6) or turn off Mark as trusted location.",
+		Frameworks:  []string{"CIS M365 5.2", "ISM-1508"},
+	}
+	switch {
+	case s.Coverage[AreaNamedLocations].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaNamedLocations, namedLocs))
+	case len(s.NamedLocations.BroadTrustedRanges) > 0:
+		msg := fmt.Sprintf("Trusted Conditional Access IP named locations include overly broad CIDR ranges: %s.", someOf(s.NamedLocations.BroadTrustedRanges, len(s.NamedLocations.BroadTrustedRanges)))
+		if len(s.NamedLocations.UnknownTrustedLocations) > 0 {
+			msg += fmt.Sprintf(" %s could not be assessed.", countOf(len(s.NamedLocations.UnknownTrustedLocations), "additional location", "additional locations"))
+		}
+		addWithState(AreaNamedLocations, "fail", msg, namedLocs)
+	case len(s.NamedLocations.UnknownTrustedLocations) > 0:
+		namedLocs.Status = "not_assessed"
+		namedLocs.CurrentValue = fmt.Sprintf("Microsoft Graph returned incomplete trust or CIDR data for %s.", someOf(s.NamedLocations.UnknownTrustedLocations, len(s.NamedLocations.UnknownTrustedLocations)))
+		namedLocs.Remediation = "Verify trusted IP named locations and CIDR ranges in Microsoft Entra ID, then sync again."
+		findings = append(findings, namedLocs)
+	case s.NamedLocations.TrustedLocationCount == 0:
+		addWithState(AreaNamedLocations, "pass", "No trusted IP named locations are configured, so no broad IP ranges weaken Conditional Access or sign-in risk detection.", namedLocs)
+	default:
+		addWithState(AreaNamedLocations, "pass", fmt.Sprintf("All %s use tightly scoped CIDR ranges (/16 or narrower for IPv4, /32 or narrower for IPv6).", countOf(s.NamedLocations.TrustedLocationCount, "trusted IP named location", "trusted IP named locations")), namedLocs)
 	}
 
 	return findings

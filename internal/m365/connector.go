@@ -772,6 +772,12 @@ func buildDemoSnapshot() *Snapshot {
 				{ID: "ca-006", DisplayName: "CA006: Require Intune Compliant Device for M365 Data", State: "enabledForReportingButNotEnforced", GrantControls: []string{"compliantDevice"}, ScopeSummary: "Report-only: Windows & macOS"},
 			},
 		},
+		NamedLocations: NamedLocationsSummary{
+			TotalLocationCount:      2,
+			TrustedLocationCount:    1,
+			BroadTrustedRanges:      []string{},
+			UnknownTrustedLocations: []string{},
+		},
 		PrivilegedIdentity: PIMSummary{
 			PIMEnabled:               true,
 			TotalGlobalAdmins:        5,

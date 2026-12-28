@@ -26,6 +26,7 @@ type Snapshot struct {
 	Defender           DefenderSummary           `json:"defender"`
 	EntraMFA           EntraMFASummary           `json:"entra_mfa"`
 	ConditionalAccess  ConditionalAccessSummary  `json:"conditional_access"`
+	NamedLocations     NamedLocationsSummary     `json:"named_locations"`
 	SecurityDefaults   SecurityDefaultsSummary   `json:"security_defaults"`
 	PrivilegedIdentity PIMSummary                `json:"privileged_identity"`
 	PIMPolicy          PIMRolePolicySummary      `json:"pim_role_policy"`
@@ -55,6 +56,7 @@ const (
 	AreaIntune             = "intune"
 	AreaIntuneSettings     = "intune_settings"
 	AreaConditionalAccess  = "conditional_access"
+	AreaNamedLocations     = "named_locations"
 	AreaSecurityDefaults   = "security_defaults"
 	AreaMFA                = "mfa_registration"
 	AreaPrivilegedRoles    = "privileged_roles"
@@ -77,7 +79,7 @@ const (
 
 // AllAreas lists every area in display order.
 var AllAreas = []string{
-	AreaSecureScore, AreaIntune, AreaIntuneSettings, AreaConditionalAccess, AreaSecurityDefaults, AreaMFA, AreaPrivilegedRoles, AreaPIMPolicy,
+	AreaSecureScore, AreaIntune, AreaIntuneSettings, AreaConditionalAccess, AreaNamedLocations, AreaSecurityDefaults, AreaMFA, AreaPrivilegedRoles, AreaPIMPolicy,
 	AreaEntraPolicies, AreaDomains, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaSharePoint, AreaEmailAuth, AreaExchange,
 	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaAppCredentials,
 }
@@ -224,6 +226,8 @@ func (s *Snapshot) withoutNils() *Snapshot {
 	fill(&s.Defender.Vulnerabilities)
 	fill(&s.EntraMFA.Users)
 	fill(&s.ConditionalAccess.Policies)
+	fill(&s.NamedLocations.BroadTrustedRanges)
+	fill(&s.NamedLocations.UnknownTrustedLocations)
 	fill(&s.PrivilegedIdentity.Assignments)
 	fill(&s.EntraPolicy.PermissionGrantPoliciesAssigned)
 	fill(&s.Domains.ExpiringDomains)

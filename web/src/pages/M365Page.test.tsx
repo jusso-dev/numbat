@@ -1616,6 +1616,49 @@ describe('M365Page', () => {
     expect(screen.queryByRole('heading', { name: 'Microsoft Secure Score improvement actions' })).not.toBeInTheDocument()
   })
 
+  it('shows tightly scoped trusted IP named locations on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, named_locations: ok },
+      named_locations: { total_location_count: 2, trusted_location_count: 1, broad_trusted_ranges: [], unknown_trusted_locations: [] },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Trusted IP named locations/ })).getByText('Tightly scoped (1 trusted IP location)')).not.toHaveClass('text-critical')
+  })
+
+  it('flags overly broad trusted IP named locations on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, named_locations: ok },
+      named_locations: { total_location_count: 1, trusted_location_count: 1, broad_trusted_ranges: ['Wide (10.0.0.0/8)'], unknown_trusted_locations: [] },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Trusted IP named locations/ })).getByText('Overly broad (Wide (10.0.0.0/8))')).toHaveClass('text-critical')
+  })
+
+  it('warns when trusted IP named location metadata is incomplete', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, named_locations: ok },
+      named_locations: { total_location_count: 1, trusted_location_count: 0, broad_trusted_ranges: [], unknown_trusted_locations: ['HQ'] },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Trusted IP named locations/ })).getByText('Not reported (HQ)')).toHaveClass('text-warning')
+  })
+
+  it('shows NotRead when named_locations was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, named_locations: { status: 'no_permission', detail: 'Grant Policy.Read.All.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByText(/Grant Policy\.Read\.All\./)).toBeInTheDocument()
+  })
+
   it('exports Microsoft 365 checks CSV from page actions', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:m365')
     URL.revokeObjectURL = vi.fn()

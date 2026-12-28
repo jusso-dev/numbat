@@ -772,5 +772,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fBroad, ok := failingM365Finding(in.M365, m365.AreaNamedLocations, "M365-CA-NAMED-LOCATIONS-BROAD"); ok {
+		score := 80
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:broad-ip"
+		vulnID := "vuln:m365:broad-ip"
+		crownID := "crown:m365:broad-ip-data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-M365-BROAD-TRUSTED-IP",
+			Title:           "Overly broad trusted IP named locations weaken Entra ID Conditional Access",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Microsoft 365 mailboxes, files and directory data",
+			Likelihood:      fmt.Sprintf("Trusted Conditional Access IP named locations in %s include overly broad CIDR ranges.", target),
+			BusinessRisk:    "External attackers inside broad trusted CIDR blocks can bypass location-based Conditional Access checks and suppress sign-in risk signals.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An external IP inside a broad trusted CIDR", Sublabel: "The internet", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Overly broad trusted named location", Sublabel: "Conditional Access", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 mailboxes, files and directory data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in from an address treated as trusted", Evidence: cloudSentence(fBroad.CurrentValue), Exploitability: 0.82},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Access email, SharePoint and OneDrive data", Evidence: fmt.Sprintf("Broad trusted IP ranges exist in %s", target), Exploitability: 0.80},
+			},
+			Steps: []string{
+				fmt.Sprintf("Conditional Access in %s marks an overly broad CIDR block (/15 or wider IPv4, or /31 or wider IPv6) as a trusted named location.", target),
+				"An attacker with valid credentials signs in from an external IP address covered by that broad range.",
+				"Entra ID treats the sign-in as trusted, weakening location-based policies and risk detection while the attacker accesses Microsoft 365 data.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fBroad, "Tighten or untrust overly broad Conditional Access IP named locations", "m365_ca", "CIS M365 5.2 / ISM-1508"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\" and ConditionalAccessStatus =~ \"notApplied\"\n| project TimeGenerated, UserPrincipalName, AppDisplayName, IPAddress, Location, ConditionalAccessStatus, ResultType",
+		})
+	}
+
 	return paths
 }

@@ -54,6 +54,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"sensorSummary":             sensorSummary,
 	"alertSummary":              alertSummary,
 	"entraPolicySummary":        entraPolicySummary,
+	"namedLocationsSummary":     namedLocationsSummary,
 	"domainPasswordSummary":     domainPasswordSummary,
 	"adminConsentSummary":       adminConsentSummary,
 	"securityDefaultsSummary":   securityDefaultsSummary,
@@ -236,6 +237,19 @@ func userConsentWording(policies []string) string {
 		return "limited to low-impact permissions"
 	}
 	return "custom policy, not assessed"
+}
+
+func namedLocationsSummary(nl m365.NamedLocationsSummary) string {
+	if len(nl.BroadTrustedRanges) > 0 {
+		return fmt.Sprintf("overly broad (%s)", strings.Join(nl.BroadTrustedRanges, ", "))
+	}
+	if len(nl.UnknownTrustedLocations) > 0 {
+		return notReported
+	}
+	if nl.TrustedLocationCount == 0 {
+		return "none configured"
+	}
+	return fmt.Sprintf("tightly scoped (%s)", choose(nl.TrustedLocationCount, "1 trusted IP location", fmt.Sprintf("%d trusted IP locations", nl.TrustedLocationCount)))
 }
 
 func domainPasswordSummary(d m365.DomainPasswordSummary) string {
