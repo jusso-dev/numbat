@@ -139,7 +139,9 @@ type devopsSettings struct {
 type devopsConnection struct {
 	project, projectID string
 	open               *bool // nil if nobody may say
+	openErr            string
 	checksRead         bool
+	checksErr          string
 	guarded            bool
 	ID                 string `json:"id"`
 	Name               string `json:"name"`
@@ -152,6 +154,7 @@ type devopsConnection struct {
 type devopsQueue struct {
 	project       string
 	open          *bool
+	openErr       string
 	hostedUnknown bool
 	ID            int    `json:"id"`
 	Name          string `json:"name"`
@@ -182,6 +185,7 @@ func (r *devopsRepository) at() Resource {
 type devopsVariables struct {
 	project   string
 	open      *bool
+	openErr   string
 	ID        int    `json:"id"`
 	Name      string `json:"name"`
 	Variables map[string]struct {
@@ -193,7 +197,9 @@ type devopsVariables struct {
 type devopsEnvironment struct {
 	project    string
 	open       *bool
+	openErr    string
 	checksRead bool
+	checksErr  string
 	guarded    bool
 	ID         int    `json:"id"`
 	Name       string `json:"name"`
@@ -202,7 +208,9 @@ type devopsEnvironment struct {
 type devopsSecureFile struct {
 	project    string
 	open       *bool
+	openErr    string
 	checksRead bool
+	checksErr  string
 	guarded    bool
 	ID         string `json:"id"`
 	Name       string `json:"name"`
@@ -356,38 +364,39 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 			d.settings = append(d.settings, settings)
 		}
 
-		pipelineOpen := func(kind, id string) *bool {
+		pipelineOpen := func(kind, id string) (*bool, string) {
 			var may struct {
 				All *struct {
 					Authorized bool `json:"authorized"`
 				} `json:"allPipelines"`
 			}
-			if err := ask(in+"pipelines/pipelinepermissions/"+kind+"/"+url.PathEscape(id)+"?api-version=7.1-preview.1", &may); err == nil {
+			err := ask(in+"pipelines/pipelinepermissions/"+kind+"/"+url.PathEscape(id)+"?api-version=7.1-preview.1", &may)
+			if err == nil {
 				open := may.All != nil && may.All.Authorized
-				return &open
+				return &open, ""
 			}
-			return nil
+			return nil, err.Error()
 		}
 
-		hasGuardCheck := func(resourceType, resourceID string) (read, guarded bool) {
+		hasGuardCheck := func(resourceType, resourceID string) (read, guarded bool, errNote string) {
 			checks, cerr := every[devopsCheckConfig](ctx, client, base+in+"pipelines/checks/configurations?resourceType="+url.QueryEscape(resourceType)+"&resourceId="+url.QueryEscape(resourceID)+"&$expand=settings&api-version=7.1-preview.1", header)
 			if cerr != nil {
-				return false, false
+				return false, false, cerr.Error()
 			}
 			for i := range checks {
 				if checks[i].guardsDeployment() {
-					return true, true
+					return true, true, ""
 				}
 			}
-			return true, false
+			return true, false, ""
 		}
 
 		connections, err := every[devopsConnection](ctx, client, base+in+"serviceendpoint/endpoints?api-version=7.1", header)
 		fail("service connections", err)
 		for _, c := range connections {
 			c.project, c.projectID = p.Name, p.ID
-			c.open = pipelineOpen("endpoint", c.ID)
-			c.checksRead, c.guarded = hasGuardCheck("endpoint", c.ID)
+			c.open, c.openErr = pipelineOpen("endpoint", c.ID)
+			c.checksRead, c.guarded, c.checksErr = hasGuardCheck("endpoint", c.ID)
 			d.connections = append(d.connections, c)
 		}
 
@@ -395,7 +404,7 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 		fail("variable groups", err)
 		for _, g := range groups {
 			g.project = p.Name
-			g.open = pipelineOpen("variablegroup", strconv.Itoa(g.ID))
+			g.open, g.openErr = pipelineOpen("variablegroup", strconv.Itoa(g.ID))
 			d.variables = append(d.variables, g)
 		}
 
@@ -403,8 +412,8 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 		fail("environments", err)
 		for _, e := range envs {
 			e.project = p.Name
-			e.open = pipelineOpen("environment", strconv.Itoa(e.ID))
-			e.checksRead, e.guarded = hasGuardCheck("environment", strconv.Itoa(e.ID))
+			e.open, e.openErr = pipelineOpen("environment", strconv.Itoa(e.ID))
+			e.checksRead, e.guarded, e.checksErr = hasGuardCheck("environment", strconv.Itoa(e.ID))
 			d.environments = append(d.environments, e)
 		}
 
@@ -418,7 +427,7 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 			if q.Pool == nil || q.Pool.IsHosted == nil {
 				q.hostedUnknown = true
 			} else {
-				q.open = pipelineOpen("queue", strconv.Itoa(q.ID))
+				q.open, q.openErr = pipelineOpen("queue", strconv.Itoa(q.ID))
 			}
 			d.queues = append(d.queues, q)
 		}
@@ -427,8 +436,8 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 		fail("secure files", err)
 		for _, sf := range files {
 			sf.project = p.Name
-			sf.open = pipelineOpen("securefile", sf.ID)
-			sf.checksRead, sf.guarded = hasGuardCheck("securefile", sf.ID)
+			sf.open, sf.openErr = pipelineOpen("securefile", sf.ID)
+			sf.checksRead, sf.guarded, sf.checksErr = hasGuardCheck("securefile", sf.ID)
 			d.secureFiles = append(d.secureFiles, sf)
 		}
 
@@ -578,6 +587,9 @@ func (d *devopsData) findings() []Finding {
 			at := Resource{ID: c.ID, Name: c.Name, Where: c.project, Note: c.Type}
 			switch {
 			case c.open == nil:
+				if c.openErr != "" {
+					at.Note = "Pipeline permissions could not be read: " + c.openErr
+				}
 				return unsure, at
 			case *c.open:
 				return wrong, at
@@ -588,6 +600,9 @@ func (d *devopsData) findings() []Finding {
 			at := Resource{ID: c.ID, Name: c.Name, Where: c.project, Note: c.Type}
 			switch {
 			case !c.checksRead:
+				if c.checksErr != "" {
+					at.Note = "Approvals and checks could not be read: " + c.checksErr
+				}
 				return unsure, at
 			case !c.guarded:
 				at.Note = "No active approval, branch control or required template check"
@@ -602,6 +617,9 @@ func (d *devopsData) findings() []Finding {
 				at.Note = "Azure DevOps did not report whether this agent pool is self-hosted"
 				return unsure, at
 			case q.open == nil:
+				if q.openErr != "" {
+					at.Note = "Pipeline permissions could not be read: " + q.openErr
+				}
 				return unsure, at
 			case *q.open:
 				return wrong, at
@@ -629,6 +647,9 @@ func (d *devopsData) findings() []Finding {
 			at := Resource{ID: fmt.Sprint(v.ID), Name: v.Name, Where: v.project}
 			switch {
 			case v.open == nil:
+				if v.openErr != "" {
+					at.Note = "Pipeline permissions could not be read: " + v.openErr
+				}
 				return unsure, at
 			case *v.open:
 				return wrong, at
@@ -639,6 +660,9 @@ func (d *devopsData) findings() []Finding {
 			at := Resource{ID: fmt.Sprint(e.ID), Name: e.Name, Where: e.project}
 			switch {
 			case e.open == nil:
+				if e.openErr != "" {
+					at.Note = "Pipeline permissions could not be read: " + e.openErr
+				}
 				return unsure, at
 			case *e.open:
 				return wrong, at
@@ -649,6 +673,9 @@ func (d *devopsData) findings() []Finding {
 			at := Resource{ID: fmt.Sprint(e.ID), Name: e.Name, Where: e.project}
 			switch {
 			case !e.checksRead:
+				if e.checksErr != "" {
+					at.Note = "Approvals and checks could not be read: " + e.checksErr
+				}
 				return unsure, at
 			case !e.guarded:
 				at.Note = "No active approval, branch control or required template check"
@@ -660,6 +687,9 @@ func (d *devopsData) findings() []Finding {
 			at := Resource{ID: sf.ID, Name: sf.Name, Where: sf.project}
 			switch {
 			case sf.open == nil:
+				if sf.openErr != "" {
+					at.Note = "Pipeline permissions could not be read: " + sf.openErr
+				}
 				return unsure, at
 			case *sf.open:
 				return wrong, at
@@ -670,6 +700,9 @@ func (d *devopsData) findings() []Finding {
 			at := Resource{ID: sf.ID, Name: sf.Name, Where: sf.project}
 			switch {
 			case !sf.checksRead:
+				if sf.checksErr != "" {
+					at.Note = "Approvals and checks could not be read: " + sf.checksErr
+				}
 				return unsure, at
 			case !sf.guarded:
 				at.Note = "No active approval, branch control or required template check"

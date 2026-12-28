@@ -178,6 +178,12 @@ func entraDeviceCodeFlowBlocked(f *facts) assessment {
 	}, "Microsoft Entra ID: Conditional Access blocks OAuth device code sign-in flow.")
 }
 
+func entraTokenProtection(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaConditionalAccess, checkID: "M365-CA-TOKEN-PROTECTION", label: "Conditional Access token protection"},
+	}, "Microsoft Entra ID: Conditional Access requires token protection for Windows desktop sign-in sessions accessing Exchange Online and SharePoint.")
+}
+
 func entraJoinLocalAdmin(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaDeviceRegistration, checkID: "M365-ENTRA-JOIN-LOCAL-ADMIN", label: "Local administrator assignment on Entra ID join"},
@@ -300,12 +306,16 @@ func formatCloudUnknown(servicePrefix string, fd cloud.Finding) string {
 }
 
 func checkAzureFindings(f *facts, ids []string, topic, passEvidence string) assessment {
-	svc, ok := connectedCloudService(f, cloud.Azure)
+	return checkCloudServiceFindings(f, cloud.Azure, "Azure", ids, topic, passEvidence)
+}
+
+func checkCloudServiceFindings(f *facts, serviceID, serviceLabel string, ids []string, topic, passEvidence string) assessment {
+	svc, ok := connectedCloudService(f, serviceID)
 	if !ok {
-		return notAssessed("Azure is not connected.")
+		return notAssessed(serviceLabel + " is not connected.")
 	}
 	if svc.Snapshot == nil {
-		ev := "Azure is connected, but has not been read yet."
+		ev := serviceLabel + " is connected, but has not been read yet."
 		if p := strings.TrimSpace(svc.Problem); p != "" {
 			ev += " " + ensurePeriod(p)
 		}
@@ -316,12 +326,12 @@ func checkAzureFindings(f *facts, ids []string, topic, passEvidence string) asse
 	for _, id := range ids {
 		fd, exists := cloudFinding(svc.Snapshot, id)
 		if !exists {
-			unknown = append(unknown, fmt.Sprintf("Azure check %s was not returned.", id))
+			unknown = append(unknown, fmt.Sprintf("%s check %s was not returned.", serviceLabel, id))
 			continue
 		}
 		switch fd.Status {
 		case cloud.Fail:
-			failed = append(failed, formatCloudFinding("Azure", fd))
+			failed = append(failed, formatCloudFinding(serviceLabel, fd))
 			if act := strings.TrimSpace(fd.Fix); act != "" {
 				failActions = append(failActions, ensurePeriod(act))
 			}
@@ -330,7 +340,7 @@ func checkAzureFindings(f *facts, ids []string, topic, passEvidence string) asse
 		case cloud.Nothing:
 			notApplicable++
 		default:
-			unknown = append(unknown, formatCloudUnknown("Azure", fd))
+			unknown = append(unknown, formatCloudUnknown(serviceLabel, fd))
 		}
 	}
 	if len(failed) > 0 {
@@ -348,7 +358,7 @@ func checkAzureFindings(f *facts, ids []string, topic, passEvidence string) asse
 		return notAssessed(strings.Join(uniqueStrings(unknown), " "))
 	}
 	if passed == 0 {
-		return notAssessed(fmt.Sprintf("Azure has no applicable resources for %s.", topic))
+		return notAssessed(fmt.Sprintf("%s has no applicable resources for %s.", serviceLabel, topic))
 	}
 	if notApplicable > 0 {
 		return assessment{
@@ -420,6 +430,36 @@ func azureLoggingSecurity(f *facts) assessment {
 		[]string{"AZ-LOGS-RETENTION", "AZ-LOGS-AUTH"},
 		"Azure Log Analytics security",
 		"Azure: Log Analytics workspaces retain logs for at least 90 days and disable local key authentication.",
+	)
+}
+
+func azureEntraOnlyAuth(f *facts) assessment {
+	return checkAzureFindings(f,
+		[]string{
+			"AZ-STORAGE-KEYS", "AZ-STORAGE-OAUTH", "AZ-STORAGE-SFTP",
+			"AZ-SQL-ENTRA", "AZ-SQLMI-ENTRA", "AZ-PG-ENTRA-ONLY",
+			"AZ-COSMOS-KEYS", "AZ-COSMOS-META-WRITE",
+			"AZ-MESSAGING-AUTH", "AZ-EVENTGRID-AUTH", "AZ-SIGNALR-AUTH", "AZ-WEBPUBSUB-AUTH", "AZ-ACS-AUTH",
+			"AZ-REGISTRY-ADMIN", "AZ-APPCONFIG-AUTH", "AZ-AUTOMATION-AUTH",
+			"AZ-AI-AUTH", "AZ-BOT-AUTH", "AZ-SEARCH-AUTH", "AZ-SYNAPSE-ENTRA", "AZ-MAPS-AUTH",
+			"AZ-BATCH-AUTH", "AZ-APPINSIGHTS-AUTH", "AZ-GRAFANA-APIKEY", "AZ-IOTHUB-AUTH",
+		},
+		"Azure Entra ID authentication",
+		"Azure: storage, databases, messaging, registries, AI, data, automation, monitoring and IoT services disable local access keys and shared secrets in favour of Entra ID authentication.",
+	)
+}
+
+func devOpsSecureDelivery(f *facts) assessment {
+	return checkCloudServiceFindings(f, cloud.DevOps, "Azure DevOps",
+		[]string{
+			"DO-PROJECT-PUBLIC", "DO-REPO-REVIEW", "DO-REPO-LAST-PUSH", "DO-REPO-RESET-VOTES", "DO-REPO-BUILD",
+			"DO-CONNECTION-OPEN", "DO-CONNECTION-CHECKS", "DO-CONNECTION-SECRET",
+			"DO-QUEUE-OPEN", "DO-VARIABLES-SECRET", "DO-VARIABLES-OPEN",
+			"DO-ENV-OPEN", "DO-ENV-CHECKS", "DO-SECUREFILE-OPEN", "DO-SECUREFILE-CHECKS",
+			"DO-PIPELINE-FORKS", "DO-PIPELINE-FORK-APPROVAL", "DO-PIPELINE-SCOPE", "DO-PIPELINE-INPUTS", "DO-PIPELINE-CLASSIC",
+		},
+		"secure software delivery",
+		"Azure DevOps: projects are private, default branches enforce reviewed merges and build checks, service connections, agent pools, variable groups, environments and secure files restrict pipelines and enforce approvals or branch checks, secrets stay locked or federated, and pipeline hardening settings are enabled.",
 	)
 }
 

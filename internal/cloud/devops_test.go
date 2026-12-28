@@ -297,3 +297,40 @@ func TestAnOrganisationThatCannotBeReadIsNotSafe(t *testing.T) {
 		}
 	}
 }
+
+func TestDevOpsPermissionAndCheckErrorsRecordDiagnosticNote(t *testing.T) {
+	for name, tc := range map[string]struct {
+		path, status, check, wantPrefix string
+	}{
+		"connection permissions 403": {"~pipelines/pipelinepermissions/endpoint/e1", "403", devopsConnections.ID, "Pipeline permissions could not be read:"},
+		"connection checks 500":      {"~pipelines/checks/configurations?endpoint", "500", devopsConnectionChecks.ID, "Approvals and checks could not be read:"},
+		"variable group perms 403":   {"~pipelines/pipelinepermissions/variablegroup/3", "403", devopsVariablesOpen.ID, "Pipeline permissions could not be read:"},
+		"environment perms 500":      {"~pipelines/pipelinepermissions/environment/7", "500", devopsEnvOpen.ID, "Pipeline permissions could not be read:"},
+		"environment checks 403":     {"~pipelines/checks/configurations?environment", "403", devopsEnvChecks.ID, "Approvals and checks could not be read:"},
+		"queue perms 403":            {"~pipelines/pipelinepermissions/queue/9", "403", devopsQueueOpen.ID, "Pipeline permissions could not be read:"},
+		"secure file perms 403":      {"~pipelines/pipelinepermissions/securefile/sf1", "403", devopsSecureFileOpen.ID, "Pipeline permissions could not be read:"},
+		"secure file checks 500":     {"~pipelines/checks/configurations?securefile", "500", devopsSecureFileChecks.ID, "Approvals and checks could not be read:"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			overrides := map[string]string{tc.path: tc.status}
+			if tc.check == devopsVariablesOpen.ID {
+				overrides["~distributedtask/variablegroups"] = `{"value":[{"id":3,"name":"g","variables":{}}]}`
+			}
+			snap, err := readDevOps(t.Context(), http.DefaultClient, organisation(t, overrides), time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := result(t, snap, tc.check)
+			if got.Status != NotKnown || len(got.Unsure) == 0 {
+				t.Fatalf("got %+v, want not_assessed with Unsure entry", got)
+			}
+			note := got.Unsure[0].Note
+			if !strings.HasPrefix(note, tc.wantPrefix) {
+				t.Errorf("note = %q, want prefix %q", note, tc.wantPrefix)
+			}
+			if strings.Contains(note, "Bearer ") || strings.Contains(note, "\u2014") {
+				t.Errorf("note leaked token or contained em dash: %q", note)
+			}
+		})
+	}
+}

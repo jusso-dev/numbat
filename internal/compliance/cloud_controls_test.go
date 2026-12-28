@@ -407,6 +407,7 @@ func TestSingleM365ControlsFailClosed(t *testing.T) {
 		{name: "admin session limits", area: m365.AreaConditionalAccess, id: "M365-CA-ADMIN-SESSION", check: entraAdminSessionLimits},
 		{name: "security info registration", area: m365.AreaConditionalAccess, id: "M365-CA-REG-SECURITY-INFO", check: entraRegSecurityInfo},
 		{name: "device code flow", area: m365.AreaConditionalAccess, id: "M365-CA-DEVICE-CODE-FLOW", check: entraDeviceCodeFlowBlocked},
+		{name: "token protection", area: m365.AreaConditionalAccess, id: "M365-CA-TOKEN-PROTECTION", check: entraTokenProtection},
 	}
 	for _, sp := range specs {
 		t.Run(sp.name, func(t *testing.T) {
@@ -1023,19 +1024,19 @@ func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
 		ids      []string
 	}{
 		"cis-benchmarks": {
-			total:    30,
-			coverage: "Numbat checks 8 of 153 safeguards, 16 M365 and 6 Azure checks",
-			ids:      []string{"CIS-M365-2.1", "CIS-M365-5.1.2", "CIS-M365-5.1.4.1", "CIS-M365-5.1.4.2", "CIS-M365-5.1.4.3", "CIS-M365-5.1.4.4", "CIS-M365-5.1.6", "CIS-M365-5.2.2.6", "CIS-M365-5.2.2.7", "CIS-M365-5.2.2.8", "CIS-M365-5.2.2.10", "CIS-M365-5.2.2.12", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2", "CIS-AZURE-3", "CIS-AZURE-4", "CIS-AZURE-5", "CIS-AZURE-6"},
+			total:    34,
+			coverage: "Numbat checks 8 of 153 safeguards, 17 M365 and 9 Azure checks",
+			ids:      []string{"CIS-M365-2.1", "CIS-M365-5.1.2", "CIS-M365-5.1.4.1", "CIS-M365-5.1.4.2", "CIS-M365-5.1.4.3", "CIS-M365-5.1.4.4", "CIS-M365-5.1.6", "CIS-M365-5.2.2.6", "CIS-M365-5.2.2.7", "CIS-M365-5.2.2.8", "CIS-M365-5.2.2.10", "CIS-M365-5.2.2.12", "CIS-M365-5.2.2.16", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2", "CIS-AZURE-3", "CIS-AZURE-4", "CIS-AZURE-5", "CIS-AZURE-6", "CIS-AZURE-7", "CIS-AZURE-8", "CIS-AZURE-9"},
 		},
 		"iso-27001": {
-			total:    11,
-			coverage: "Numbat checks 11 of 93 Annex A controls",
-			ids:      []string{"A.5.23", "A.8.1", "A.8.13", "A.8.16"},
+			total:    12,
+			coverage: "Numbat checks 12 of 93 Annex A controls",
+			ids:      []string{"A.5.23", "A.8.1", "A.8.13", "A.8.16", "A.8.25"},
 		},
 		"nist-csf": {
-			total:    10,
-			coverage: "Numbat checks 10 of 106 outcomes",
-			ids:      []string{"DE.CM-09", "PR.DS-02", "PR.DS-11"},
+			total:    11,
+			coverage: "Numbat checks 11 of 106 outcomes",
+			ids:      []string{"DE.CM-09", "PR.DS-02", "PR.DS-11", "PR.PS-06"},
 		},
 	}
 	byID := map[string]FrameworkScore{}
@@ -1244,6 +1245,93 @@ func TestCISAzureControlsThreeToSixFailClosed(t *testing.T) {
 				{name: "fail overrides not_known", services: []cloud.Service{testAzureService(true, "", failOverUnknown...)}, want: StatusFail},
 				{name: "fail overrides pass", services: []cloud.Service{testAzureService(true, "", withIdx(len(allPass)-1, cloud.Fail)...)}, want: StatusFail},
 				{name: "all pass", services: []cloud.Service{testAzureService(true, "", allPass...)}, want: StatusPass},
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					if got := ctrl.fn(&facts{cloud: tc.services}); got.Status != tc.want {
+						t.Fatalf("status = %q, want %q (evidence: %s)", got.Status, tc.want, got.Evidence)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestCISAzureSevenAndDevOpsSecureDeliveryFailClosed(t *testing.T) {
+	serviceOf := func(id, name string, connected bool, problem string, findings ...cloud.Finding) cloud.Service {
+		svc := cloud.Service{ID: id, Name: name, Connected: connected, Problem: problem}
+		if problem == "" {
+			svc.Snapshot = &cloud.Snapshot{Service: id, Findings: findings}
+		}
+		return svc
+	}
+	controls := []struct {
+		name      string
+		serviceID string
+		label     string
+		fn        func(*facts) assessment
+		ids       []string
+	}{
+		{
+			name:      "CIS-AZURE-7 entra-only auth",
+			serviceID: cloud.Azure,
+			label:     "Azure",
+			fn:        azureEntraOnlyAuth,
+			ids: []string{
+				"AZ-STORAGE-KEYS", "AZ-STORAGE-OAUTH", "AZ-STORAGE-SFTP",
+				"AZ-SQL-ENTRA", "AZ-SQLMI-ENTRA", "AZ-PG-ENTRA-ONLY",
+				"AZ-COSMOS-KEYS", "AZ-COSMOS-META-WRITE",
+				"AZ-MESSAGING-AUTH", "AZ-EVENTGRID-AUTH", "AZ-SIGNALR-AUTH", "AZ-WEBPUBSUB-AUTH", "AZ-ACS-AUTH",
+				"AZ-REGISTRY-ADMIN", "AZ-APPCONFIG-AUTH", "AZ-AUTOMATION-AUTH",
+				"AZ-AI-AUTH", "AZ-BOT-AUTH", "AZ-SEARCH-AUTH", "AZ-SYNAPSE-ENTRA", "AZ-MAPS-AUTH",
+				"AZ-BATCH-AUTH", "AZ-APPINSIGHTS-AUTH", "AZ-GRAFANA-APIKEY", "AZ-IOTHUB-AUTH",
+			},
+		},
+		{
+			name:      "DevOps secure delivery",
+			serviceID: cloud.DevOps,
+			label:     "Azure DevOps",
+			fn:        devOpsSecureDelivery,
+			ids: []string{
+				"DO-PROJECT-PUBLIC", "DO-REPO-REVIEW", "DO-REPO-LAST-PUSH", "DO-REPO-RESET-VOTES", "DO-REPO-BUILD",
+				"DO-CONNECTION-OPEN", "DO-CONNECTION-CHECKS", "DO-CONNECTION-SECRET",
+				"DO-QUEUE-OPEN", "DO-VARIABLES-SECRET", "DO-VARIABLES-OPEN",
+				"DO-ENV-OPEN", "DO-ENV-CHECKS", "DO-SECUREFILE-OPEN", "DO-SECUREFILE-CHECKS",
+				"DO-PIPELINE-FORKS", "DO-PIPELINE-FORK-APPROVAL", "DO-PIPELINE-SCOPE", "DO-PIPELINE-INPUTS", "DO-PIPELINE-CLASSIC",
+			},
+		},
+	}
+	makeAll := func(ids []string, status string) []cloud.Finding {
+		out := make([]cloud.Finding, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, testCloudFinding(id, "medium", status))
+		}
+		return out
+	}
+	for _, ctrl := range controls {
+		t.Run(ctrl.name, func(t *testing.T) {
+			allPass := makeAll(ctrl.ids, cloud.Pass)
+			withIdx := func(idx int, status string) []cloud.Finding {
+				out := append([]cloud.Finding(nil), allPass...)
+				out[idx] = testCloudFinding(ctrl.ids[idx], "medium", status)
+				return out
+			}
+			failOverUnknown := append([]cloud.Finding(nil), allPass...)
+			failOverUnknown[0] = testCloudFinding(ctrl.ids[0], "medium", cloud.Fail)
+			failOverUnknown[1] = testCloudFinding(ctrl.ids[1], "medium", cloud.NotKnown)
+			cases := []struct {
+				name     string
+				services []cloud.Service
+				want     Status
+			}{
+				{name: "disconnected", services: nil, want: StatusNotAssessed},
+				{name: "unread", services: []cloud.Service{serviceOf(ctrl.serviceID, ctrl.label, true, "expired")}, want: StatusNotAssessed},
+				{name: "missing last check", services: []cloud.Service{serviceOf(ctrl.serviceID, ctrl.label, true, "", allPass[:len(allPass)-1]...)}, want: StatusNotAssessed},
+				{name: "partial not_known", services: []cloud.Service{serviceOf(ctrl.serviceID, ctrl.label, true, "", withIdx(0, cloud.NotKnown)...)}, want: StatusNotAssessed},
+				{name: "all not_applicable", services: []cloud.Service{serviceOf(ctrl.serviceID, ctrl.label, true, "", makeAll(ctrl.ids, cloud.Nothing)...)}, want: StatusNotAssessed},
+				{name: "fail overrides not_known", services: []cloud.Service{serviceOf(ctrl.serviceID, ctrl.label, true, "", failOverUnknown...)}, want: StatusFail},
+				{name: "fail overrides pass", services: []cloud.Service{serviceOf(ctrl.serviceID, ctrl.label, true, "", withIdx(len(allPass)-1, cloud.Fail)...)}, want: StatusFail},
+				{name: "all pass", services: []cloud.Service{serviceOf(ctrl.serviceID, ctrl.label, true, "", allPass...)}, want: StatusPass},
 			}
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
