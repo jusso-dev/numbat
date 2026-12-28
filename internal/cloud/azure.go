@@ -22,7 +22,7 @@ const thisResource = "id, name, group = resourceGroup, subscription = subscripti
 
 var azureAreas = []azureArea{
 	{"storage accounts", "resources | where type =~ 'microsoft.storage/storageaccounts' | project " + thisResource +
-		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, crossTenant = properties.allowCrossTenantReplication, oauthDefault = properties.defaultToOAuthAuthentication, hnsEnabled = properties.isHnsEnabled, sftpEnabled = properties.isSftpEnabled, localUserEnabled = properties.isLocalUserEnabled, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, crossTenant = properties.allowCrossTenantReplication, oauthDefault = properties.defaultToOAuthAuthentication, hnsEnabled = properties.isHnsEnabled, sftpEnabled = properties.isSftpEnabled, localUserEnabled = properties.isLocalUserEnabled, sasPeriod = tostring(properties.sasPolicy.sasExpirationPeriod), sasAction = tostring(properties.sasPolicy.expirationAction), tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"virtual machines", "resources | where type =~ 'microsoft.compute/virtualmachines' | project " + thisResource +
 		", hostEncryption = properties.securityProfile.encryptionAtHost, securityType = tostring(properties.securityProfile.securityType), secureBoot = properties.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.securityProfile.uefiSettings.vTpmEnabled, osType = tostring(properties.storageProfile.osDisk.osType), hasLinuxConfig = isnotnull(properties.osProfile.linuxConfiguration), disablePasswordAuth = properties.osProfile.linuxConfiguration.disablePasswordAuthentication"},
 	{"virtual machine scale sets", "resources | where type =~ 'microsoft.compute/virtualmachinescalesets' | project " + thisResource +
@@ -63,7 +63,7 @@ var azureAreas = []azureArea{
 	{"Cosmos DB accounts", "resources | where type =~ 'microsoft.documentdb/databaseaccounts' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minimalTlsVersion), disableMetaWrite = properties.disableKeyBasedMetadataWriteAccess"},
 	{"Redis caches", "resources | where type =~ 'microsoft.cache/redis' | project " + thisResource +
-		", nonSSL = properties.enableNonSslPort, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
+		", nonSSL = properties.enableNonSslPort, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableAccessKeyAuthentication"},
 	{"Redis Enterprise clusters", "resources | where type =~ 'microsoft.cache/redisenterprise' | project " + thisResource +
 		", tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess)"},
 	{"Virtual Desktop host pools", "resources | where type =~ 'microsoft.desktopvirtualization/hostpools' | project " + thisResource +
@@ -160,6 +160,8 @@ type azureRow struct {
 	HNSEnabled          *bool                        `json:"hnsEnabled"`
 	SFTPEnabled         *bool                        `json:"sftpEnabled"`
 	LocalUserEnabled    *bool                        `json:"localUserEnabled"`
+	SASPeriod           string                       `json:"sasPeriod"`
+	SASAction           string                       `json:"sasAction"`
 	BackupRetentionDays *int                         `json:"backupRetentionDays"`
 	ExportPolicy        string                       `json:"exportPolicy"`
 	Purge               *bool                        `json:"purge"`
@@ -472,6 +474,29 @@ func (d *azureData) networkOpen(r azureRow) (verdict, Resource) {
 	return wrong, d.at(r, "")
 }
 
+// parseAzureSASDays parses an Azure Storage SAS expiration period (<days>.<hh>:<mm>:<ss>).
+func parseAzureSASDays(raw string) (float64, bool) {
+	dayPart, timePart, ok := strings.Cut(strings.TrimSpace(raw), ".")
+	if !ok {
+		return 0, false
+	}
+	days, err := strconv.Atoi(dayPart)
+	if err != nil || days < 0 {
+		return 0, false
+	}
+	parts := strings.Split(timePart, ":")
+	if len(parts) != 3 {
+		return 0, false
+	}
+	hh, err1 := strconv.Atoi(parts[0])
+	mm, err2 := strconv.Atoi(parts[1])
+	ss, err3 := strconv.Atoi(parts[2])
+	if err1 != nil || err2 != nil || err3 != nil || hh < 0 || hh >= 24 || mm < 0 || mm >= 60 || ss < 0 || ss >= 60 {
+		return 0, false
+	}
+	return float64(days) + float64(hh)/24.0 + float64(mm)/1440.0 + float64(ss)/86400.0, true
+}
+
 func (d *azureData) findings() []Finding {
 	sqlDisabled := map[string]bool{}
 	if d.failed["SQL servers"] == nil {
@@ -634,6 +659,27 @@ func (d *azureData) findings() []Finding {
 		storage(storageOAuthDefault, func(r azureRow) (verdict, Resource) {
 			return d.must(r.OAuthDefault, true, unsure, r, "Default to Entra ID authorisation is off")
 		}),
+		storage(storageSASPolicy, func(r azureRow) (verdict, Resource) {
+			if r.Keys != nil && !*r.Keys {
+				return good, Resource{}
+			}
+			period := strings.TrimSpace(r.SASPeriod)
+			if period == "" {
+				return wrong, d.at(r, "No SAS expiration policy configured")
+			}
+			days, ok := parseAzureSASDays(period)
+			if !ok || days <= 0 {
+				return unsure, d.at(r, "Unrecognised SAS expiration period: "+period)
+			}
+			if days > 7 {
+				return wrong, d.at(r, "SAS expiration period exceeds 7 days ("+period+")")
+			}
+			action := strings.TrimSpace(r.SASAction)
+			if strings.EqualFold(action, "Log") || strings.EqualFold(action, "Block") {
+				return good, Resource{}
+			}
+			return unsure, d.at(r, "Unrecognised SAS expiration action: "+action)
+		}),
 		look(diskPublic, "managed disk", "managed disks", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.NetPolicy, []string{"DenyAll", "AllowPrivate"}, []string{"AllowAll"}, r)
 		}),
@@ -722,6 +768,9 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(redisNetwork, "Redis cache", "Redis caches", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(redisAuth, "Redis cache", "Redis caches", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableLocalAuth, true, unsure, r, "Access key authentication is enabled")
 		}),
 		look(messagingAuth, "messaging namespace", "Service Bus and Event Hubs", func(r azureRow) (verdict, Resource) {
 			return d.must(r.DisableLocalAuth, true, unsure, r, "Local SAS key authentication is enabled")

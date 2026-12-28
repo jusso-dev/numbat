@@ -23,10 +23,10 @@ func sampleAzure(now time.Time) *Snapshot {
 		subscriptions: map[string]string{prod: "Production", dev: "Development"}, failed: map[string]error{},
 		rows: map[string][]azureRow{
 			"storage accounts": {
-				{Name: "sccspublicforms", Group: "rg-web", Subscription: prod, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
+				{Name: "sccspublicforms", Group: "rg-web", Subscription: prod, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), SASPeriod: "1.00:00:00", SASAction: "Log", TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
 				{Name: "sccsrecords", Group: "rg-records", Subscription: prod, Public: yes(false), HTTPS: yes(true), Keys: yes(false), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), TLS: "TLS1_2", Network: "Enabled", Fallback: "Deny"},
-				{Name: "sccsbackup2019", Group: "rg-backup", Subscription: prod, HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), TLS: "TLS1_0", Network: "Enabled", Fallback: "Allow"},
-				{Name: "devscratch01", Group: "rg-dev", Subscription: dev, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
+				{Name: "sccsbackup2019", Group: "rg-backup", Subscription: prod, HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), SASPeriod: "1.00:00:00", SASAction: "Log", TLS: "TLS1_0", Network: "Enabled", Fallback: "Allow"},
+				{Name: "devscratch01", Group: "rg-dev", Subscription: dev, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), SASPeriod: "1.00:00:00", SASAction: "Log", TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
 			},
 			"managed disks": {
 				{Name: "vm-portal-01-osdisk", Group: "rg-web", Subscription: prod, NetPolicy: "DenyAll", DataAccessAuthMode: "AzureActiveDirectory"},
@@ -87,7 +87,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			"SQL Managed Instances":        {{Name: "sqlmi-civic-core", Group: "rg-data", Subscription: prod, PublicDataEndpoint: yes(false), Entra: yes(true), TLS: "1.2"}},
 			"PostgreSQL and MySQL servers": {{Name: "pg-analytics-prod", Group: "rg-data", Subscription: prod, ResourceType: "microsoft.dbforpostgresql/flexibleservers", Network: "Disabled", PGEntraAuth: "Enabled", PGPasswordAuth: "Disabled", BackupRetentionDays: intPtr(14)}},
 			"Cosmos DB accounts":           {{Name: "cosmos-citizen-events", Group: "rg-data", Subscription: prod, Network: "Disabled", DisableLocalAuth: yes(true), TLS: "Tls12", DisableMetaWrite: yes(true)}},
-			"Redis caches":                 {{Name: "redis-portal-prod", Group: "rg-data", Subscription: prod, NonSSL: yes(false), TLS: "1.2", Network: "Disabled"}},
+			"Redis caches":                 {{Name: "redis-portal-prod", Group: "rg-data", Subscription: prod, NonSSL: yes(false), TLS: "1.2", Network: "Disabled", DisableLocalAuth: yes(true)}},
 			"Redis Enterprise clusters":    {{Name: "redise-civic-session", Group: "rg-data", Subscription: prod, TLS: "1.2", Network: "Disabled"}},
 			"Virtual Desktop host pools":   {{Name: "vdpool-civic-corp", Group: "rg-vdi", Subscription: prod, Network: "Disabled"}},
 			"Virtual Desktop workspaces":   {{Name: "vdws-civic-corp", Group: "rg-vdi", Subscription: prod, Network: "Disabled"}},

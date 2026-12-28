@@ -1742,3 +1742,49 @@ func TestAzureLogicAppTriggersAndAKSWorkloadDefenderChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureRedisAuthAndStorageSASPolicyChecks(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.cache/redis"] = strings.Join([]string{
+		`{"name":"redis-good","group":"rg1","subscription":"s1","nonSSL":false,"tls":"1.2","network":"Disabled","disableLocalAuth":true}`,
+		`{"name":"redis-bad","group":"rg1","subscription":"s1","nonSSL":false,"tls":"1.2","network":"Disabled","disableLocalAuth":false}`,
+		`{"name":"redis-blank","group":"rg1","subscription":"s1","nonSSL":false,"tls":"1.2","network":"Disabled"}`,
+	}, ",")
+	f.rows["microsoft.storage/storageaccounts"] = strings.Join([]string{
+		`{"name":"st-nokeys","group":"rg1","subscription":"s1","keys":false}`,
+		`{"name":"st-log-1d","group":"rg1","subscription":"s1","keys":true,"sasPeriod":"1.00:00:00","sasAction":"Log"}`,
+		`{"name":"st-block-7d","group":"rg1","subscription":"s1","keys":true,"sasPeriod":"7.00:00:00","sasAction":"Block"}`,
+		`{"name":"st-over-1s","group":"rg1","subscription":"s1","keys":true,"sasPeriod":"7.00:00:01","sasAction":"Log"}`,
+		`{"name":"st-30d","group":"rg1","subscription":"s1","keys":true,"sasPeriod":"30.00:00:00","sasAction":"Log"}`,
+		`{"name":"st-missing","group":"rg1","subscription":"s1","keys":true}`,
+		`{"name":"st-malformed","group":"rg1","subscription":"s1","keys":true,"sasPeriod":"7d","sasAction":"Log"}`,
+		`{"name":"st-badaction","group":"rg1","subscription":"s1","keys":true,"sasPeriod":"1.00:00:00","sasAction":"Warn"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	redisGot := result(t, snap, redisAuth.ID)
+	if redisGot.Status != Fail || redisGot.WrongTotal != 1 || redisGot.Wrong[0].Name != "redis-bad" || redisGot.UnsureTotal != 1 || redisGot.Unsure[0].Name != "redis-blank" {
+		t.Errorf("%s: unexpected finding %+v", redisAuth.ID, redisGot)
+	}
+	sasGot := result(t, snap, storageSASPolicy.ID)
+	if sasGot.Status != Fail || sasGot.WrongTotal != 3 || sasGot.UnsureTotal != 2 {
+		t.Errorf("%s: unexpected finding %+v", storageSASPolicy.ID, sasGot)
+	}
+
+	// 403 returns NotKnown.
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.cache/redis"] = http.StatusForbidden
+	fFail.fails["microsoft.storage/storageaccounts"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{redisAuth.ID, storageSASPolicy.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s on 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}

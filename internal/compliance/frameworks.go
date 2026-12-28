@@ -258,7 +258,7 @@ func otherFrameworks(f *facts) []FrameworkScore {
 	return []FrameworkScore{
 		scoreFramework("cis-benchmarks", "CIS Controls and Benchmarks", "Center for Internet Security", "Controls v8.1, Microsoft 365 and Azure Benchmarks",
 			"The CIS safeguards, Microsoft 365 recommendations and Azure checks Numbat can read.",
-			"Numbat checks 8 of 153 safeguards, 17 M365 and 9 Azure checks", build(f, []control{
+			"Numbat checks 8 of 153 safeguards, 19 M365 and 9 Azure checks", build(f, []control{
 				{"CIS-1.1", "Keep a detailed inventory of enterprise assets", srcAgent, inventory},
 				{"CIS-2.2", "Make sure authorised software is supported", srcAgent, supported},
 				{"CIS-3.6", "Encrypt data on end-user devices", srcAgent, encrypted},
@@ -269,6 +269,7 @@ func otherFrameworks(f *facts) []FrameworkScore {
 				{"CIS-10.5", "Turn on anti-exploitation features", srcAgent, asrRules},
 				{"CIS-M365-1.1.3", "Keep standing Global Administrators to a minimum", srcM365, checkJustInTime},
 				{"CIS-M365-2.1", "Authenticate outgoing email with SPF, DKIM and DMARC", srcDNS, all(spfHardFail, dkimSigned, dmarcReject)},
+				{"CIS-M365-5.1.1", "Enforce Entra ID Security Defaults or Conditional Access", srcM365, entraSecurityDefaults},
 				{"CIS-M365-5.1.2", "Restrict app registration and unverified user consent", srcM365, entraAppConsentAndReg},
 				{"CIS-M365-5.1.4.1", "Restrict which users can join devices to Entra ID", srcM365, entraJoinScope},
 				{"CIS-M365-5.1.4.2", "Require MFA to register or join devices in Entra ID", srcM365, entraDeviceJoinMFA},
@@ -283,6 +284,7 @@ func otherFrameworks(f *facts) []FrameworkScore {
 				{"CIS-M365-5.2.2.12", "Block OAuth device code sign-in flow with Conditional Access", srcM365, entraDeviceCodeFlowBlocked},
 				{"CIS-M365-5.2.2.16", "Require token protection for Windows sign-in sessions with Conditional Access", srcM365, entraTokenProtection},
 				{"CIS-M365-5.2.3", "Disable SMS and Voice MFA for all users", srcM365, entraNoWeakMFAMethods},
+				{"CIS-M365-5.3", "Require MFA, approval and time limits on Global Administrator PIM activations", srcM365, entraPIMRolePolicy},
 				{"CIS-M365-7.2", "Restrict SharePoint and OneDrive sharing and block legacy authentication", srcM365, sharePointSharingAndLegacyAuth},
 				{"CIS-AZURE-1", "Restrict Azure remote access, database ports, disks and anonymous data access", srcAzure, azurePerimeterAndPublicData},
 				{"CIS-AZURE-2", "Protect Azure Key Vaults with soft delete, purge protection, RBAC and network restrictions", srcAzure, azureKeyVaultSecurity},

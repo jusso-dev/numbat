@@ -1024,9 +1024,9 @@ func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
 		ids      []string
 	}{
 		"cis-benchmarks": {
-			total:    34,
-			coverage: "Numbat checks 8 of 153 safeguards, 17 M365 and 9 Azure checks",
-			ids:      []string{"CIS-M365-2.1", "CIS-M365-5.1.2", "CIS-M365-5.1.4.1", "CIS-M365-5.1.4.2", "CIS-M365-5.1.4.3", "CIS-M365-5.1.4.4", "CIS-M365-5.1.6", "CIS-M365-5.2.2.6", "CIS-M365-5.2.2.7", "CIS-M365-5.2.2.8", "CIS-M365-5.2.2.10", "CIS-M365-5.2.2.12", "CIS-M365-5.2.2.16", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2", "CIS-AZURE-3", "CIS-AZURE-4", "CIS-AZURE-5", "CIS-AZURE-6", "CIS-AZURE-7", "CIS-AZURE-8", "CIS-AZURE-9"},
+			total:    36,
+			coverage: "Numbat checks 8 of 153 safeguards, 19 M365 and 9 Azure checks",
+			ids:      []string{"CIS-M365-2.1", "CIS-M365-5.1.1", "CIS-M365-5.1.2", "CIS-M365-5.1.4.1", "CIS-M365-5.1.4.2", "CIS-M365-5.1.4.3", "CIS-M365-5.1.4.4", "CIS-M365-5.1.6", "CIS-M365-5.2.2.6", "CIS-M365-5.2.2.7", "CIS-M365-5.2.2.8", "CIS-M365-5.2.2.10", "CIS-M365-5.2.2.12", "CIS-M365-5.2.2.16", "CIS-M365-5.2.3", "CIS-M365-5.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2", "CIS-AZURE-3", "CIS-AZURE-4", "CIS-AZURE-5", "CIS-AZURE-6", "CIS-AZURE-7", "CIS-AZURE-8", "CIS-AZURE-9"},
 		},
 		"iso-27001": {
 			total:    12,
@@ -1280,7 +1280,7 @@ func TestCISAzureSevenAndDevOpsSecureDeliveryFailClosed(t *testing.T) {
 			ids: []string{
 				"AZ-STORAGE-KEYS", "AZ-STORAGE-OAUTH", "AZ-STORAGE-SFTP",
 				"AZ-SQL-ENTRA", "AZ-SQLMI-ENTRA", "AZ-PG-ENTRA-ONLY",
-				"AZ-COSMOS-KEYS", "AZ-COSMOS-META-WRITE",
+				"AZ-COSMOS-KEYS", "AZ-COSMOS-META-WRITE", "AZ-REDIS-AUTH",
 				"AZ-MESSAGING-AUTH", "AZ-EVENTGRID-AUTH", "AZ-SIGNALR-AUTH", "AZ-WEBPUBSUB-AUTH", "AZ-ACS-AUTH",
 				"AZ-REGISTRY-ADMIN", "AZ-APPCONFIG-AUTH", "AZ-AUTOMATION-AUTH",
 				"AZ-AI-AUTH", "AZ-BOT-AUTH", "AZ-SEARCH-AUTH", "AZ-SYNAPSE-ENTRA", "AZ-MAPS-AUTH",
@@ -1342,4 +1342,59 @@ func TestCISAzureSevenAndDevOpsSecureDeliveryFailClosed(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCISSecurityDefaultsAndPIMPolicyFailClosed(t *testing.T) {
+	t.Run("CIS-M365-5.1.1 security defaults", func(t *testing.T) {
+		snap := func(cov string, status string) *m365.Snapshot {
+			return &m365.Snapshot{
+				Coverage: map[string]m365.AreaStatus{m365.AreaSecurityDefaults: {Status: cov}},
+				Findings: []m365.M365Finding{{CheckID: "M365-ENTRA-SECURITY-DEFAULTS", Status: status, CurrentValue: "v", Remediation: "r"}},
+			}
+		}
+		if got := entraSecurityDefaults(&facts{}); got.Status != StatusNotAssessed {
+			t.Fatalf("disconnected: got %q", got.Status)
+		}
+		if got := entraSecurityDefaults(&facts{m365: snap(m365.AreaNoPermission, "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("unread: got %q", got.Status)
+		}
+		if got := entraSecurityDefaults(&facts{m365: snap(m365.AreaOK, "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("not_assessed: got %q", got.Status)
+		}
+		if got := entraSecurityDefaults(&facts{m365: snap(m365.AreaOK, "fail")}); got.Status != StatusFail {
+			t.Fatalf("fail: got %q", got.Status)
+		}
+		if got := entraSecurityDefaults(&facts{m365: snap(m365.AreaOK, "pass")}); got.Status != StatusPass {
+			t.Fatalf("pass: got %q", got.Status)
+		}
+	})
+
+	t.Run("CIS-M365-5.3 global admin PIM policy", func(t *testing.T) {
+		ids := []string{"M365-ENTRA-PIM-GA-MFA", "M365-ENTRA-PIM-GA-APPROVAL", "M365-ENTRA-PIM-GA-DURATION", "M365-ENTRA-PIM-GA-NO-PERM"}
+		buildSnap := func(cov string, statuses ...string) *m365.Snapshot {
+			var fs []m365.M365Finding
+			for i, st := range statuses {
+				fs = append(fs, m365.M365Finding{CheckID: ids[i], Status: st, CurrentValue: "v", Remediation: "r"})
+			}
+			return &m365.Snapshot{
+				Coverage: map[string]m365.AreaStatus{m365.AreaPIMPolicy: {Status: cov}},
+				Findings: fs,
+			}
+		}
+		if got := entraPIMRolePolicy(&facts{}); got.Status != StatusNotAssessed {
+			t.Fatalf("disconnected: got %q", got.Status)
+		}
+		if got := entraPIMRolePolicy(&facts{m365: buildSnap(m365.AreaNoPermission, "not_assessed", "not_assessed", "not_assessed", "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("unread: got %q", got.Status)
+		}
+		if got := entraPIMRolePolicy(&facts{m365: buildSnap(m365.AreaOK, "pass", "pass", "pass", "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("partial not_assessed: got %q", got.Status)
+		}
+		if got := entraPIMRolePolicy(&facts{m365: buildSnap(m365.AreaOK, "fail", "pass", "pass", "not_assessed")}); got.Status != StatusFail {
+			t.Fatalf("fail overrides not_assessed: got %q", got.Status)
+		}
+		if got := entraPIMRolePolicy(&facts{m365: buildSnap(m365.AreaOK, "pass", "pass", "pass", "pass")}); got.Status != StatusPass {
+			t.Fatalf("all pass: got %q", got.Status)
+		}
+	})
 }

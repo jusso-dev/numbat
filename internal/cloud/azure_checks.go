@@ -21,6 +21,9 @@ var (
 	storageCrossTenant = Check{ID: "AZ-STORAGE-CROSS-TENANT", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts block cross-tenant replication", Problem: "Storage accounts allow cross-tenant object replication",
 		Why: "Cross-tenant replication lets data be copied automatically to storage accounts owned by another Entra ID tenant.",
 		Fix: "In the storage account, under Configuration, turn off Allow cross-tenant replication unless a partner replication policy is required.", Learn: "https://learn.microsoft.com/azure/storage/blobs/object-replication-prevent-cross-tenant-policies"}
+	storageSASPolicy = Check{ID: "AZ-STORAGE-SAS-POLICY", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts with shared keys enforce a SAS expiration policy", Problem: "Storage accounts allow long-lived or unrestricted SAS tokens",
+		Why: "Without a SAS expiration policy, leaked shared access signatures can grant access to storage data for months or years.",
+		Fix: "Disable shared key access, or configure a SAS expiration policy of 7 days or less under Configuration on the storage account.", Learn: "https://learn.microsoft.com/azure/storage/common/sas-expiration-policy"}
 
 	diskPublic = Check{ID: "AZ-DISK-PUBLIC", Service: Azure, Area: "Compute", Severity: "high", Title: "Managed disks do not allow public network access", Problem: "Managed disks allow public network access",
 		Why: "Anyone who obtains a shared access link or sufficient disk permission can export a copy of the disk from anywhere on the internet.",
@@ -137,6 +140,9 @@ var (
 	redisNetwork = Check{ID: "AZ-REDIS-NETWORK", Service: Azure, Area: "Databases", Severity: "medium", Title: "Redis caches have no public address", Problem: "Redis caches allow public network access",
 		Why: "Any leaked access key reaches the cache from anywhere on the internet.",
 		Fix: "Use a private endpoint, then disable public network access on the Redis cache.", Learn: "https://learn.microsoft.com/azure/azure-cache-for-redis/cache-private-link"}
+	redisAuth = Check{ID: "AZ-REDIS-AUTH", Service: Azure, Area: "Databases", Severity: "medium", Title: "Redis caches disable access key authentication", Problem: "Redis caches allow shared access key authentication",
+		Why: "Shared access keys do not expire automatically and cannot be scoped to individual Microsoft Entra identities.",
+		Fix: "Enable Microsoft Entra authentication on the Redis cache and disable access key authentication.", Learn: "https://learn.microsoft.com/azure/azure-cache-for-redis/cache-azure-active-directory-for-authentication"}
 
 	messagingAuth = Check{ID: "AZ-MESSAGING-AUTH", Service: Azure, Area: "Messaging", Severity: "medium", Title: "Service Bus and Event Hubs disable local SAS keys", Problem: "Service Bus or Event Hubs namespaces allow local SAS key authentication",
 		Why: "Shared access keys bypass Entra ID sign-in, MFA and central role reviews until rotated.",

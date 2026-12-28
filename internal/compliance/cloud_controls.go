@@ -178,6 +178,21 @@ func entraDeviceCodeFlowBlocked(f *facts) assessment {
 	}, "Microsoft Entra ID: Conditional Access blocks OAuth device code sign-in flow.")
 }
 
+func entraSecurityDefaults(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaSecurityDefaults, checkID: "M365-ENTRA-SECURITY-DEFAULTS", label: "Entra ID Security Defaults"},
+	}, "Microsoft Entra ID: Security Defaults is enabled, or Conditional Access policies are active.")
+}
+
+func entraPIMRolePolicy(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaPIMPolicy, checkID: "M365-ENTRA-PIM-GA-MFA", label: "Global Administrator PIM activation MFA"},
+		{area: m365.AreaPIMPolicy, checkID: "M365-ENTRA-PIM-GA-APPROVAL", label: "Global Administrator PIM activation approval"},
+		{area: m365.AreaPIMPolicy, checkID: "M365-ENTRA-PIM-GA-DURATION", label: "Global Administrator PIM activation duration"},
+		{area: m365.AreaPIMPolicy, checkID: "M365-ENTRA-PIM-GA-NO-PERM", label: "Global Administrator PIM active assignment expiry"},
+	}, "Microsoft Entra PIM: Global Administrator activation requires MFA or authentication context, requires approval, is limited to 8 hours or less, and active assignments require expiration.")
+}
+
 func entraTokenProtection(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaConditionalAccess, checkID: "M365-CA-TOKEN-PROTECTION", label: "Conditional Access token protection"},
@@ -438,7 +453,7 @@ func azureEntraOnlyAuth(f *facts) assessment {
 		[]string{
 			"AZ-STORAGE-KEYS", "AZ-STORAGE-OAUTH", "AZ-STORAGE-SFTP",
 			"AZ-SQL-ENTRA", "AZ-SQLMI-ENTRA", "AZ-PG-ENTRA-ONLY",
-			"AZ-COSMOS-KEYS", "AZ-COSMOS-META-WRITE",
+			"AZ-COSMOS-KEYS", "AZ-COSMOS-META-WRITE", "AZ-REDIS-AUTH",
 			"AZ-MESSAGING-AUTH", "AZ-EVENTGRID-AUTH", "AZ-SIGNALR-AUTH", "AZ-WEBPUBSUB-AUTH", "AZ-ACS-AUTH",
 			"AZ-REGISTRY-ADMIN", "AZ-APPCONFIG-AUTH", "AZ-AUTOMATION-AUTH",
 			"AZ-AI-AUTH", "AZ-BOT-AUTH", "AZ-SEARCH-AUTH", "AZ-SYNAPSE-ENTRA", "AZ-MAPS-AUTH",
