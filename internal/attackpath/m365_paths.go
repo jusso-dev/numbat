@@ -525,5 +525,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fDCF, ok := failingM365Finding(in.M365, m365.AreaConditionalAccess, "M365-CA-DEVICE-CODE-FLOW"); ok {
+		score := 82
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:device-code-flow"
+		vulnID := "vuln:m365:device-code-flow"
+		crownID := "crown:m365:device-code-tokens"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-M365-DEVICE-CODE-FLOW",
+			Title:           "OAuth device code sign-in flow is not blocked in Microsoft 365",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "email",
+			CrownJewel:      "Microsoft 365 mailboxes, files and tokens",
+			Likelihood:      fmt.Sprintf("No enabled Conditional Access policy blocks the OAuth device code sign-in flow in %s.", target),
+			BusinessRisk:    "A staff member tricked into typing a short code on Microsoft's real sign-in page hands an attacker live tokens for email and files.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Credential Access"},
+			MITRETechniques: []string{"T1566.002", "T1528"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A device code phishing message", Sublabel: "Real Microsoft login page", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Device code flow allowed", Sublabel: "Conditional Access", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 mailboxes, files and tokens", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1566.002", Label: "Trick a user into entering a sign-in code", Evidence: cloudSentence(fDCF.CurrentValue), Exploitability: 0.86},
+				{From: vulnID, To: crownID, TechniqueID: "T1528", Label: "Collect access and refresh tokens", Evidence: fmt.Sprintf("Device code flow is not blocked in %s", target), Exploitability: 0.85},
+			},
+			Steps: []string{
+				fmt.Sprintf("Conditional Access in %s does not block the OAuth device code sign-in flow.", target),
+				"An attacker sends a phishing message with a short code and asks a staff member to sign in at Microsoft's device login page.",
+				"Once the user approves, the attacker receives live tokens and reads mailboxes and files even with MFA enabled.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fDCF, "Block OAuth device code sign-in flow in Conditional Access", "m365_ca", "E8-MFA / ISM-1872"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where AuthenticationProtocol =~ \"deviceCode\"\n| project TimeGenerated, UserPrincipalName, AppDisplayName, IPAddress, Location, ConditionalAccessStatus, ResultType",
+		})
+	}
+
 	return paths
 }

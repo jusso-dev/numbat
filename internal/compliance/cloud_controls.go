@@ -172,6 +172,12 @@ func entraRegSecurityInfo(f *facts) assessment {
 	}, "Microsoft Entra ID: Conditional Access protects security info registration with MFA or a managed device.")
 }
 
+func entraDeviceCodeFlowBlocked(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaConditionalAccess, checkID: "M365-CA-DEVICE-CODE-FLOW", label: "Conditional Access device code flow blocking"},
+	}, "Microsoft Entra ID: Conditional Access blocks OAuth device code sign-in flow.")
+}
+
 func entraJoinLocalAdmin(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaDeviceRegistration, checkID: "M365-ENTRA-JOIN-LOCAL-ADMIN", label: "Local administrator assignment on Entra ID join"},

@@ -56,6 +56,7 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-CA-SIGNIN-RISK", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-CA-USER-RISK", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-CA-REG-SECURITY-INFO", Status: "fail"},
+		m365.M365Finding{CheckID: "M365-CA-DEVICE-CODE-FLOW", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-ENTRA-RISKY-CONSENT", Status: "fail"},
 	)
 	if got := Analyze(Input{M365: uncovered}); len(got.Paths) != 0 {
@@ -74,6 +75,7 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-CA-SIGNIN-RISK", Status: "not_assessed"},
 		m365.M365Finding{CheckID: "M365-CA-USER-RISK", Status: "not_assessed"},
 		m365.M365Finding{CheckID: "M365-CA-REG-SECURITY-INFO", Status: "pass"},
+		m365.M365Finding{CheckID: "M365-CA-DEVICE-CODE-FLOW", Status: "pass"},
 		m365.M365Finding{CheckID: "M365-ENTRA-RISKY-CONSENT", Status: "not_assessed"},
 	)
 	if got := Analyze(Input{M365: nonFail}); len(got.Paths) != 0 {
@@ -185,6 +187,14 @@ func TestM365PosturePathsIndividualAndCombined(t *testing.T) {
 			wantID:    "AP-CLOUD-M365-REG-SECINFO",
 			wantSev:   "high",
 			wantEntry: "cloud_identity",
+		},
+		{
+			name:      "device code flow gap",
+			areas:     []string{m365.AreaConditionalAccess},
+			finding:   m365.M365Finding{CheckID: "M365-CA-DEVICE-CODE-FLOW", Status: "fail", CurrentValue: "No policy blocks OAuth device code sign-in flow.", Remediation: "Block device code flow with Conditional Access."},
+			wantID:    "AP-CLOUD-M365-DEVICE-CODE-FLOW",
+			wantSev:   "high",
+			wantEntry: "email",
 		},
 	}
 	for _, tc := range cases {

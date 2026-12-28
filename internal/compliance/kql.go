@@ -350,6 +350,14 @@ DeviceLogonEvents
 | where FailedLogons >= 10
 | order by FailedLogons desc`
 
+	q25 := `// Numbat: OAuth device code sign-in attempts in Entra ID
+// Looks for device code authentication attempts over the last 14 days to spot phishing or legacy device logins.
+SigninLogs
+| where TimeGenerated > ago(14d)
+| where AuthenticationProtocol =~ "deviceCode"
+| summarize SignIns=count(), DistinctIPs=dcount(IPAddress), Apps=make_set(AppDisplayName, 10) by UserPrincipalName, Location, ResultType, ConditionalAccessStatus
+| order by SignIns desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -518,6 +526,13 @@ DeviceLogonEvents
 			Target:      "Defender XDR",
 			Description: "Devices seeing 10 or more failed logons from the same remote address over the last 7 days.",
 			KQL:         q24,
+		},
+		{
+			ID:          "KQL-ENTRA-DEVICE-CODE-SIGNINS",
+			Title:       "OAuth device code sign-in attempts in Entra ID",
+			Target:      "Microsoft Sentinel",
+			Description: "Device code authentication attempts over the last 14 days to spot phishing or legacy device logins.",
+			KQL:         q25,
 		},
 	}, nil
 }

@@ -406,6 +406,7 @@ func TestSingleM365ControlsFailClosed(t *testing.T) {
 		{name: "user risk policy", area: m365.AreaConditionalAccess, id: "M365-CA-USER-RISK", check: entraUserRiskPolicy},
 		{name: "admin session limits", area: m365.AreaConditionalAccess, id: "M365-CA-ADMIN-SESSION", check: entraAdminSessionLimits},
 		{name: "security info registration", area: m365.AreaConditionalAccess, id: "M365-CA-REG-SECURITY-INFO", check: entraRegSecurityInfo},
+		{name: "device code flow", area: m365.AreaConditionalAccess, id: "M365-CA-DEVICE-CODE-FLOW", check: entraDeviceCodeFlowBlocked},
 	}
 	for _, sp := range specs {
 		t.Run(sp.name, func(t *testing.T) {
@@ -1022,9 +1023,9 @@ func TestFrameworksIncludeCloudAndDeepM365Controls(t *testing.T) {
 		ids      []string
 	}{
 		"cis-benchmarks": {
-			total:    29,
-			coverage: "Numbat checks 8 of 153 safeguards, 15 M365 and 6 Azure checks",
-			ids:      []string{"CIS-M365-2.1", "CIS-M365-5.1.2", "CIS-M365-5.1.4.1", "CIS-M365-5.1.4.2", "CIS-M365-5.1.4.3", "CIS-M365-5.1.4.4", "CIS-M365-5.1.6", "CIS-M365-5.2.2.6", "CIS-M365-5.2.2.7", "CIS-M365-5.2.2.8", "CIS-M365-5.2.2.10", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2", "CIS-AZURE-3", "CIS-AZURE-4", "CIS-AZURE-5", "CIS-AZURE-6"},
+			total:    30,
+			coverage: "Numbat checks 8 of 153 safeguards, 16 M365 and 6 Azure checks",
+			ids:      []string{"CIS-M365-2.1", "CIS-M365-5.1.2", "CIS-M365-5.1.4.1", "CIS-M365-5.1.4.2", "CIS-M365-5.1.4.3", "CIS-M365-5.1.4.4", "CIS-M365-5.1.6", "CIS-M365-5.2.2.6", "CIS-M365-5.2.2.7", "CIS-M365-5.2.2.8", "CIS-M365-5.2.2.10", "CIS-M365-5.2.2.12", "CIS-M365-5.2.3", "CIS-M365-7.2", "CIS-AZURE-1", "CIS-AZURE-2", "CIS-AZURE-3", "CIS-AZURE-4", "CIS-AZURE-5", "CIS-AZURE-6"},
 		},
 		"iso-27001": {
 			total:    11,

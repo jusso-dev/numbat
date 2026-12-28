@@ -18,7 +18,7 @@ func TestHuntingQueriesOnlyUseColumnsThatExist(t *testing.T) {
 	defer st.Close()
 	e := NewEngine(st, vuln.NewEngine(st), m365.NewDemoConnector(st), audit.NewLogger(st.DB()))
 	queries, err := e.BuildKQLHuntingPack(t.Context())
-	if err != nil || len(queries) != 24 {
+	if err != nil || len(queries) != 25 {
 		t.Fatalf("%d queries, %v", len(queries), err)
 	}
 	seen := map[string]bool{}
@@ -28,7 +28,7 @@ func TestHuntingQueriesOnlyUseColumnsThatExist(t *testing.T) {
 			t.Errorf("%s: %s", q.ID, problem)
 		}
 	}
-	for _, wantID := range []string{"KQL-ENTRA-DEVICE-JOIN", "KQL-AZURE-SQL-PUBLIC-AUDIT", "KQL-INTUNE-UNMANAGED-MOBILE", "KQL-ENTRA-RISKY-SIGNINS", "KQL-ENTRA-CA-POLICY-CHANGES", "KQL-ENTRA-PIM-ACTIVATIONS", "KQL-EXO-MAILBOX-FORWARDING", "KQL-ENTRA-SECINFO-REG", "KQL-LINUX-SSH-BRUTEFORCE"} {
+	for _, wantID := range []string{"KQL-ENTRA-DEVICE-JOIN", "KQL-AZURE-SQL-PUBLIC-AUDIT", "KQL-INTUNE-UNMANAGED-MOBILE", "KQL-ENTRA-RISKY-SIGNINS", "KQL-ENTRA-CA-POLICY-CHANGES", "KQL-ENTRA-PIM-ACTIVATIONS", "KQL-EXO-MAILBOX-FORWARDING", "KQL-ENTRA-SECINFO-REG", "KQL-LINUX-SSH-BRUTEFORCE", "KQL-ENTRA-DEVICE-CODE-SIGNINS"} {
 		if !seen[wantID] {
 			t.Errorf("missing hunting query %s", wantID)
 		}

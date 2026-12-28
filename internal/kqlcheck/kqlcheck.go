@@ -26,7 +26,7 @@ var columns = map[string]string{
 	"DeviceTvmSoftwareVulnerabilities":         "DeviceId DeviceName OSPlatform OSVersion SoftwareVendor SoftwareName SoftwareVersion CveId VulnerabilitySeverityLevel",
 	"DeviceTvmSoftwareVulnerabilitiesKB":       "CveId CvssScore IsExploitAvailable VulnerabilitySeverityLevel",
 	"OfficeActivity":                           "TimeGenerated Operation UserId ClientIP OfficeWorkload Site_Url SourceFileName OfficeObjectId",
-	"SigninLogs":                               "TimeGenerated UserPrincipalName AppDisplayName ClientAppUsed IPAddress Location ResultType AuthenticationRequirement AuthenticationDetails ConditionalAccessStatus DeviceDetail RiskLevelDuringSignIn",
+	"SigninLogs":                               "TimeGenerated UserPrincipalName AppDisplayName ClientAppUsed IPAddress Location ResultType AuthenticationRequirement AuthenticationDetails AuthenticationProtocol ConditionalAccessStatus DeviceDetail RiskLevelDuringSignIn",
 }
 
 var (
