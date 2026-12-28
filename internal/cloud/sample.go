@@ -13,7 +13,7 @@ func sampleAzure(now time.Time) *Snapshot {
 		r.Properties.Access, r.Properties.Direction, r.Properties.Protocol, r.Properties.Source, r.Properties.Port, r.Properties.Priority = access, "Inbound", "Tcp", source, port, priority
 		return r
 	}
-	subnetWeb := azureSubnet{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Network/virtualNetworks/vnet-prod/subnets/web"}
+	subnetWeb := azureSubnet{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Network/virtualNetworks/vnet-prod/subnets/web", Name: "web"}
 	subnetWeb.Properties.NetworkSecurityGroup.ID = "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Network/networkSecurityGroups/nsg-web"
 	nicCfg := azureIPConfig{}
 	nicCfg.Properties.Subnet.ID = subnetWeb.ID
@@ -41,7 +41,7 @@ func sampleAzure(now time.Time) *Snapshot {
 				{Name: "nsg-old-test", Group: "rg-dev", Subscription: dev, Used: yes(false), Rules: []azureRule{rule("everything", "Allow", "*", "*", 100)}},
 			},
 			"virtual networks": {
-				{Name: "vnet-prod", Group: "rg-web", Subscription: prod, Subnets: []azureSubnet{subnetWeb}},
+				{Name: "vnet-prod", Group: "rg-web", Subscription: prod, HasSubnets: yes(true), Subnets: []azureSubnet{subnetWeb}},
 			},
 			"network interfaces": {
 				{Name: "nic-vm-portal-01", Group: "rg-web", Subscription: prod, IPConfigs: &nicList},
@@ -126,7 +126,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			"AI Search services":          {{Name: "srch-civic-docs", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"App Configuration stores":    {{Name: "appcs-civic-prod", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"Data Factories":              {{Name: "adf-civic-reporting", Group: "rg-data", Subscription: prod, Network: "Disabled"}},
-			"Machine Learning workspaces": {{Name: "aml-civic-forecast", Group: "rg-shared", Subscription: prod, Network: "Disabled"}},
+			"Machine Learning workspaces": {{Name: "aml-civic-forecast", Group: "rg-shared", Subscription: prod, Network: "Disabled", IsolationMode: "AllowOnlyApprovedOutbound"}},
 			"Synapse workspaces":          {{Name: "syn-civic-analytics", Group: "rg-data", Subscription: prod, Network: "Disabled", EntraOnly: yes(true)}},
 			"SignalR services":            {{Name: "sigr-civic-live", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"Web PubSub services":         {{Name: "wps-civic-notify", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},

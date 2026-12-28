@@ -3159,6 +3159,106 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-SUBNET-NO-NSG"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "virtual network", "virtual networks")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure virtual network has a subnet without an NSG", "Azure virtual networks have subnets without NSGs")
+		entryID := "entry:cloud:azure-subnet-no-nsg"
+		vulnID := "vuln:cloud:az-subnet-no-nsg"
+		crownID := "crown:cloud:azure-subnet-workloads"
+		step := "One or more workload subnets in Azure lack an attached network security group."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Workload subnets lack network security groups in %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Workload subnets lack network security groups in %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SUBNET-NO-NSG",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "network",
+			CrownJewel:      "Workloads inside Azure virtual network subnets",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Workload subnets lack network security groups in %s.", names), svc),
+			BusinessRisk:    "Without subnet-level filtering, lateral movement and unexpected inbound traffic reach workloads unimpeded.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Discovery", "Lateral Movement"},
+			MITRETechniques: []string{"T1046", "T1021"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A reachable VNet peer or host", Sublabel: "Unfiltered subnet", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Subnet has no NSG", Sublabel: cloudNames(f, 2, "VNet", "VNets"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Workloads inside Azure subnets", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1046", Label: "Scan hosts inside the unfiltered subnet", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1021", Label: "Move laterally to exposed services", Evidence: fmt.Sprintf("Missing subnet NSG in %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"A compromised host or peered network reaches the subnet with no subnet-level traffic rules.",
+				"The attacker scans and connects directly to internal services deployed inside the subnet.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Attach network security groups to Azure virtual network workload subnets", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Network/virtualNetworks/subnets/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-AML-MANAGED-NET"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Machine Learning workspace", "Machine Learning workspaces")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure ML workspace allows unrestricted outbound traffic", "Azure ML workspaces allow unrestricted outbound traffic")
+		entryID := "entry:cloud:azure-aml-managed-net"
+		vulnID := "vuln:cloud:az-aml-managed-net"
+		crownID := "crown:cloud:azure-aml-data"
+		step := "Managed network outbound isolation is not restricted to approved destinations on one or more Azure ML workspaces."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Managed network outbound access is unrestricted in %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Managed network outbound access is unrestricted in %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AML-MANAGED-NET",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Training datasets, models and credentials in Azure ML",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Managed network isolation is not set to AllowOnlyApprovedOutbound in %s.", names), svc),
+			BusinessRisk:    "Compromised notebooks or training jobs can exfiltrate datasets and secrets to arbitrary internet hosts.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Collection", "Credential Access"},
+			MITRETechniques: []string{"T1530", "T1552"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised ML job", Sublabel: "Unrestricted egress", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "ML outbound isolation missing", Sublabel: cloudNames(f, 2, "workspace", "workspaces"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Datasets and models in Azure ML", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1530", Label: "Stage training datasets inside managed compute", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1552", Label: "Send datasets or tokens to external endpoints", Evidence: fmt.Sprintf("Managed network isolation missing in %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"A malicious package, notebook cell or compromised job runs on Azure ML managed compute.",
+				"Because outbound egress is not limited to approved destinations, data leaves Azure directly.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Set managedNetwork.isolationMode to AllowOnlyApprovedOutbound on Azure ML workspaces", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.MachineLearningServices/workspaces/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 

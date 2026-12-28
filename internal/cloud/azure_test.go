@@ -2151,3 +2151,43 @@ func TestAzureWebCORSAndAIOutbound(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureSubnetNoNSGAndAMLManagedNetwork(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.network/virtualnetworks"] = strings.Join([]string{
+		`{"name":"vnet-good","group":"rg1","subscription":"s1","hasSubnets":true,"subnets":[{"id":"/sub/s1/subnets/app","name":"app","properties":{"networkSecurityGroup":{"id":"/nsg/app"}}},{"id":"/sub/s1/subnets/GatewaySubnet","name":"GatewaySubnet","properties":{}},{"id":"/sub/s1/subnets/AzureFirewallSubnet","properties":{}},{"id":"/sub/s1/subnets/AzureFirewallManagementSubnet","properties":{}},{"id":"/sub/s1/subnets/RouteServerSubnet","properties":{}}]}`,
+		`{"name":"vnet-bad","group":"rg1","subscription":"s1","hasSubnets":true,"subnets":[{"id":"/sub/s1/subnets/data","name":"data","properties":{}}]}`,
+		`{"name":"vnet-unknown","group":"rg1","subscription":"s1","hasSubnets":false,"subnets":[]}`,
+		`{"name":"vnet-empty","group":"rg1","subscription":"s1","hasSubnets":true,"subnets":[]}`,
+	}, ",")
+	f.rows["microsoft.machinelearningservices/workspaces"] = strings.Join([]string{
+		`{"name":"aml-good","group":"rg1","subscription":"s1","isolationMode":"AllowOnlyApprovedOutbound"}`,
+		`{"name":"aml-disabled","group":"rg1","subscription":"s1","isolationMode":"Disabled"}`,
+		`{"name":"aml-internet","group":"rg1","subscription":"s1","isolationMode":"AllowInternetOutbound"}`,
+		`{"name":"aml-unknown","group":"rg1","subscription":"s1"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, subnetNoNSG.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "vnet-bad" || !strings.Contains(got.Wrong[0].Note, "data") || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", subnetNoNSG.ID, got)
+	}
+	if got := result(t, snap, amlManagedNet.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", amlManagedNet.ID, got)
+	}
+
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.network/virtualnetworks"] = http.StatusForbidden
+	fFail.fails["microsoft.machinelearningservices/workspaces"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{subnetNoNSG.ID, amlManagedNet.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}

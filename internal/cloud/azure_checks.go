@@ -59,6 +59,9 @@ var (
 	nicNoNSG = Check{ID: "AZ-NETWORK-NO-NSG", Service: Azure, Area: "Network", Severity: "high", Title: "Public network interfaces sit behind a network security group", Problem: "A public network interface has no network security group",
 		Why: "Without a network security group on the interface or its subnet, every open port on the machine can be reached from the internet.",
 		Fix: "Attach a network security group to the network interface or its subnet and allow only required traffic.", Learn: "https://learn.microsoft.com/azure/virtual-network/network-security-groups-overview"}
+	subnetNoNSG = Check{ID: "AZ-SUBNET-NO-NSG", Service: Azure, Area: "Network", Severity: "high", Title: "Virtual network workload subnets attach a network security group", Problem: "Virtual network subnets have no network security group attached",
+		Why: "Without a subnet-level network security group, workloads deployed into the subnet lack default east-west and ingress traffic filtering.",
+		Fix: "Attach a network security group to each workload subnet (skipping platform-managed subnets such as GatewaySubnet, AzureFirewallSubnet and RouteServerSubnet).", Learn: "https://learn.microsoft.com/azure/virtual-network/network-security-groups-overview"}
 	appGatewayWAF = Check{ID: "AZ-APPGW-WAF", Service: Azure, Area: "Network", Severity: "high", Title: "Application Gateways run a Web Application Firewall in Prevention mode", Problem: "Application Gateways do not block attacks with a Web Application Firewall",
 		Why: "Without a Web Application Firewall in Prevention mode, common web attacks reach backend applications unfiltered.",
 		Fix: "Use a WAF_v2 Application Gateway with a linked WAF policy enabled in Prevention mode.", Learn: "https://learn.microsoft.com/azure/web-application-firewall/ag/ag-overview"}
@@ -247,6 +250,9 @@ var (
 	amlNetwork = Check{ID: "AZ-AML-NETWORK", Service: Azure, Area: "AI services", Severity: "medium", Title: "Machine Learning workspaces have no public address", Problem: "Machine Learning workspaces allow public network access",
 		Why: "Public workspace endpoints expose notebooks, models and training metadata to callers from anywhere on the internet.",
 		Fix: "Use private endpoints on the Machine Learning workspace, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/machine-learning/how-to-configure-private-link"}
+	amlManagedNet = Check{ID: "AZ-AML-MANAGED-NET", Service: Azure, Area: "AI services", Severity: "medium", Title: "Machine Learning workspaces restrict managed network outbound access", Problem: "Machine Learning workspaces do not restrict managed network outbound access to approved destinations",
+		Why: "Allowing unrestricted outbound internet access from managed compute lets compromised training jobs exfiltrate data or reach untrusted hosts.",
+		Fix: "Set managedNetwork.isolationMode to AllowOnlyApprovedOutbound on the Machine Learning workspace and define explicit outbound rules.", Learn: "https://learn.microsoft.com/azure/machine-learning/how-to-managed-network"}
 
 	adfNetwork = Check{ID: "AZ-ADF-NETWORK", Service: Azure, Area: "Data", Severity: "medium", Title: "Data Factories have no public address", Problem: "Data Factories allow public network access",
 		Why: "Public endpoints increase the attack surface around data pipelines and linked services.",

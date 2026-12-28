@@ -34,7 +34,7 @@ var azureAreas = []azureArea{
 	{"network interfaces", "resources | where type =~ 'microsoft.network/networkinterfaces' | project " + thisResource +
 		", nsg = tostring(properties.networkSecurityGroup.id), ipConfigs = properties.ipConfigurations"},
 	{"virtual networks", "resources | where type =~ 'microsoft.network/virtualnetworks' | project " + thisResource +
-		", subnets = properties.subnets"},
+		", subnets = properties.subnets, hasSubnets = isnotnull(properties.subnets)"},
 	{"application gateways", "resources | where type =~ 'microsoft.network/applicationgateways' | project " + thisResource +
 		", skuTier = tostring(properties.sku.tier), wafEnabled = properties.webApplicationFirewallConfiguration.enabled, wafMode = tostring(properties.webApplicationFirewallConfiguration.firewallMode), wafPolicy = tostring(properties.firewallPolicy.id), sslPolicyType = tostring(properties.sslPolicy.policyType), sslPolicyName = tostring(properties.sslPolicy.policyName), sslMinProtocol = tostring(properties.sslPolicy.minProtocolVersion)"},
 	{"WAF policies", "resources | where type =~ 'microsoft.network/applicationgatewaywebapplicationfirewallpolicies' | project " + thisResource +
@@ -108,7 +108,7 @@ var azureAreas = []azureArea{
 	{"Data Factories", "resources | where type =~ 'microsoft.datafactory/factories' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess)"},
 	{"Machine Learning workspaces", "resources | where type =~ 'microsoft.machinelearningservices/workspaces' | project " + thisResource +
-		", network = tostring(properties.publicNetworkAccess)"},
+		", network = tostring(properties.publicNetworkAccess), isolationMode = tostring(properties.managedNetwork.isolationMode)"},
 	{"Synapse workspaces", "resources | where type =~ 'microsoft.synapse/workspaces' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), entraOnly = properties.azureADOnlyAuthentication"},
 	{"SignalR services", "resources | where type =~ 'microsoft.signalrservice/signalr' | project " + thisResource +
@@ -250,6 +250,8 @@ type azureRow struct {
 	NSG                 string            `json:"nsg"`
 	IPConfigs           *[]azureIPConfig  `json:"ipConfigs"`
 	Subnets             []azureSubnet     `json:"subnets"`
+	HasSubnets          *bool             `json:"hasSubnets"`
+	IsolationMode       string            `json:"isolationMode"`
 	NonSSL              *bool             `json:"nonSSL"`
 	PrivateCluster      *bool             `json:"privateCluster"`
 	AuthRanges          []string          `json:"authRanges"`
@@ -293,11 +295,32 @@ type azureIPConfig struct {
 
 type azureSubnet struct {
 	ID         string `json:"id"`
+	Name       string `json:"name"`
 	Properties struct {
 		NetworkSecurityGroup struct {
 			ID string `json:"id"`
 		} `json:"networkSecurityGroup"`
 	} `json:"properties"`
+}
+
+func subnetLabel(sub azureSubnet) string {
+	if n := strings.TrimSpace(sub.Name); n != "" {
+		return n
+	}
+	id := strings.TrimRight(strings.TrimSpace(sub.ID), "/")
+	if idx := strings.LastIndex(id, "/"); idx >= 0 && idx+1 < len(id) {
+		return id[idx+1:]
+	}
+	return "unnamed"
+}
+
+func isPlatformManagedSubnet(sub azureSubnet) bool {
+	switch strings.ToLower(subnetLabel(sub)) {
+	case "gatewaysubnet", "azurefirewallsubnet", "azurefirewallmanagementsubnet", "routeserversubnet":
+		return true
+	default:
+		return false
+	}
 }
 
 type azureLogicTriggerAccess struct {
@@ -645,6 +668,27 @@ func (d *azureData) findings() []Finding {
 			}
 			if unknown {
 				return unsure, d.at(r, "Subnet could not be checked for a network security group")
+			}
+			return good, Resource{}
+		}),
+		look(subnetNoNSG, "virtual network", "virtual networks", func(r azureRow) (verdict, Resource) {
+			if len(r.Subnets) == 0 {
+				if r.HasSubnets != nil && *r.HasSubnets {
+					return good, Resource{}
+				}
+				return unsure, d.at(r, "Subnets were not returned")
+			}
+			var missing []string
+			for _, sub := range r.Subnets {
+				if isPlatformManagedSubnet(sub) {
+					continue
+				}
+				if strings.TrimSpace(sub.Properties.NetworkSecurityGroup.ID) == "" {
+					missing = append(missing, subnetLabel(sub))
+				}
+			}
+			if len(missing) > 0 {
+				return wrong, d.at(r, "Subnets without a network security group: "+strings.Join(missing, ", "))
 			}
 			return good, Resource{}
 		}),
@@ -1057,6 +1101,9 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(amlNetwork, "Machine Learning workspace", "Machine Learning workspaces", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
+		}),
+		look(amlManagedNet, "Machine Learning workspace", "Machine Learning workspaces", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.IsolationMode, []string{"AllowOnlyApprovedOutbound"}, []string{"Disabled", "AllowInternetOutbound"}, r)
 		}),
 		look(synapseNetwork, "Synapse workspace", "Synapse workspaces", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)

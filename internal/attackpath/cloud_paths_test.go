@@ -1114,6 +1114,41 @@ func TestAzureSQLFirewallAndDevOpsSecureFileAttackPaths(t *testing.T) {
 	}
 }
 
+func TestAzureSubnetNoNSGAndAMLManagedNetworkAttackPaths(t *testing.T) {
+	checkIDs := []string{"AZ-SUBNET-NO-NSG", "AZ-AML-MANAGED-NET"}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, id := range checkIDs {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: id}, Status: st})
+		}
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	for _, tc := range []struct {
+		id, problem, fix, target, wantID, wantEntry string
+	}{
+		{"AZ-SUBNET-NO-NSG", "Virtual network subnets have no network security group attached", "Attach NSG.", "vnet-01", "AP-CLOUD-AZURE-SUBNET-NO-NSG", "network"},
+		{"AZ-AML-MANAGED-NET", "Machine Learning workspaces do not restrict managed network outbound access", "Set AllowOnlyApprovedOutbound.", "aml-01", "AP-CLOUD-AZURE-AML-MANAGED-NET", "cloud_identity"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != "high" || p.EntryVector != tc.wantEntry {
+				t.Fatalf("%s: got sev=%s entry=%s, want high/%s", tc.id, p.Severity, p.EntryVector, tc.wantEntry)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", tc.id, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", tc.id, sim.After.TotalPaths)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+}
+
 func TestAzureBackupImmutableSQLMIVMLogsAndEventGridAttackPaths(t *testing.T) {
 	checkIDs := []string{"AZ-BACKUP-IMMUTABLE", "AZ-BACKUPVAULT-IMMUTABLE", "AZ-SQLMI-ENTRA", "AZ-VM-TRUSTED-LAUNCH", "AZ-LOGS-AUTH", "AZ-EVENTGRID-AUTH"}
 	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
