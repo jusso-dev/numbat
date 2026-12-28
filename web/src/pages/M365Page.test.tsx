@@ -1389,6 +1389,88 @@ describe('M365Page', () => {
     expect(screen.getByText(/Grant Policy\.Read\.All for Security Defaults\./)).toBeInTheDocument()
   })
 
+  it('shows hardened Global Administrator PIM policy settings', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, pim_role_policy: ok },
+      pim_role_policy: {
+        policy_found: true,
+        activation_mfa_required: true,
+        activation_approval_required: true,
+        activation_expiration_required: true,
+        activation_max_duration: 'PT8H',
+        activation_max_hours: 8,
+        active_admin_expiration_required: true,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /MFA on activation/ })).getByText('Required (Azure MFA)')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Approval on activation/ })).getByText('Required')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Maximum activation duration/ })).getByText('PT8H (8 hours)')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Expiration on active assignments/ })).getByText('Required')).not.toHaveClass('text-critical')
+  })
+
+  it('shows auth context claim when PIM activation MFA uses authentication context', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, pim_role_policy: ok },
+      pim_role_policy: {
+        policy_found: true,
+        activation_mfa_required: true,
+        activation_auth_context_claim: 'c1',
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /MFA on activation/ })).getByText('Required (auth context c1)')).not.toHaveClass('text-critical')
+  })
+
+  it('flags weak Global Administrator PIM policy settings', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, pim_role_policy: ok },
+      pim_role_policy: {
+        policy_found: true,
+        activation_mfa_required: false,
+        activation_approval_required: false,
+        activation_expiration_required: true,
+        activation_max_duration: 'PT12H',
+        activation_max_hours: 12,
+        active_admin_expiration_required: false,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /MFA on activation/ })).getByText('Not required')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Approval on activation/ })).getByText('Not required')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Maximum activation duration/ })).getByText('PT12H (12 hours)')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Expiration on active assignments/ })).getByText('Permanent allowed')).toHaveClass('text-critical')
+  })
+
+  it('shows Not reported when Global Administrator PIM policy is not found', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, pim_role_policy: ok },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /MFA on activation/ })).getByText('Not reported')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Approval on activation/ })).getByText('Not reported')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Maximum activation duration/ })).getByText('Not reported')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Expiration on active assignments/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
+
+  it('shows NotRead when pim_role_policy was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, pim_role_policy: { status: 'no_permission', detail: 'Grant RoleManagementPolicy.Read.Directory.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByText(/Grant RoleManagementPolicy\.Read\.Directory\./)).toBeInTheDocument()
+  })
+
   it('exports Microsoft 365 checks CSV from page actions', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:m365')
     URL.revokeObjectURL = vi.fn()

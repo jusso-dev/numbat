@@ -312,3 +312,68 @@ func TestSecurityDefaultsAttackPath(t *testing.T) {
 		})
 	}
 }
+
+func TestPIMRolePolicyAttackPath(t *testing.T) {
+	t.Run("MFA gap alone breaks with single fix", func(t *testing.T) {
+		snap := testM365PostureSnap([]string{m365.AreaPIMPolicy},
+			m365.M365Finding{CheckID: "M365-ENTRA-PIM-GA-MFA", Status: "fail", Remediation: "Require MFA on activation."},
+		)
+		res := Analyze(Input{M365: snap})
+		if !slices.Contains(res.Summary.LookedAt, "Microsoft 365") {
+			t.Errorf("expected LookedAt to contain Microsoft 365, got %v", res.Summary.LookedAt)
+		}
+		p := findPath(t, res, "AP-CLOUD-ENTRA-PIM-POLICY")
+		if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+			t.Fatalf("expected 1 proved remediation, got %+v", p.BreakTheChain)
+		}
+		if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+			t.Fatalf("expected 0 remaining paths, got %d", sim.After.TotalPaths)
+		}
+		if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+			t.Fatalf("KQL problems: %v", probs)
+		}
+		assertCloudPathInvariants(t, res)
+	})
+
+	t.Run("permanent assignment gap alone breaks with single fix", func(t *testing.T) {
+		snap := testM365PostureSnap([]string{m365.AreaPIMPolicy},
+			m365.M365Finding{CheckID: "M365-ENTRA-PIM-GA-NO-PERM", Status: "fail", Remediation: "Require active assignment expiry."},
+		)
+		res := Analyze(Input{M365: snap})
+		p := findPath(t, res, "AP-CLOUD-ENTRA-PIM-POLICY")
+		if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+			t.Fatalf("expected 1 proved remediation, got %+v", p.BreakTheChain)
+		}
+		if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+			t.Fatalf("expected 0 remaining paths, got %d", sim.After.TotalPaths)
+		}
+		assertCloudPathInvariants(t, res)
+	})
+
+	t.Run("combined gaps require both fixes", func(t *testing.T) {
+		snap := testM365PostureSnap([]string{m365.AreaPIMPolicy},
+			m365.M365Finding{CheckID: "M365-ENTRA-PIM-GA-MFA", Status: "fail", Remediation: "Require MFA."},
+			m365.M365Finding{CheckID: "M365-ENTRA-PIM-GA-NO-PERM", Status: "fail", Remediation: "Require expiry."},
+		)
+		res := Analyze(Input{M365: snap})
+		p := findPath(t, res, "AP-CLOUD-ENTRA-PIM-POLICY")
+		if len(p.BreakTheChain) != 2 || p.BreakTheChain[0].Breaks || p.BreakTheChain[1].Breaks {
+			t.Fatalf("expected 2 actions neither breaking alone, got %+v", p.BreakTheChain)
+		}
+		if simOne := Simulate(res, []string{p.BreakTheChain[0].ID}); simOne.After.TotalPaths != 1 {
+			t.Fatalf("expected 1 remaining path after one fix, got %d", simOne.After.TotalPaths)
+		}
+		if simBoth := Simulate(res, []string{p.BreakTheChain[0].ID, p.BreakTheChain[1].ID}); simBoth.After.TotalPaths != 0 {
+			t.Fatalf("expected 0 remaining paths after both fixes, got %d", simBoth.After.TotalPaths)
+		}
+	})
+
+	t.Run("uncovered or passing produces no path", func(t *testing.T) {
+		if res := Analyze(Input{M365: testM365PostureSnap([]string{}, m365.M365Finding{CheckID: "M365-ENTRA-PIM-GA-MFA", Status: "fail"})}); len(res.Paths) != 0 {
+			t.Fatalf("expected 0 paths when area unread, got %+v", res.Paths)
+		}
+		if res := Analyze(Input{M365: testM365PostureSnap([]string{m365.AreaPIMPolicy}, m365.M365Finding{CheckID: "M365-ENTRA-PIM-GA-MFA", Status: "pass"}, m365.M365Finding{CheckID: "M365-ENTRA-PIM-GA-NO-PERM", Status: "pass"})}); len(res.Paths) != 0 {
+			t.Fatalf("expected 0 paths when passing, got %+v", res.Paths)
+		}
+	})
+}

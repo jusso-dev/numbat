@@ -1043,6 +1043,10 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-INTUNE-JAILBROKEN":         "pass",
 		"M365-CA-TOKEN-PROTECTION":       "fail",
 		"M365-ENTRA-SECURITY-DEFAULTS":   "pass",
+		"M365-ENTRA-PIM-GA-MFA":          "pass",
+		"M365-ENTRA-PIM-GA-APPROVAL":     "pass",
+		"M365-ENTRA-PIM-GA-DURATION":     "pass",
+		"M365-ENTRA-PIM-GA-NO-PERM":      "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -1053,8 +1057,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 63 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 63", failed, total)
+	if failed != 19 || total != 67 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 67", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1757,6 +1761,95 @@ func TestSecurityDefaultsPolicyChecks(t *testing.T) {
 		}
 		if f := finding(snap, "M365-ENTRA-SECURITY-DEFAULTS"); f.Status != "not_assessed" {
 			t.Fatalf("expected not_assessed on 403, got %+v", f)
+		}
+	})
+}
+
+func TestPIMRolePolicyChecks(t *testing.T) {
+	const pimPath = graph1 + "policies/roleManagementPolicyAssignments"
+	wrap := func(rules string) string {
+		return `{"value":[{"roleDefinitionId":"` + globalAdminTemplateID + `","policy":{"rules":[` + rules + `]}}]}`
+	}
+	hardened := wrap(strings.Join([]string{
+		`{"id":"Enablement_EndUser_Assignment","enabledRules":["MultiFactorAuthentication","Justification"]}`,
+		`{"id":"Approval_EndUser_Assignment","setting":{"isApprovalRequired":true}}`,
+		`{"id":"Expiration_EndUser_Assignment","isExpirationRequired":true,"maximumDuration":"PT8H"}`,
+		`{"id":"Expiration_Admin_Assignment","isExpirationRequired":true}`,
+	}, ","))
+	authCtx := wrap(strings.Join([]string{
+		`{"id":"Enablement_EndUser_Assignment","enabledRules":["Justification"]}`,
+		`{"id":"AuthenticationContext_EndUser_Assignment","isEnabled":true,"claimValue":"c1"}`,
+		`{"id":"Approval_EndUser_Assignment","setting":{"isApprovalRequired":true}}`,
+		`{"id":"Expiration_EndUser_Assignment","isExpirationRequired":true,"maximumDuration":"PT4H"}`,
+		`{"id":"Expiration_Admin_Assignment","isExpirationRequired":true}`,
+	}, ","))
+	permissive := wrap(strings.Join([]string{
+		`{"id":"Enablement_EndUser_Assignment","enabledRules":["Justification"]}`,
+		`{"id":"Approval_EndUser_Assignment","setting":{"isApprovalRequired":false}}`,
+		`{"id":"Expiration_EndUser_Assignment","isExpirationRequired":true,"maximumDuration":"PT12H"}`,
+		`{"id":"Expiration_Admin_Assignment","isExpirationRequired":false}`,
+	}, ","))
+	noExpiry := wrap(`{"id":"Expiration_EndUser_Assignment","isExpirationRequired":false}`)
+	badDuration := wrap(`{"id":"Expiration_EndUser_Assignment","isExpirationRequired":true,"maximumDuration":"bad"}`)
+
+	t.Run("hardened policy passes all four checks", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{pimPath: hardened}, nil)
+		for _, id := range []string{"M365-ENTRA-PIM-GA-MFA", "M365-ENTRA-PIM-GA-APPROVAL", "M365-ENTRA-PIM-GA-DURATION", "M365-ENTRA-PIM-GA-NO-PERM"} {
+			if f := finding(snap, id); f.Status != "pass" {
+				t.Errorf("%s: got %s (%s), want pass", id, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("authentication context satisfies activation MFA", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{pimPath: authCtx}, nil)
+		f := finding(snap, "M365-ENTRA-PIM-GA-MFA")
+		if f.Status != "pass" || !strings.Contains(f.CurrentValue, "c1") {
+			t.Fatalf("expected pass mentioning c1, got %+v", f)
+		}
+	})
+
+	t.Run("permissive policy fails all four checks", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{pimPath: permissive}, nil)
+		for _, id := range []string{"M365-ENTRA-PIM-GA-MFA", "M365-ENTRA-PIM-GA-APPROVAL", "M365-ENTRA-PIM-GA-DURATION", "M365-ENTRA-PIM-GA-NO-PERM"} {
+			if f := finding(snap, id); f.Status != "fail" {
+				t.Errorf("%s: got %s (%s), want fail", id, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("non-expiring activation fails duration check", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{pimPath: noExpiry}, nil)
+		if f := finding(snap, "M365-ENTRA-PIM-GA-DURATION"); f.Status != "fail" {
+			t.Fatalf("expected fail, got %+v", f)
+		}
+	})
+
+	t.Run("unrecognised duration is not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{pimPath: badDuration}, nil)
+		if f := finding(snap, "M365-ENTRA-PIM-GA-DURATION"); f.Status != "not_assessed" {
+			t.Fatalf("expected not_assessed, got %+v", f)
+		}
+	})
+
+	t.Run("empty assignment list marks all four not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{pimPath: `{"value":[]}`}, nil)
+		for _, id := range []string{"M365-ENTRA-PIM-GA-MFA", "M365-ENTRA-PIM-GA-APPROVAL", "M365-ENTRA-PIM-GA-DURATION", "M365-ENTRA-PIM-GA-NO-PERM"} {
+			if f := finding(snap, id); f.Status != "not_assessed" {
+				t.Errorf("%s: got %s (%s), want not_assessed", id, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("403 returns no_permission and not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{pimPath: ""}, nil)
+		if st := snap.Coverage[AreaPIMPolicy]; st.Status != AreaNoPermission || !strings.Contains(st.Detail, "RoleManagement") {
+			t.Fatalf("unexpected coverage: %+v", st)
+		}
+		for _, id := range []string{"M365-ENTRA-PIM-GA-MFA", "M365-ENTRA-PIM-GA-APPROVAL", "M365-ENTRA-PIM-GA-DURATION", "M365-ENTRA-PIM-GA-NO-PERM"} {
+			if f := finding(snap, id); f.Status != "not_assessed" {
+				t.Errorf("%s on 403: got %+v", id, f)
+			}
 		}
 	})
 }

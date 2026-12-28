@@ -658,5 +658,79 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	fPIMMFA, hasPIMMFA := failingM365Finding(in.M365, m365.AreaPIMPolicy, "M365-ENTRA-PIM-GA-MFA")
+	fPIMNoPerm, hasPIMNoPerm := failingM365Finding(in.M365, m365.AreaPIMPolicy, "M365-ENTRA-PIM-GA-NO-PERM")
+	if hasPIMMFA || hasPIMNoPerm {
+		var title, likelihood, vulnLabel string
+		var steps []string
+		var actions []RemediationAction
+		switch {
+		case hasPIMMFA && hasPIMNoPerm:
+			title = "Global Administrator PIM policy skips MFA on activation and allows permanent active roles"
+			likelihood = fmt.Sprintf("Global Administrator PIM settings in %s neither enforce MFA on activation nor require active assignments to expire.", target)
+			vulnLabel = "Weak Global Administrator PIM policy"
+			steps = []string{
+				"An attacker takes over an eligible or administrative account in Microsoft Entra ID.",
+				"They activate Global Administrator without a fresh MFA challenge, or assign a permanent active Global Administrator role that never expires.",
+				"They retain full administrative control across Microsoft 365 and Entra ID.",
+			}
+			actions = append(actions,
+				m365Action(fPIMMFA, "Require MFA or authentication context on Global Administrator PIM activation", "m365_ca", "CIS M365 5.3 / E8-P5"),
+				m365Action(fPIMNoPerm, "Require expiration on active Global Administrator assignments in PIM", "m365_ca", "CIS M365 5.3 / E8-P5"),
+			)
+		case hasPIMMFA:
+			title = "Global Administrator PIM activation does not require MFA or authentication context"
+			likelihood = fmt.Sprintf("Eligible Global Administrators in %s can activate the role without an MFA or authentication context challenge.", target)
+			vulnLabel = "PIM activation skips MFA"
+			steps = []string{
+				"An attacker compromises a user session that is eligible for Global Administrator in PIM.",
+				"They activate the Global Administrator role without passing a fresh MFA or authentication context challenge.",
+				"They exercise full tenant administrative control across Microsoft 365 and Entra ID.",
+			}
+			actions = append(actions, m365Action(fPIMMFA, "Require MFA or authentication context on Global Administrator PIM activation", "m365_ca", "CIS M365 5.3 / E8-P5"))
+		default:
+			title = "Active Global Administrator assignments in PIM do not require expiration"
+			likelihood = fmt.Sprintf("Administrators in %s can assign permanent active Global Administrator roles in PIM.", target)
+			vulnLabel = "Permanent active Global Administrator allowed"
+			steps = []string{
+				"An attacker compromises an account able to manage Entra ID role assignments.",
+				"They grant a permanent active Global Administrator assignment that never expires automatically.",
+				"They maintain lasting administrative control across Microsoft 365 and Entra ID.",
+			}
+			actions = append(actions, m365Action(fPIMNoPerm, "Require expiration on active Global Administrator assignments in PIM", "m365_ca", "CIS M365 5.3 / E8-P5"))
+		}
+		score := 88
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:pim-policy"
+		vulnID := "vuln:m365:pim-policy"
+		crownID := "crown:m365:pim-policy-tenant"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-PIM-POLICY",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 and Entra ID",
+			Likelihood:      likelihood,
+			BusinessRisk:    "Weak PIM guardrails let an attacker gain or keep Global Administrator rights without fresh verification or automatic expiry.",
+			BlastRadius:     len(actions),
+			MITRETactics:    []string{"Privilege Escalation", "Persistence"},
+			MITRETechniques: []string{"T1078.004", "T1098"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised privileged session", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: vulnLabel, Sublabel: "Microsoft Entra PIM", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 and Entra ID", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Activate or assign Global Administrator", Evidence: vulnLabel, Exploitability: 0.89},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Exercise persistent Global Administrator control", Evidence: fmt.Sprintf("Global Administrator PIM policy weaknesses found in %s", target), Exploitability: 0.90},
+			},
+			Steps:         steps,
+			BreakTheChain: actions,
+			DefenderKQL:   "AuditLogs\n| where TimeGenerated > ago(30d)\n| where OperationName has_any (\"Add member to role completed (PIM activation)\", \"Add member to role\", \"Add eligible member to role\", \"Update role setting\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result",
+		})
+	}
+
 	return paths
 }

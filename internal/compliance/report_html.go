@@ -55,6 +55,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"entraPolicySummary":        entraPolicySummary,
 	"adminConsentSummary":       adminConsentSummary,
 	"securityDefaultsSummary":   securityDefaultsSummary,
+	"pimPolicySummary":          pimPolicySummary,
 	"appManagementSummary":      appManagementSummary,
 	"appCertificateSummary":     appCertificateSummary,
 	"deviceRegistrationSummary": deviceRegistrationSummary,
@@ -265,6 +266,50 @@ func securityDefaultsSummary(s *m365.Snapshot) string {
 		return "disabled (Conditional Access active)"
 	}
 	return "disabled with no active Conditional Access policies"
+}
+
+func pimPolicySummary(p m365.PIMRolePolicySummary) string {
+	if !p.PolicyFound {
+		return notReported
+	}
+	mfa := notReported
+	if p.ActivationMFARequired != nil {
+		if *p.ActivationMFARequired {
+			mfa = "required"
+			if p.ActivationAuthContextClaim != "" {
+				mfa = "required (auth context " + p.ActivationAuthContextClaim + ")"
+			}
+		} else {
+			mfa = "not required"
+		}
+	}
+	approval := notReported
+	if p.ActivationApprovalRequired != nil {
+		if *p.ActivationApprovalRequired {
+			approval = "required"
+		} else {
+			approval = "not required"
+		}
+	}
+	duration := notReported
+	if p.ActivationExpirationRequired != nil {
+		if !*p.ActivationExpirationRequired {
+			duration = "no expiration required"
+		} else if p.ActivationDurationUnclear || p.ActivationMaxHours <= 0 {
+			duration = "unclear"
+		} else {
+			duration = p.ActivationMaxDuration
+		}
+	}
+	activeExpiry := notReported
+	if p.ActiveAdminExpirationRequired != nil {
+		if *p.ActiveAdminExpirationRequired {
+			activeExpiry = "required"
+		} else {
+			activeExpiry = "permanent allowed"
+		}
+	}
+	return fmt.Sprintf("Activation MFA: %s. Approval: %s. Max duration: %s. Active assignment expiry: %s.", mfa, approval, duration, activeExpiry)
 }
 
 func appManagementSummary(a m365.AppManagementSummary) string {

@@ -144,7 +144,7 @@ func (in *Input) lookedAt() []string {
 	if n := len(store.Reported(in.Devices)); n > 0 {
 		out = append(out, countOf(n, "endpoint", "endpoints"))
 	}
-	if in.M365.Covers(m365.AreaConditionalAccess) || in.M365.Covers(m365.AreaSecurityDefaults) || in.M365.Covers(m365.AreaPrivilegedRoles) || in.M365.Covers(m365.AreaMFA) || in.M365.Covers(m365.AreaEntraPolicies) || in.M365.Covers(m365.AreaSharePoint) || in.M365.Covers(m365.AreaCrossTenant) || in.M365.Covers(m365.AreaIntune) || in.M365.Covers(m365.AreaDeviceRegistration) || in.M365.Covers(m365.AreaAppCredentials) {
+	if in.M365.Covers(m365.AreaConditionalAccess) || in.M365.Covers(m365.AreaSecurityDefaults) || in.M365.Covers(m365.AreaPrivilegedRoles) || in.M365.Covers(m365.AreaPIMPolicy) || in.M365.Covers(m365.AreaMFA) || in.M365.Covers(m365.AreaEntraPolicies) || in.M365.Covers(m365.AreaSharePoint) || in.M365.Covers(m365.AreaCrossTenant) || in.M365.Covers(m365.AreaIntune) || in.M365.Covers(m365.AreaDeviceRegistration) || in.M365.Covers(m365.AreaAppCredentials) {
 		out = append(out, "Microsoft 365")
 	}
 	for _, svc := range in.Cloud {

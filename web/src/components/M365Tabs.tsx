@@ -248,6 +248,32 @@ function renderAppManagementPolicy(am: M365Snapshot['app_management']): ReactNod
   return <span className={bad}>Enabled without secret restrictions</span>
 }
 
+function renderPIMActivationMFA(p: M365Snapshot['pim_role_policy']): ReactNode {
+  if (!p?.policy_found || p.activation_mfa_required == null) return notReported
+  if (p.activation_mfa_required) {
+    return p.activation_auth_context_claim ? `Required (auth context ${p.activation_auth_context_claim})` : 'Required (Azure MFA)'
+  }
+  return <span className={bad}>Not required</span>
+}
+
+function renderPIMApproval(p: M365Snapshot['pim_role_policy']): ReactNode {
+  if (!p?.policy_found || p.activation_approval_required == null) return notReported
+  return p.activation_approval_required ? 'Required' : <span className={bad}>Not required</span>
+}
+
+function renderPIMDuration(p: M365Snapshot['pim_role_policy']): ReactNode {
+  if (!p?.policy_found || p.activation_expiration_required == null) return notReported
+  if (!p.activation_expiration_required) return <span className={bad}>No expiration required</span>
+  if (p.activation_duration_unclear || !p.activation_max_hours) return <span className={warn}>Unclear</span>
+  const label = `${p.activation_max_duration || plural(p.activation_max_hours, 'hour')}${p.activation_max_duration ? ` (${plural(p.activation_max_hours, 'hour')})` : ''}`
+  return p.activation_max_hours > 8 ? <span className={bad}>{label}</span> : label
+}
+
+function renderPIMActiveExpiry(p: M365Snapshot['pim_role_policy']): ReactNode {
+  if (!p?.policy_found || p.active_admin_expiration_required == null) return notReported
+  return p.active_admin_expiration_required ? 'Required' : <span className={bad}>Permanent allowed</span>
+}
+
 function renderSecurityDefaults(sd: M365Snapshot['security_defaults'], caCovered: boolean, caEnabledCount: number | undefined): ReactNode {
   if (sd?.is_enabled == null) {
     return notReported
@@ -702,6 +728,32 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Guest invitations</td>
                   <td data-label="Current state">{renderAllowInvitesFrom(entraPolicy?.allow_invites_from)}</td>
+                </tr>
+              </Table>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Global Administrator PIM policy</h4>
+            {!isCovered(snap.coverage, 'pim_role_policy') ? (
+              <NotRead coverage={snap.coverage} area="pim_role_policy" />
+            ) : (
+              <Table head={['Setting', 'Current state']}>
+                <tr>
+                  <td className="text-ink">MFA on activation</td>
+                  <td data-label="Current state">{renderPIMActivationMFA(snap.pim_role_policy)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Approval on activation</td>
+                  <td data-label="Current state">{renderPIMApproval(snap.pim_role_policy)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Maximum activation duration</td>
+                  <td data-label="Current state">{renderPIMDuration(snap.pim_role_policy)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Expiration on active assignments</td>
+                  <td data-label="Current state">{renderPIMActiveExpiry(snap.pim_role_policy)}</td>
                 </tr>
               </Table>
             )}

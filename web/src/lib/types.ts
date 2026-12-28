@@ -542,6 +542,7 @@ export type M365Area =
   | 'security_defaults'
   | 'mfa_registration'
   | 'privileged_roles'
+  | 'pim_role_policy'
   | 'entra_policies'
   | 'admin_consent_policy'
   | 'app_management_policy'
@@ -686,6 +687,17 @@ export interface M365Snapshot {
     permission_grant_policies_known?: boolean
     allow_invites_from?: string
     guest_user_role_id?: string
+  }
+  pim_role_policy?: {
+    policy_found?: boolean
+    activation_mfa_required?: boolean
+    activation_auth_context_claim?: string
+    activation_approval_required?: boolean
+    activation_expiration_required?: boolean
+    activation_max_duration?: string
+    activation_max_hours?: number
+    activation_duration_unclear?: boolean
+    active_admin_expiration_required?: boolean
   }
   security_defaults?: {
     is_enabled?: boolean

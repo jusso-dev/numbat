@@ -635,6 +635,7 @@ func buildDemoSnapshot() *Snapshot {
 	ctAllUsers := true
 	ctTrustOff := false
 	secDefaultsOff := false
+	pimOn := true
 	snap := &Snapshot{
 		TenantID:           "7a8c91d4-3f2b-4c6e-9a10-550e8400e29b",
 		TenantName:         "Southern Cross Civic Services",
@@ -740,6 +741,15 @@ func buildDemoSnapshot() *Snapshot {
 			PermissionGrantPoliciesAssigned:           []string{legacyUserConsentPolicy},
 			AllowInvitesFrom:                          "adminsAndGuestInviters",
 			GuestUserRoleID:                           guestRoleRestrictedID,
+		},
+		PIMPolicy: PIMRolePolicySummary{
+			PolicyFound:                   true,
+			ActivationMFARequired:         &pimOn,
+			ActivationApprovalRequired:    &pimOn,
+			ActivationExpirationRequired:  &pimOn,
+			ActivationMaxDuration:         "PT8H",
+			ActivationMaxHours:            8,
+			ActiveAdminExpirationRequired: &pimOn,
 		},
 		SecurityDefaults: SecurityDefaultsSummary{IsEnabled: &secDefaultsOff},
 		AdminConsent: AdminConsentSummary{

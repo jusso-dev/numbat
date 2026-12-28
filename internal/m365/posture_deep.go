@@ -29,6 +29,7 @@ const (
 	appSecretMaxLifetimeDays = 365
 	appCertMaxAgeDays        = 365
 	appCertMaxLifetimeDays   = 365
+	pimMaxActivationHours    = 8
 	spoIdleSignOutMaxSeconds = 10800
 	intuneStaleMaxAge        = 30 * 24 * time.Hour
 )
@@ -47,6 +48,19 @@ type EntraPolicySummary struct {
 	PermissionGrantPoliciesKnown              bool     `json:"permission_grant_policies_known,omitempty"`
 	AllowInvitesFrom                          string   `json:"allow_invites_from,omitempty"`
 	GuestUserRoleID                           string   `json:"guest_user_role_id,omitempty"`
+}
+
+// PIMRolePolicySummary holds Global Administrator PIM role management policy rules.
+type PIMRolePolicySummary struct {
+	PolicyFound                   bool   `json:"policy_found,omitempty"`
+	ActivationMFARequired         *bool  `json:"activation_mfa_required,omitempty"`
+	ActivationAuthContextClaim    string `json:"activation_auth_context_claim,omitempty"`
+	ActivationApprovalRequired    *bool  `json:"activation_approval_required,omitempty"`
+	ActivationExpirationRequired  *bool  `json:"activation_expiration_required,omitempty"`
+	ActivationMaxDuration         string `json:"activation_max_duration,omitempty"`
+	ActivationMaxHours            int    `json:"activation_max_hours,omitempty"`
+	ActivationDurationUnclear     bool   `json:"activation_duration_unclear,omitempty"`
+	ActiveAdminExpirationRequired *bool  `json:"active_admin_expiration_required,omitempty"`
 }
 
 // SecurityDefaultsSummary holds the tenant-wide Entra ID Security Defaults enforcement policy.
@@ -315,6 +329,84 @@ func (g graph) adminConsentRequestPolicy(ctx context.Context, snap *Snapshot) er
 		}
 	}
 	snap.AdminConsent = sum
+	return nil
+}
+
+func (g graph) pimRolePolicy(ctx context.Context, snap *Snapshot) error {
+	var resp struct {
+		Value []struct {
+			RoleDefinitionID string `json:"roleDefinitionId"`
+			Policy           *struct {
+				Rules []struct {
+					ID                   string   `json:"id"`
+					EnabledRules         []string `json:"enabledRules"`
+					IsEnabled            *bool    `json:"isEnabled"`
+					ClaimValue           string   `json:"claimValue"`
+					IsExpirationRequired *bool    `json:"isExpirationRequired"`
+					MaximumDuration      string   `json:"maximumDuration"`
+					Setting              *struct {
+						IsApprovalRequired *bool `json:"isApprovalRequired"`
+					} `json:"setting"`
+				} `json:"rules"`
+			} `json:"policy"`
+		} `json:"value"`
+	}
+	const path = "/v1.0/policies/roleManagementPolicyAssignments?$filter=scopeId%20eq%20'/'%20and%20scopeType%20eq%20'DirectoryRole'%20and%20roleDefinitionId%20eq%20'" + globalAdminTemplateID + "'&$expand=policy($expand=rules)"
+	if err := g.get(ctx, path, &resp); err != nil {
+		return err
+	}
+	var sum PIMRolePolicySummary
+	for _, a := range resp.Value {
+		if !strings.EqualFold(strings.TrimSpace(a.RoleDefinitionID), globalAdminTemplateID) || a.Policy == nil || len(a.Policy.Rules) == 0 {
+			continue
+		}
+		sum.PolicyFound = true
+		sawEnablement, hasMFA := false, false
+		sawAuthCtx, hasAuthCtx := false, false
+		for _, r := range a.Policy.Rules {
+			switch strings.TrimSpace(r.ID) {
+			case "Enablement_EndUser_Assignment":
+				sawEnablement = true
+				if slices.ContainsFunc(r.EnabledRules, func(v string) bool { return strings.EqualFold(strings.TrimSpace(v), "MultiFactorAuthentication") }) {
+					hasMFA = true
+				}
+			case "AuthenticationContext_EndUser_Assignment":
+				sawAuthCtx = true
+				if r.IsEnabled != nil && *r.IsEnabled && strings.TrimSpace(r.ClaimValue) != "" {
+					hasAuthCtx = true
+					sum.ActivationAuthContextClaim = strings.TrimSpace(r.ClaimValue)
+				}
+			case "Approval_EndUser_Assignment":
+				if r.Setting != nil && r.Setting.IsApprovalRequired != nil {
+					sum.ActivationApprovalRequired = r.Setting.IsApprovalRequired
+				}
+			case "Expiration_EndUser_Assignment":
+				if r.IsExpirationRequired != nil {
+					sum.ActivationExpirationRequired = r.IsExpirationRequired
+					if *r.IsExpirationRequired {
+						days, ok := parseISO8601DurationDays(r.MaximumDuration)
+						hours := int(math.Ceil(days*24 - 1e-9))
+						if !ok || hours <= 0 {
+							sum.ActivationDurationUnclear = true
+						} else {
+							sum.ActivationMaxDuration = strings.TrimSpace(r.MaximumDuration)
+							sum.ActivationMaxHours = hours
+						}
+					}
+				}
+			case "Expiration_Admin_Assignment":
+				if r.IsExpirationRequired != nil {
+					sum.ActiveAdminExpirationRequired = r.IsExpirationRequired
+				}
+			}
+		}
+		if sawEnablement || sawAuthCtx {
+			req := hasMFA || hasAuthCtx
+			sum.ActivationMFARequired = &req
+		}
+		break
+	}
+	snap.PIMPolicy = sum
 	return nil
 }
 
@@ -2199,6 +2291,105 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaSecurityDefaults, "pass", fmt.Sprintf("Security Defaults is disabled because %s active.", countOf(s.ConditionalAccess.EnabledCount, "Conditional Access policy is", "Conditional Access policies are")), secDefaults)
 	default:
 		addWithState(AreaSecurityDefaults, "fail", "Security Defaults is disabled and no Conditional Access policy is enabled, leaving the tenant without baseline MFA or legacy authentication enforcement.", secDefaults)
+	}
+
+	pimMFA := M365Finding{
+		CheckID:     "M365-ENTRA-PIM-GA-MFA",
+		Domain:      "Entra ID",
+		Severity:    "critical",
+		Title:       "Require MFA or authentication context on Global Administrator PIM activation",
+		Remediation: "In Microsoft Entra PIM role settings for Global Administrator, require Azure MFA or a Conditional Access authentication context on activation.",
+		Frameworks:  []string{"CIS M365 5.3", "Essential Eight: restrict administrative privileges"},
+	}
+	switch {
+	case s.Coverage[AreaPIMPolicy].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaPIMPolicy, pimMFA))
+	case !s.PIMPolicy.PolicyFound || s.PIMPolicy.ActivationMFARequired == nil:
+		pimMFA.Status = "not_assessed"
+		pimMFA.CurrentValue = "Microsoft Graph did not return Global Administrator PIM activation MFA settings."
+		pimMFA.Remediation = "Grant RoleManagement.Read.Directory or RoleManagementPolicy.Read.Directory and sync again."
+		findings = append(findings, pimMFA)
+	case *s.PIMPolicy.ActivationMFARequired:
+		if s.PIMPolicy.ActivationAuthContextClaim != "" {
+			addWithState(AreaPIMPolicy, "pass", fmt.Sprintf("Global Administrator PIM activation enforces Conditional Access authentication context %s.", s.PIMPolicy.ActivationAuthContextClaim), pimMFA)
+		} else {
+			addWithState(AreaPIMPolicy, "pass", "Global Administrator PIM activation requires Azure MFA.", pimMFA)
+		}
+	default:
+		addWithState(AreaPIMPolicy, "fail", "Global Administrator PIM activation does not require Azure MFA or a Conditional Access authentication context.", pimMFA)
+	}
+
+	pimApproval := M365Finding{
+		CheckID:     "M365-ENTRA-PIM-GA-APPROVAL",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Require approval for Global Administrator PIM activation",
+		Remediation: "In Microsoft Entra PIM role settings for Global Administrator, turn on Require approval to activate and assign designated approvers.",
+		Frameworks:  []string{"CIS M365 5.3", "Essential Eight: restrict administrative privileges"},
+	}
+	switch {
+	case s.Coverage[AreaPIMPolicy].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaPIMPolicy, pimApproval))
+	case !s.PIMPolicy.PolicyFound || s.PIMPolicy.ActivationApprovalRequired == nil:
+		pimApproval.Status = "not_assessed"
+		pimApproval.CurrentValue = "Microsoft Graph did not return Global Administrator PIM activation approval settings."
+		pimApproval.Remediation = "Grant RoleManagement.Read.Directory or RoleManagementPolicy.Read.Directory and sync again."
+		findings = append(findings, pimApproval)
+	case *s.PIMPolicy.ActivationApprovalRequired:
+		addWithState(AreaPIMPolicy, "pass", "Global Administrator PIM activation requires approval.", pimApproval)
+	default:
+		addWithState(AreaPIMPolicy, "fail", "Global Administrator PIM activation does not require approval.", pimApproval)
+	}
+
+	pimDuration := M365Finding{
+		CheckID:     "M365-ENTRA-PIM-GA-DURATION",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       fmt.Sprintf("Limit Global Administrator PIM activation duration to %d hours or less", pimMaxActivationHours),
+		Remediation: fmt.Sprintf("In Microsoft Entra PIM role settings for Global Administrator, require expiration and cap maximum activation duration at %d hours or less.", pimMaxActivationHours),
+		Frameworks:  []string{"CIS M365 5.3", "Essential Eight: restrict administrative privileges"},
+	}
+	switch {
+	case s.Coverage[AreaPIMPolicy].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaPIMPolicy, pimDuration))
+	case !s.PIMPolicy.PolicyFound || s.PIMPolicy.ActivationExpirationRequired == nil:
+		pimDuration.Status = "not_assessed"
+		pimDuration.CurrentValue = "Microsoft Graph did not return Global Administrator PIM activation expiration settings."
+		pimDuration.Remediation = "Grant RoleManagement.Read.Directory or RoleManagementPolicy.Read.Directory and sync again."
+		findings = append(findings, pimDuration)
+	case !*s.PIMPolicy.ActivationExpirationRequired:
+		addWithState(AreaPIMPolicy, "fail", "Global Administrator PIM activations do not require expiration.", pimDuration)
+	case s.PIMPolicy.ActivationDurationUnclear || s.PIMPolicy.ActivationMaxHours <= 0:
+		pimDuration.Status = "not_assessed"
+		pimDuration.CurrentValue = "Microsoft Graph returned an unrecognised Global Administrator PIM activation duration."
+		pimDuration.Remediation = "Review the maximum activation duration in Microsoft Entra PIM and sync again."
+		findings = append(findings, pimDuration)
+	case s.PIMPolicy.ActivationMaxHours <= pimMaxActivationHours:
+		addWithState(AreaPIMPolicy, "pass", fmt.Sprintf("Global Administrator PIM activation is capped at %s (%s).", s.PIMPolicy.ActivationMaxDuration, countOf(s.PIMPolicy.ActivationMaxHours, "hour", "hours")), pimDuration)
+	default:
+		addWithState(AreaPIMPolicy, "fail", fmt.Sprintf("Global Administrator PIM activation allows %s (%s), above the %d-hour limit.", s.PIMPolicy.ActivationMaxDuration, countOf(s.PIMPolicy.ActivationMaxHours, "hour", "hours"), pimMaxActivationHours), pimDuration)
+	}
+
+	pimNoPerm := M365Finding{
+		CheckID:     "M365-ENTRA-PIM-GA-NO-PERM",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Require expiration on active Global Administrator assignments in PIM",
+		Remediation: "In Microsoft Entra PIM role settings for Global Administrator, disable permanent active assignments so active grants must expire.",
+		Frameworks:  []string{"CIS M365 5.3", "Essential Eight: restrict administrative privileges"},
+	}
+	switch {
+	case s.Coverage[AreaPIMPolicy].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaPIMPolicy, pimNoPerm))
+	case !s.PIMPolicy.PolicyFound || s.PIMPolicy.ActiveAdminExpirationRequired == nil:
+		pimNoPerm.Status = "not_assessed"
+		pimNoPerm.CurrentValue = "Microsoft Graph did not return Global Administrator active assignment expiration settings."
+		pimNoPerm.Remediation = "Grant RoleManagement.Read.Directory or RoleManagementPolicy.Read.Directory and sync again."
+		findings = append(findings, pimNoPerm)
+	case *s.PIMPolicy.ActiveAdminExpirationRequired:
+		addWithState(AreaPIMPolicy, "pass", "Active Global Administrator assignments in PIM require expiration.", pimNoPerm)
+	default:
+		addWithState(AreaPIMPolicy, "fail", "Active Global Administrator assignments in PIM can be made permanent without expiring.", pimNoPerm)
 	}
 
 	return findings
