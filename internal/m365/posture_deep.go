@@ -210,13 +210,17 @@ type SharePointSummary struct {
 	SharingBlockedDomainsCount     int    `json:"sharing_blocked_domains_count,omitempty"`
 }
 
-// CrossTenantSummary holds the default Entra ID cross-tenant inbound B2B collaboration, direct connect and inbound trust settings.
+// CrossTenantSummary holds the default Entra ID cross-tenant inbound and outbound B2B collaboration, direct connect and inbound trust settings.
 type CrossTenantSummary struct {
 	IsServiceDefault                    *bool  `json:"is_service_default,omitempty"`
 	B2BInboundUsersAccessType           string `json:"b2b_inbound_users_access_type,omitempty"`
 	B2BInboundAllUsersTarget            *bool  `json:"b2b_inbound_all_users_target,omitempty"`
 	B2BDirectInboundUsersAccessType     string `json:"b2b_direct_inbound_users_access_type,omitempty"`
 	B2BDirectInboundAllUsersTarget      *bool  `json:"b2b_direct_inbound_all_users_target,omitempty"`
+	B2BOutboundUsersAccessType          string `json:"b2b_outbound_users_access_type,omitempty"`
+	B2BOutboundAllUsersTarget           *bool  `json:"b2b_outbound_all_users_target,omitempty"`
+	B2BDirectOutboundUsersAccessType    string `json:"b2b_direct_outbound_users_access_type,omitempty"`
+	B2BDirectOutboundAllUsersTarget     *bool  `json:"b2b_direct_outbound_all_users_target,omitempty"`
 	InboundTrustMFAAccepted             *bool  `json:"inbound_trust_mfa_accepted,omitempty"`
 	InboundTrustCompliantDeviceAccepted *bool  `json:"inbound_trust_compliant_device_accepted,omitempty"`
 	InboundTrustHybridDeviceAccepted    *bool  `json:"inbound_trust_hybrid_device_accepted,omitempty"`
@@ -253,10 +257,12 @@ func parseCrossTenantUsersAndGroups(setting *crossTenantB2BSetting) (accessType 
 
 func (g graph) crossTenantAccessDefault(ctx context.Context, snap *Snapshot) error {
 	var resp struct {
-		IsServiceDefault        *bool                  `json:"isServiceDefault"`
-		B2BCollaborationInbound *crossTenantB2BSetting `json:"b2bCollaborationInbound"`
-		B2BDirectConnectInbound *crossTenantB2BSetting `json:"b2bDirectConnectInbound"`
-		InboundTrust            *struct {
+		IsServiceDefault         *bool                  `json:"isServiceDefault"`
+		B2BCollaborationInbound  *crossTenantB2BSetting `json:"b2bCollaborationInbound"`
+		B2BDirectConnectInbound  *crossTenantB2BSetting `json:"b2bDirectConnectInbound"`
+		B2BCollaborationOutbound *crossTenantB2BSetting `json:"b2bCollaborationOutbound"`
+		B2BDirectConnectOutbound *crossTenantB2BSetting `json:"b2bDirectConnectOutbound"`
+		InboundTrust             *struct {
 			IsMFAAccepted                       *bool `json:"isMfaAccepted"`
 			IsCompliantDeviceAccepted           *bool `json:"isCompliantDeviceAccepted"`
 			IsHybridAzureADJoinedDeviceAccepted *bool `json:"isHybridAzureADJoinedDeviceAccepted"`
@@ -268,6 +274,8 @@ func (g graph) crossTenantAccessDefault(ctx context.Context, snap *Snapshot) err
 	sum := CrossTenantSummary{IsServiceDefault: resp.IsServiceDefault}
 	sum.B2BInboundUsersAccessType, sum.B2BInboundAllUsersTarget = parseCrossTenantUsersAndGroups(resp.B2BCollaborationInbound)
 	sum.B2BDirectInboundUsersAccessType, sum.B2BDirectInboundAllUsersTarget = parseCrossTenantUsersAndGroups(resp.B2BDirectConnectInbound)
+	sum.B2BOutboundUsersAccessType, sum.B2BOutboundAllUsersTarget = parseCrossTenantUsersAndGroups(resp.B2BCollaborationOutbound)
+	sum.B2BDirectOutboundUsersAccessType, sum.B2BDirectOutboundAllUsersTarget = parseCrossTenantUsersAndGroups(resp.B2BDirectConnectOutbound)
 	if resp.InboundTrust != nil {
 		sum.InboundTrustMFAAccepted = resp.InboundTrust.IsMFAAccepted
 		sum.InboundTrustCompliantDeviceAccepted = resp.InboundTrust.IsCompliantDeviceAccepted
@@ -3593,6 +3601,54 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		crossTenantDirect.CurrentValue = "Microsoft Graph did not return a clear tenant-wide default inbound B2B direct connect policy."
 		crossTenantDirect.Remediation = "Verify the app has Policy.Read.All with admin consent and review Cross-tenant access default settings in Entra ID, then sync again."
 		findings = append(findings, crossTenantDirect)
+	}
+
+	crossTenantOutbound := M365Finding{
+		CheckID:     "M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Block default outbound B2B collaboration to unlisted external organisations",
+		Remediation: "In Entra ID under External Identities > Cross-tenant access settings > Default settings, block outbound B2B collaboration access for all users and approve partner organisations individually.",
+		Frameworks:  []string{"CIS M365 5.1.6"},
+	}
+	switch {
+	case s.Coverage[AreaCrossTenant].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaCrossTenant, crossTenantOutbound))
+	case s.CrossTenant.B2BOutboundUsersAccessType == "" && s.CrossTenant.IsServiceDefault != nil && *s.CrossTenant.IsServiceDefault:
+		addWithState(AreaCrossTenant, "fail", "Cross-tenant access uses the Microsoft service default, which allows outbound B2B collaboration to all external organisations.", crossTenantOutbound)
+	case strings.EqualFold(s.CrossTenant.B2BOutboundUsersAccessType, "blocked") && s.CrossTenant.B2BOutboundAllUsersTarget != nil && *s.CrossTenant.B2BOutboundAllUsersTarget:
+		addWithState(AreaCrossTenant, "pass", "Default cross-tenant access blocks outbound B2B collaboration to unlisted external organisations.", crossTenantOutbound)
+	case strings.EqualFold(s.CrossTenant.B2BOutboundUsersAccessType, "allowed") && s.CrossTenant.B2BOutboundAllUsersTarget != nil && *s.CrossTenant.B2BOutboundAllUsersTarget:
+		addWithState(AreaCrossTenant, "fail", "Default cross-tenant access allows outbound B2B collaboration to all external organisations.", crossTenantOutbound)
+	default:
+		crossTenantOutbound.Status = "not_assessed"
+		crossTenantOutbound.CurrentValue = "Microsoft Graph did not return a clear tenant-wide default outbound B2B collaboration policy."
+		crossTenantOutbound.Remediation = "Verify the app has Policy.Read.All with admin consent and review Cross-tenant access default settings in Entra ID, then sync again."
+		findings = append(findings, crossTenantOutbound)
+	}
+
+	crossTenantDirectOutbound := M365Finding{
+		CheckID:     "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Block default outbound B2B direct connect to unlisted external organisations",
+		Remediation: "In Entra ID under External Identities > Cross-tenant access settings > Default settings, block outbound B2B direct connect access for all users and approve partner organisations individually.",
+		Frameworks:  []string{"CIS M365 5.1.6"},
+	}
+	switch {
+	case s.Coverage[AreaCrossTenant].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaCrossTenant, crossTenantDirectOutbound))
+	case s.CrossTenant.B2BDirectOutboundUsersAccessType == "" && s.CrossTenant.IsServiceDefault != nil && *s.CrossTenant.IsServiceDefault:
+		addWithState(AreaCrossTenant, "pass", "Cross-tenant access uses the Microsoft service default, which blocks outbound B2B direct connect to external organisations.", crossTenantDirectOutbound)
+	case strings.EqualFold(s.CrossTenant.B2BDirectOutboundUsersAccessType, "blocked") && s.CrossTenant.B2BDirectOutboundAllUsersTarget != nil && *s.CrossTenant.B2BDirectOutboundAllUsersTarget:
+		addWithState(AreaCrossTenant, "pass", "Default cross-tenant access blocks outbound B2B direct connect to unlisted external organisations.", crossTenantDirectOutbound)
+	case strings.EqualFold(s.CrossTenant.B2BDirectOutboundUsersAccessType, "allowed") && s.CrossTenant.B2BDirectOutboundAllUsersTarget != nil && *s.CrossTenant.B2BDirectOutboundAllUsersTarget:
+		addWithState(AreaCrossTenant, "fail", "Default cross-tenant access allows outbound B2B direct connect to all external organisations.", crossTenantDirectOutbound)
+	default:
+		crossTenantDirectOutbound.Status = "not_assessed"
+		crossTenantDirectOutbound.CurrentValue = "Microsoft Graph did not return a clear tenant-wide default outbound B2B direct connect policy."
+		crossTenantDirectOutbound.Remediation = "Verify the app has Policy.Read.All with admin consent and review Cross-tenant access default settings in Entra ID, then sync again."
+		findings = append(findings, crossTenantDirectOutbound)
 	}
 
 	crossTenantTrust := M365Finding{

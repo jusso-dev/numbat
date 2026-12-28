@@ -612,6 +612,48 @@ function renderCrossTenantDirectConnect(ct: M365Snapshot['cross_tenant']): React
   return notReported
 }
 
+function renderCrossTenantOutboundAccess(ct: M365Snapshot['cross_tenant']): ReactNode {
+  const access = ct?.b2b_outbound_users_access_type?.trim()
+  const lower = access?.toLowerCase() ?? ''
+  if (!lower && ct?.is_service_default === true) {
+    return <span className={bad}>Allowed for all external organisations (Microsoft service default)</span>
+  }
+  if (lower === 'blocked' && ct?.b2b_outbound_all_users_target === true) {
+    return 'Blocked for unlisted external organisations'
+  }
+  if (lower === 'allowed' && ct?.b2b_outbound_all_users_target === true) {
+    return <span className={bad}>Allowed for all external organisations</span>
+  }
+  if ((lower === 'blocked' || lower === 'allowed') && ct?.b2b_outbound_all_users_target === false) {
+    return <span className={warn}>Scoped (not tenant-wide)</span>
+  }
+  if (lower && lower !== 'blocked' && lower !== 'allowed') {
+    return <span className={warn}>Unrecognised ({access})</span>
+  }
+  return notReported
+}
+
+function renderCrossTenantOutboundDirectConnect(ct: M365Snapshot['cross_tenant']): ReactNode {
+  const access = ct?.b2b_direct_outbound_users_access_type?.trim()
+  const lower = access?.toLowerCase() ?? ''
+  if (!lower && ct?.is_service_default === true) {
+    return 'Blocked for all external organisations (Microsoft service default)'
+  }
+  if (lower === 'blocked' && ct?.b2b_direct_outbound_all_users_target === true) {
+    return 'Blocked for unlisted external organisations'
+  }
+  if (lower === 'allowed' && ct?.b2b_direct_outbound_all_users_target === true) {
+    return <span className={bad}>Allowed for all external organisations</span>
+  }
+  if ((lower === 'blocked' || lower === 'allowed') && ct?.b2b_direct_outbound_all_users_target === false) {
+    return <span className={warn}>Scoped (not tenant-wide)</span>
+  }
+  if (lower && lower !== 'blocked' && lower !== 'allowed') {
+    return <span className={warn}>Unrecognised ({access})</span>
+  }
+  return notReported
+}
+
 function renderCrossTenantInboundTrust(ct: M365Snapshot['cross_tenant']): ReactNode {
   const fields: Array<[boolean | undefined, string]> = [
     [ct?.inbound_trust_mfa_accepted, 'MFA'],
@@ -1312,6 +1354,14 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Default inbound B2B direct connect</td>
                   <td data-label="Current state">{renderCrossTenantDirectConnect(snap.cross_tenant)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Default outbound B2B collaboration</td>
+                  <td data-label="Current state">{renderCrossTenantOutboundAccess(snap.cross_tenant)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">Default outbound B2B direct connect</td>
+                  <td data-label="Current state">{renderCrossTenantOutboundDirectConnect(snap.cross_tenant)}</td>
                 </tr>
                 <tr>
                   <td className="text-ink">Default inbound MFA and device trust</td>

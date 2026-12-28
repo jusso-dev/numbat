@@ -790,6 +790,8 @@ func crossTenantPartnersSummary(cp m365.CrossTenantPartnersSummary) string {
 func crossTenantSummary(c m365.CrossTenantSummary) string {
 	collab := crossTenantSettingWording(c.B2BInboundUsersAccessType, c.B2BInboundAllUsersTarget, c.IsServiceDefault, "allowed for all external organisations (Microsoft service default)")
 	direct := crossTenantSettingWording(c.B2BDirectInboundUsersAccessType, c.B2BDirectInboundAllUsersTarget, c.IsServiceDefault, "blocked for all external organisations (Microsoft service default)")
+	outCollab := crossTenantSettingWording(c.B2BOutboundUsersAccessType, c.B2BOutboundAllUsersTarget, c.IsServiceDefault, "allowed for all external organisations (Microsoft service default)")
+	outDirect := crossTenantSettingWording(c.B2BDirectOutboundUsersAccessType, c.B2BDirectOutboundAllUsersTarget, c.IsServiceDefault, "blocked for all external organisations (Microsoft service default)")
 	var trusted []string
 	missing := 0
 	for _, field := range []struct {
@@ -816,7 +818,7 @@ func crossTenantSummary(c m365.CrossTenantSummary) string {
 	case missing == 0:
 		trust = "not trusted for unlisted external organisations"
 	}
-	return fmt.Sprintf("Inbound collaboration: %s. Inbound direct connect: %s. Inbound trust: %s.", collab, direct, trust)
+	return fmt.Sprintf("Inbound collaboration: %s. Inbound direct connect: %s. Outbound collaboration: %s. Outbound direct connect: %s. Inbound trust: %s.", collab, direct, outCollab, outDirect, trust)
 }
 
 func sharePointSummary(p m365.SharePointSummary) string {

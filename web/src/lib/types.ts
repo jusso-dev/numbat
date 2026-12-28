@@ -909,6 +909,10 @@ export interface M365Snapshot {
     b2b_inbound_all_users_target?: boolean
     b2b_direct_inbound_users_access_type?: string
     b2b_direct_inbound_all_users_target?: boolean
+    b2b_outbound_users_access_type?: string
+    b2b_outbound_all_users_target?: boolean
+    b2b_direct_outbound_users_access_type?: string
+    b2b_direct_outbound_all_users_target?: boolean
     inbound_trust_mfa_accepted?: boolean
     inbound_trust_compliant_device_accepted?: boolean
     inbound_trust_hybrid_device_accepted?: boolean

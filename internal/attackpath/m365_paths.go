@@ -1452,5 +1452,57 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	fCTOut, hasCTOut := failingM365Finding(in.M365, m365.AreaCrossTenant, "M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND")
+	fCTDirectOut, hasCTDirectOut := failingM365Finding(in.M365, m365.AreaCrossTenant, "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND")
+	if hasCTOut || hasCTDirectOut {
+		var gaps, steps []string
+		var actions []RemediationAction
+		if hasCTOut {
+			gaps = append(gaps, cloudSentence(fCTOut.CurrentValue))
+			steps = append(steps, fmt.Sprintf("Default cross-tenant access in %s permits outbound B2B collaboration to unlisted external organisations.", target))
+			actions = append(actions, m365Action(fCTOut, "Block default outbound B2B collaboration to unlisted external organisations", "m365_ca", "CIS M365 5.1.6"))
+		}
+		if hasCTDirectOut {
+			gaps = append(gaps, cloudSentence(fCTDirectOut.CurrentValue))
+			steps = append(steps, fmt.Sprintf("Default cross-tenant access in %s permits outbound B2B direct connect to unlisted external organisations.", target))
+			actions = append(actions, m365Action(fCTDirectOut, "Block default outbound B2B direct connect to unlisted external organisations", "m365_ca", "CIS M365 5.1.6"))
+		}
+		steps = append(steps,
+			"Staff accounts can collaborate with or join shared channels hosted in unapproved external Microsoft 365 tenants.",
+			"Sensitive files, conversations or credentials can leave the organisation boundary without per-partner approval.",
+		)
+		score := 76
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:cross-tenant-outbound"
+		vulnID := "vuln:m365:cross-tenant-outbound"
+		crownID := "crown:m365:cross-tenant-outbound"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-CROSS-TENANT-OUTBOUND",
+			Title:           "Default cross-tenant access allows outbound B2B collaboration or direct connect",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Corporate data shared with external Microsoft 365 tenants",
+			Likelihood:      fmt.Sprintf("Default cross-tenant access settings in %s permit outbound connections to unlisted external organisations.", target),
+			BusinessRisk:    "Unrestricted outbound B2B collaboration or direct connect lets internal users share identities, Teams channels and files with unvetted external tenants.",
+			BlastRadius:     len(actions),
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An internal account", Sublabel: "Unrestricted outbound B2B", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Open outbound cross-tenant default", Sublabel: countOf(len(actions), "setting", "settings"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Data in external tenants", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Authenticate outbound to an unapproved tenant", Evidence: strings.Join(gaps, " "), Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Share internal files or Teams discussions outside the tenant", Evidence: fmt.Sprintf("Open outbound B2B defaults across %s", countOf(len(actions), "check", "checks")), Exploitability: 0.76},
+			},
+			Steps:         steps,
+			BreakTheChain: actions,
+			DefenderKQL:   "AuditLogs\n| where TimeGenerated > ago(30d)\n| where OperationName has_any (\"Update cross-tenant access policy default\", \"Add cross-tenant access policy partner\", \"Update cross-tenant access policy partner\") or tostring(TargetResources) has \"CrossTenantAccessPolicy\"\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }

@@ -653,6 +653,62 @@ describe('M365Page', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
     expect(within(screen.getByRole('row', { name: /Default inbound B2B collaboration/ })).getByText(/Microsoft service default/)).toHaveClass('text-critical')
     expect(within(screen.getByRole('row', { name: /Default inbound B2B direct connect/ })).getByText(/Blocked for all external organisations \(Microsoft service default\)/)).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Default outbound B2B collaboration/ })).getByText(/Microsoft service default/)).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Default outbound B2B direct connect/ })).getByText(/Blocked for all external organisations \(Microsoft service default\)/)).not.toHaveClass('text-critical')
+  })
+
+  it('shows outbound B2B collaboration and direct connect blocked when targeting AllUsers', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: {
+        is_service_default: false,
+        b2b_outbound_users_access_type: 'blocked',
+        b2b_outbound_all_users_target: true,
+        b2b_direct_outbound_users_access_type: 'blocked',
+        b2b_direct_outbound_all_users_target: true,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default outbound B2B collaboration/ })).getByText('Blocked for unlisted external organisations')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Default outbound B2B direct connect/ })).getByText('Blocked for unlisted external organisations')).not.toHaveClass('text-critical')
+  })
+
+  it('flags outbound B2B collaboration and direct connect when allowed for AllUsers', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: {
+        is_service_default: false,
+        b2b_outbound_users_access_type: 'allowed',
+        b2b_outbound_all_users_target: true,
+        b2b_direct_outbound_users_access_type: 'allowed',
+        b2b_direct_outbound_all_users_target: true,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default outbound B2B collaboration/ })).getByText('Allowed for all external organisations')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Default outbound B2B direct connect/ })).getByText('Allowed for all external organisations')).toHaveClass('text-critical')
+  })
+
+  it('shows Scoped and Unrecognised states for outbound cross-tenant settings', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, cross_tenant_access: ok },
+      cross_tenant: {
+        is_service_default: false,
+        b2b_outbound_users_access_type: 'blocked',
+        b2b_outbound_all_users_target: false,
+        b2b_direct_outbound_users_access_type: 'customOutbound',
+        b2b_direct_outbound_all_users_target: true,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Default outbound B2B collaboration/ })).getByText('Scoped (not tenant-wide)')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Default outbound B2B direct connect/ })).getByText('Unrecognised (customOutbound)')).toHaveClass('text-warning')
   })
 
   it('shows Scoped (not tenant-wide) when B2B direct connect does not target AllUsers', async () => {

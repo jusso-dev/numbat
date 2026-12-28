@@ -730,7 +730,7 @@ func TestCrossTenantAccessDefaultChecks(t *testing.T) {
 
 	t.Run("blocked for AllUsers passes", func(t *testing.T) {
 		snap := syncTenant(t, map[string]string{
-			ctPath: `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
+			ctPath: `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bCollaborationOutbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bDirectConnectOutbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
 		}, nil)
 		if !snap.Covers(AreaCrossTenant) {
 			t.Fatalf("expected %s ok, got %+v", AreaCrossTenant, snap.Coverage[AreaCrossTenant])
@@ -741,17 +741,29 @@ func TestCrossTenantAccessDefaultChecks(t *testing.T) {
 		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-DIRECT"); f.Status != "pass" {
 			t.Fatalf("B2B direct got %s (%s), want pass", f.Status, f.CurrentValue)
 		}
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND"); f.Status != "pass" {
+			t.Fatalf("B2B collab outbound got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND"); f.Status != "pass" {
+			t.Fatalf("B2B direct outbound got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
 	})
 
 	t.Run("allowed for AllUsers fails", func(t *testing.T) {
 		snap := syncTenant(t, map[string]string{
-			ctPath: `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"allowed","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"allowed","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
+			ctPath: `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"allowed","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"allowed","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bCollaborationOutbound":{"usersAndGroups":{"accessType":"allowed","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bDirectConnectOutbound":{"usersAndGroups":{"accessType":"allowed","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
 		}, nil)
 		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B"); f.Status != "fail" {
 			t.Fatalf("B2B collab got %s (%s), want fail", f.Status, f.CurrentValue)
 		}
 		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-DIRECT"); f.Status != "fail" {
 			t.Fatalf("B2B direct got %s (%s), want fail", f.Status, f.CurrentValue)
+		}
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND"); f.Status != "fail" {
+			t.Fatalf("B2B collab outbound got %s (%s), want fail", f.Status, f.CurrentValue)
+		}
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND"); f.Status != "fail" {
+			t.Fatalf("B2B direct outbound got %s (%s), want fail", f.Status, f.CurrentValue)
 		}
 	})
 
@@ -765,14 +777,20 @@ func TestCrossTenantAccessDefaultChecks(t *testing.T) {
 		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-DIRECT"); f.Status != "pass" {
 			t.Fatalf("B2B direct got %s (%s), want pass", f.Status, f.CurrentValue)
 		}
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND"); f.Status != "fail" {
+			t.Fatalf("B2B collab outbound got %s (%s), want fail", f.Status, f.CurrentValue)
+		}
+		if f := finding(snap, "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND"); f.Status != "pass" {
+			t.Fatalf("B2B direct outbound got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
 	})
 
 	t.Run("scoped target, missing, and unrecognised values become not_assessed", func(t *testing.T) {
 		for name, body := range map[string]string{
 			"empty object":       `{}`,
-			"scoped non-alluser": `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"group-1","targetType":"group"}]}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"group-1","targetType":"group"}]}}}`,
-			"missing targets":    `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked"}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"blocked"}}}`,
-			"unrecognised type":  `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"unknown","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"unknown","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
+			"scoped non-alluser": `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"group-1","targetType":"group"}]}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"group-1","targetType":"group"}]}},"b2bCollaborationOutbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"group-1","targetType":"group"}]}},"b2bDirectConnectOutbound":{"usersAndGroups":{"accessType":"blocked","targets":[{"target":"group-1","targetType":"group"}]}}}`,
+			"missing targets":    `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"blocked"}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"blocked"}},"b2bCollaborationOutbound":{"usersAndGroups":{"accessType":"blocked"}},"b2bDirectConnectOutbound":{"usersAndGroups":{"accessType":"blocked"}}}`,
+			"unrecognised type":  `{"isServiceDefault":false,"b2bCollaborationInbound":{"usersAndGroups":{"accessType":"unknown","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bDirectConnectInbound":{"usersAndGroups":{"accessType":"unknown","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bCollaborationOutbound":{"usersAndGroups":{"accessType":"unknown","targets":[{"target":"AllUsers","targetType":"user"}]}},"b2bDirectConnectOutbound":{"usersAndGroups":{"accessType":"unknown","targets":[{"target":"AllUsers","targetType":"user"}]}}}`,
 		} {
 			snap := syncTenant(t, map[string]string{ctPath: body}, nil)
 			if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B"); f.Status != "not_assessed" {
@@ -780,6 +798,12 @@ func TestCrossTenantAccessDefaultChecks(t *testing.T) {
 			}
 			if f := finding(snap, "M365-ENTRA-CROSS-TENANT-DIRECT"); f.Status != "not_assessed" {
 				t.Errorf("%s direct: got %s (%s), want not_assessed", name, f.Status, f.CurrentValue)
+			}
+			if f := finding(snap, "M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND"); f.Status != "not_assessed" {
+				t.Errorf("%s collab outbound: got %s (%s), want not_assessed", name, f.Status, f.CurrentValue)
+			}
+			if f := finding(snap, "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND"); f.Status != "not_assessed" {
+				t.Errorf("%s direct outbound: got %s (%s), want not_assessed", name, f.Status, f.CurrentValue)
 			}
 		}
 	})
@@ -789,7 +813,7 @@ func TestCrossTenantAccessDefaultChecks(t *testing.T) {
 		if snap.Coverage[AreaCrossTenant].Status != AreaNoPermission {
 			t.Fatalf("expected no_permission, got %+v", snap.Coverage[AreaCrossTenant])
 		}
-		for _, id := range []string{"M365-ENTRA-CROSS-TENANT-B2B", "M365-ENTRA-CROSS-TENANT-DIRECT"} {
+		for _, id := range []string{"M365-ENTRA-CROSS-TENANT-B2B", "M365-ENTRA-CROSS-TENANT-DIRECT", "M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND", "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND"} {
 			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.All") {
 				t.Fatalf("%s: got %+v, want not_assessed citing Policy.Read.All", id, f)
 			}
@@ -1000,72 +1024,74 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		}
 	}
 	wantDemo := map[string]string{
-		"M365-ENTRA-USER-APP-REG":         "pass",
-		"M365-ENTRA-TENANT-CREATE":        "pass",
-		"M365-ENTRA-SECURITY-GROUPS":      "pass",
-		"M365-ENTRA-MSOL-BLOCK":           "pass",
-		"M365-ENTRA-BITLOCKER-KEYS":       "pass",
-		"M365-ENTRA-SELF-SERVICE-SIGNUP":  "pass",
-		"M365-ENTRA-USER-CONSENT":         "fail",
-		"M365-ENTRA-RISKY-CONSENT":        "pass",
-		"M365-ENTRA-ADMIN-CONSENT":        "pass",
-		"M365-ENTRA-APP-CRED-POLICY":      "pass",
-		"M365-ENTRA-APP-CERT-POLICY":      "pass",
-		"M365-ENTRA-DEVICE-JOIN-MFA":      "pass",
-		"M365-ENTRA-LAPS":                 "pass",
-		"M365-ENTRA-JOIN-LOCAL-ADMIN":     "pass",
-		"M365-ENTRA-JOIN-SCOPE":           "pass",
-		"M365-ENTRA-DEVICE-QUOTA":         "pass",
-		"M365-ENTRA-GUEST-ACCESS":         "pass",
-		"M365-ENTRA-WEAK-MFA-METHODS":     "fail",
-		"M365-ENTRA-AUTH-MIGRATION":       "pass",
-		"M365-ENTRA-AUTH-CONTEXT":         "pass",
-		"M365-ENTRA-FIDO2-ENABLED":        "pass",
-		"M365-ENTRA-EMAIL-OTP":            "pass",
-		"M365-ENTRA-REG-CAMPAIGN":         "pass",
-		"M365-ENTRA-GUEST-ADMINS":         "pass",
-		"M365-DEFENDER-SENSORS":           "fail",
-		"M365-DEFENDER-ALERTS":            "fail",
-		"M365-DEFENDER-XDR-INCIDENTS":     "pass",
-		"M365-ENTRA-RISKY-USERS":          "pass",
-		"M365-ENTRA-RISKY-WORKLOADS":      "pass",
-		"M365-ENTRA-APP-SECRET-AGE":       "fail",
-		"M365-ENTRA-APP-CERT-AGE":         "pass",
-		"M365-SPO-ANONYMOUS-LINKS":        "fail",
-		"M365-SPO-GUEST-RESHARING":        "fail",
-		"M365-SPO-INVITED-USER-MATCH":     "pass",
-		"M365-SPO-DOMAIN-RESTRICTION":     "pass",
-		"M365-SPO-LEGACY-AUTH":            "pass",
-		"M365-SPO-IDLE-SIGNOUT":           "pass",
-		"M365-SPO-UNMANAGED-SYNC":         "pass",
-		"M365-ENTRA-CROSS-TENANT-B2B":     "pass",
-		"M365-ENTRA-CROSS-TENANT-DIRECT":  "pass",
-		"M365-ENTRA-CROSS-TENANT-TRUST":   "pass",
-		"M365-INTUNE-ENCRYPTION":          "fail",
-		"M365-INTUNE-STALE":               "pass",
-		"M365-INTUNE-JAILBROKEN":          "pass",
-		"M365-CA-TOKEN-PROTECTION":        "fail",
-		"M365-CA-AZURE-MGMT-MFA":          "pass",
-		"M365-CA-ADMIN-PORTALS-MFA":       "pass",
-		"M365-ENTRA-SECURITY-DEFAULTS":    "pass",
-		"M365-ENTRA-PIM-GA-MFA":           "pass",
-		"M365-ENTRA-PIM-GA-APPROVAL":      "pass",
-		"M365-ENTRA-PIM-GA-DURATION":      "pass",
-		"M365-ENTRA-PIM-GA-NO-PERM":       "pass",
-		"M365-INTUNE-SECURE-BY-DEFAULT":   "pass",
-		"M365-INTUNE-CHECKIN-THRESHOLD":   "pass",
-		"M365-ENTRA-PASSWORD-EXPIRY":      "pass",
-		"M365-CA-NAMED-LOCATIONS-BROAD":   "pass",
-		"M365-ENTRA-OAUTH-RISKY-GRANTS":   "pass",
-		"M365-INTUNE-PERSONAL-ENROL":      "pass",
-		"M365-INTUNE-ANDROID-DA":          "pass",
-		"M365-ENTRA-GROUP-CREATION":       "pass",
-		"M365-ENTRA-GROUP-GUESTS":         "pass",
-		"M365-ENTRA-PASSWORD-PROTECTION":  "pass",
-		"M365-ENTRA-SYSTEM-PREFERRED-MFA": "pass",
-		"M365-ENTRA-TAP-POLICY":           "pass",
-		"M365-ENTRA-IDLE-TIMEOUT":         "pass",
-		"M365-INTUNE-DEVICE-LIMIT":        "pass",
+		"M365-ENTRA-USER-APP-REG":                 "pass",
+		"M365-ENTRA-TENANT-CREATE":                "pass",
+		"M365-ENTRA-SECURITY-GROUPS":              "pass",
+		"M365-ENTRA-MSOL-BLOCK":                   "pass",
+		"M365-ENTRA-BITLOCKER-KEYS":               "pass",
+		"M365-ENTRA-SELF-SERVICE-SIGNUP":          "pass",
+		"M365-ENTRA-USER-CONSENT":                 "fail",
+		"M365-ENTRA-RISKY-CONSENT":                "pass",
+		"M365-ENTRA-ADMIN-CONSENT":                "pass",
+		"M365-ENTRA-APP-CRED-POLICY":              "pass",
+		"M365-ENTRA-APP-CERT-POLICY":              "pass",
+		"M365-ENTRA-DEVICE-JOIN-MFA":              "pass",
+		"M365-ENTRA-LAPS":                         "pass",
+		"M365-ENTRA-JOIN-LOCAL-ADMIN":             "pass",
+		"M365-ENTRA-JOIN-SCOPE":                   "pass",
+		"M365-ENTRA-DEVICE-QUOTA":                 "pass",
+		"M365-ENTRA-GUEST-ACCESS":                 "pass",
+		"M365-ENTRA-WEAK-MFA-METHODS":             "fail",
+		"M365-ENTRA-AUTH-MIGRATION":               "pass",
+		"M365-ENTRA-AUTH-CONTEXT":                 "pass",
+		"M365-ENTRA-FIDO2-ENABLED":                "pass",
+		"M365-ENTRA-EMAIL-OTP":                    "pass",
+		"M365-ENTRA-REG-CAMPAIGN":                 "pass",
+		"M365-ENTRA-GUEST-ADMINS":                 "pass",
+		"M365-DEFENDER-SENSORS":                   "fail",
+		"M365-DEFENDER-ALERTS":                    "fail",
+		"M365-DEFENDER-XDR-INCIDENTS":             "pass",
+		"M365-ENTRA-RISKY-USERS":                  "pass",
+		"M365-ENTRA-RISKY-WORKLOADS":              "pass",
+		"M365-ENTRA-APP-SECRET-AGE":               "fail",
+		"M365-ENTRA-APP-CERT-AGE":                 "pass",
+		"M365-SPO-ANONYMOUS-LINKS":                "fail",
+		"M365-SPO-GUEST-RESHARING":                "fail",
+		"M365-SPO-INVITED-USER-MATCH":             "pass",
+		"M365-SPO-DOMAIN-RESTRICTION":             "pass",
+		"M365-SPO-LEGACY-AUTH":                    "pass",
+		"M365-SPO-IDLE-SIGNOUT":                   "pass",
+		"M365-SPO-UNMANAGED-SYNC":                 "pass",
+		"M365-ENTRA-CROSS-TENANT-B2B":             "pass",
+		"M365-ENTRA-CROSS-TENANT-DIRECT":          "pass",
+		"M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND":    "pass",
+		"M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND": "pass",
+		"M365-ENTRA-CROSS-TENANT-TRUST":           "pass",
+		"M365-INTUNE-ENCRYPTION":                  "fail",
+		"M365-INTUNE-STALE":                       "pass",
+		"M365-INTUNE-JAILBROKEN":                  "pass",
+		"M365-CA-TOKEN-PROTECTION":                "fail",
+		"M365-CA-AZURE-MGMT-MFA":                  "pass",
+		"M365-CA-ADMIN-PORTALS-MFA":               "pass",
+		"M365-ENTRA-SECURITY-DEFAULTS":            "pass",
+		"M365-ENTRA-PIM-GA-MFA":                   "pass",
+		"M365-ENTRA-PIM-GA-APPROVAL":              "pass",
+		"M365-ENTRA-PIM-GA-DURATION":              "pass",
+		"M365-ENTRA-PIM-GA-NO-PERM":               "pass",
+		"M365-INTUNE-SECURE-BY-DEFAULT":           "pass",
+		"M365-INTUNE-CHECKIN-THRESHOLD":           "pass",
+		"M365-ENTRA-PASSWORD-EXPIRY":              "pass",
+		"M365-CA-NAMED-LOCATIONS-BROAD":           "pass",
+		"M365-ENTRA-OAUTH-RISKY-GRANTS":           "pass",
+		"M365-INTUNE-PERSONAL-ENROL":              "pass",
+		"M365-INTUNE-ANDROID-DA":                  "pass",
+		"M365-ENTRA-GROUP-CREATION":               "pass",
+		"M365-ENTRA-GROUP-GUESTS":                 "pass",
+		"M365-ENTRA-PASSWORD-PROTECTION":          "pass",
+		"M365-ENTRA-SYSTEM-PREFERRED-MFA":         "pass",
+		"M365-ENTRA-TAP-POLICY":                   "pass",
+		"M365-ENTRA-IDLE-TIMEOUT":                 "pass",
+		"M365-INTUNE-DEVICE-LIMIT":                "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -1076,8 +1102,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 90 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 90", failed, total)
+	if failed != 19 || total != 92 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 92", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)

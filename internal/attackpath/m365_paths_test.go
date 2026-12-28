@@ -483,6 +483,65 @@ func TestOAuthGrantsAttackPath(t *testing.T) {
 	}
 }
 
+func TestEntraCrossTenantOutboundAttackPath(t *testing.T) {
+	cases := []string{"M365-ENTRA-CROSS-TENANT-B2B-OUTBOUND", "M365-ENTRA-CROSS-TENANT-DIRECT-OUTBOUND"}
+	for _, checkID := range cases {
+		t.Run(checkID, func(t *testing.T) {
+			snap := testM365PostureSnap([]string{m365.AreaCrossTenant},
+				m365.M365Finding{CheckID: checkID, Status: "fail", CurrentValue: "Outbound setting allowed.", Remediation: "Block outbound access."},
+			)
+			res := Analyze(Input{M365: snap})
+			if !slices.Contains(res.Summary.LookedAt, "Microsoft 365") {
+				t.Errorf("expected LookedAt to contain Microsoft 365, got %v", res.Summary.LookedAt)
+			}
+			p := findPath(t, res, "AP-CLOUD-ENTRA-CROSS-TENANT-OUTBOUND")
+			if p.Severity != "high" || p.EntryVector != "cloud_identity" || len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("unexpected path: %+v", p)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("expected 0 remaining paths, got %d", sim.After.TotalPaths)
+			}
+			if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+				t.Fatalf("KQL problems: %v", probs)
+			}
+			assertCloudPathInvariants(t, res)
+
+			for name, skipSnap := range map[string]*m365.Snapshot{
+				"unread":       testM365PostureSnap([]string{}, m365.M365Finding{CheckID: checkID, Status: "fail"}),
+				"pass":         testM365PostureSnap([]string{m365.AreaCrossTenant}, m365.M365Finding{CheckID: checkID, Status: "pass"}),
+				"not_assessed": testM365PostureSnap([]string{m365.AreaCrossTenant}, m365.M365Finding{CheckID: checkID, Status: "not_assessed"}),
+			} {
+				if r2 := Analyze(Input{M365: skipSnap}); len(r2.Paths) != 0 {
+					t.Fatalf("%s/%s: expected 0 paths, got %+v", checkID, name, r2.Paths)
+				}
+			}
+		})
+	}
+
+	t.Run("combined requires both fixes", func(t *testing.T) {
+		snap := testM365PostureSnap([]string{m365.AreaCrossTenant},
+			m365.M365Finding{CheckID: cases[0], Status: "fail", CurrentValue: "Outbound B2B allowed.", Remediation: "Block B2B outbound."},
+			m365.M365Finding{CheckID: cases[1], Status: "fail", CurrentValue: "Outbound direct connect allowed.", Remediation: "Block direct connect outbound."},
+		)
+		res := Analyze(Input{M365: snap})
+		p := findPath(t, res, "AP-CLOUD-ENTRA-CROSS-TENANT-OUTBOUND")
+		if len(p.BreakTheChain) != 2 || p.BreakTheChain[0].Breaks || p.BreakTheChain[1].Breaks {
+			t.Fatalf("expected neither single fix to close combined path, got %+v", p.BreakTheChain)
+		}
+		id0, id1 := p.BreakTheChain[0].ID, p.BreakTheChain[1].ID
+		if !slices.Contains(p.NeedsAll, id0) || !slices.Contains(p.NeedsAll, id1) {
+			t.Fatalf("expected NeedsAll to contain %q and %q, got %v", id0, id1, p.NeedsAll)
+		}
+		if simOne := Simulate(res, []string{id0}); simOne.After.TotalPaths != 1 {
+			t.Fatalf("fixing one should leave path open, got %d", simOne.After.TotalPaths)
+		}
+		if simBoth := Simulate(res, []string{id0, id1}); simBoth.After.TotalPaths != 0 {
+			t.Fatalf("fixing both should close path, got %d", simBoth.After.TotalPaths)
+		}
+		assertCloudPathInvariants(t, res)
+	})
+}
+
 func TestIntuneAndroidDABitLockerAndPasswordProtectionAttackPaths(t *testing.T) {
 	cases := []struct {
 		area, checkID, wantID, wantSev, wantEntry string
