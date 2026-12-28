@@ -892,5 +892,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fRisky, ok := failingM365Finding(in.M365, m365.AreaRiskyUsers, "M365-ENTRA-RISKY-USERS"); ok {
+		score := 90
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:risky-users"
+		vulnID := "vuln:m365:risky-users"
+		crownID := "crown:m365:risky-users-data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-RISKY-USERS",
+			Title:           "Compromised or high-risk Entra ID accounts remain active",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 mailboxes, files and identity sessions",
+			Likelihood:      fmt.Sprintf("Microsoft Entra ID Protection flags confirmed compromised or high-risk user accounts in %s.", target),
+			BusinessRisk:    "An attacker using a compromised or high-risk account can maintain session access, exfiltrate mailboxes and files, or target colleagues with internal phishing.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Credential Access"},
+			MITRETechniques: []string{"T1078.004", "T1528"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised user account", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Active high-risk or compromised user", Sublabel: "Entra ID Protection", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 mailboxes, files and sessions", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in or retain tokens for a flagged account", Evidence: cloudSentence(fRisky.CurrentValue), Exploitability: 0.90},
+				{From: vulnID, To: crownID, TechniqueID: "T1528", Label: "Steal session tokens or access cloud data", Evidence: fmt.Sprintf("Confirmed compromised or high-risk accounts flagged in %s", target), Exploitability: 0.88},
+			},
+			Steps: []string{
+				fmt.Sprintf("Entra ID Protection has flagged one or more confirmed compromised or high-risk user accounts in %s.", target),
+				"Without session revocation and credential reset, an attacker continues authenticating or replaying stolen tokens.",
+				"The attacker accesses mailboxes, SharePoint files or internal workflows as a trusted colleague.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fRisky, "Revoke sessions and reset credentials for confirmed compromised and high-risk Entra ID users", "m365_ca", "CIS M365 5.2.2.7 / ISO 27001 A.8.16"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where RiskLevelDuringSignIn in~ (\"high\", \"medium\")\n| project TimeGenerated, UserPrincipalName, AppDisplayName, IPAddress, Location, RiskLevelDuringSignIn, ConditionalAccessStatus, ResultType",
+		})
+	}
+
 	return paths
 }

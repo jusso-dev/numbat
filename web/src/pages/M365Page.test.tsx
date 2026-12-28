@@ -1903,6 +1903,71 @@ describe('M365Page', () => {
     expect(screen.getByText(/Grant GroupSettings\.Read\.All\./)).toBeInTheDocument()
   })
 
+  it('shows clean Entra ID risky users on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, risky_users: ok },
+      risky_users: {
+        confirmed_compromised_count: 0,
+        high_risk_count: 0,
+        medium_risk_count: 1,
+        users: [],
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByRole('heading', { name: 'Entra ID risky users' })).toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /Confirmed compromised users/ })).getByText('0')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /High-risk users/ })).getByText('0')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Medium-risk users/ })).getByText('1')).toBeInTheDocument()
+  })
+
+  it('shows flagged compromised and high-risk Entra ID users on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, risky_users: ok },
+      risky_users: {
+        confirmed_compromised_count: 1,
+        high_risk_count: 1,
+        medium_risk_count: 0,
+        users: [{ id: 'u-1', user_principal_name: 'alice@agency.gov.au', risk_level: 'high', risk_state: 'confirmedCompromised' }],
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Confirmed compromised users/ })).getByText('1')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /High-risk users/ })).getByText('1')).toHaveClass('text-critical')
+    expect(screen.getByText('alice@agency.gov.au')).toBeInTheDocument()
+  })
+
+  it('shows warning count for Entra ID risky users with unknown state or level', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, risky_users: ok },
+      risky_users: {
+        confirmed_compromised_count: 0,
+        high_risk_count: 0,
+        medium_risk_count: 0,
+        unknown_risk_count: 1,
+        unknown_state_count: 2,
+        users: [],
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Users with unknown risk state or level/ })).getByText('3')).toHaveClass('text-warning')
+  })
+
+  it('shows NotRead when risky_users was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, risky_users: { status: 'no_permission', detail: 'Grant IdentityRiskyUser.Read.All.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByText(/Grant IdentityRiskyUser\.Read\.All\./)).toBeInTheDocument()
+  })
+
   it('exports Microsoft 365 checks CSV from page actions', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:m365')
     URL.revokeObjectURL = vi.fn()

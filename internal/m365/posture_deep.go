@@ -1447,6 +1447,130 @@ func buildSecurityIncidentsSummary(all []graphSecurityIncident) SecurityIncident
 	return sum
 }
 
+const maxRiskyUsers = 25
+
+type graphRiskyUser struct {
+	ID                      string `json:"id"`
+	UserPrincipalName       string `json:"userPrincipalName"`
+	UserDisplayName         string `json:"userDisplayName"`
+	RiskLevel               string `json:"riskLevel"`
+	RiskState               string `json:"riskState"`
+	RiskDetail              string `json:"riskDetail"`
+	RiskLastUpdatedDateTime string `json:"riskLastUpdatedDateTime"`
+}
+
+func (g graph) riskyUsers(ctx context.Context, snap *Snapshot) error {
+	next := "/v1.0/identityProtection/riskyUsers?$filter=riskState%20eq%20'atRisk'%20or%20riskState%20eq%20'confirmedCompromised'&$top=50"
+	seen := map[string]bool{}
+	var all []graphRiskyUser
+	for range maxPages {
+		var page struct {
+			Value    *[]graphRiskyUser `json:"value"`
+			NextLink string            `json:"@odata.nextLink"`
+		}
+		if err := g.get(ctx, next, &page); err != nil {
+			return err
+		}
+		if page.Value == nil {
+			return errors.New("Microsoft Graph risky users response did not include a value list")
+		}
+		for _, u := range *page.Value {
+			if id := strings.ToLower(strings.TrimSpace(u.ID)); id != "" {
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+			}
+			all = append(all, u)
+		}
+		if page.NextLink == "" {
+			snap.RiskyUsers = buildRiskyUsersSummary(all)
+			return nil
+		}
+		if !g.c.trustedLink(page.NextLink) {
+			return errors.New("Microsoft Graph returned a next page on a different host")
+		}
+		next = page.NextLink
+	}
+	return fmt.Errorf("stopped after %d pages", maxPages)
+}
+
+func buildRiskyUsersSummary(all []graphRiskyUser) RiskyUsersSummary {
+	sum := RiskyUsersSummary{Users: []RiskyUserRecord{}}
+	var flagged []RiskyUserRecord
+	labelFor := func(u graphRiskyUser) string {
+		if v := strings.TrimSpace(u.UserPrincipalName); v != "" {
+			return v
+		}
+		if v := strings.TrimSpace(u.UserDisplayName); v != "" {
+			return v
+		}
+		return strings.TrimSpace(u.ID)
+	}
+	for _, u := range all {
+		state := strings.ToLower(strings.TrimSpace(u.RiskState))
+		switch state {
+		case "none", "confirmedsafe", "remediated", "dismissed":
+			continue
+		case "confirmedcompromised":
+			sum.ConfirmedCompromisedCount++
+			flagged = append(flagged, RiskyUserRecord{
+				ID:                      strings.TrimSpace(u.ID),
+				UserPrincipalName:       labelFor(u),
+				UserDisplayName:         strings.TrimSpace(u.UserDisplayName),
+				RiskLevel:               strings.ToLower(strings.TrimSpace(u.RiskLevel)),
+				RiskState:               strings.TrimSpace(u.RiskState),
+				RiskDetail:              strings.TrimSpace(u.RiskDetail),
+				RiskLastUpdatedDateTime: strings.TrimSpace(u.RiskLastUpdatedDateTime),
+			})
+		case "atrisk":
+			switch level := strings.ToLower(strings.TrimSpace(u.RiskLevel)); level {
+			case "high":
+				sum.HighRiskCount++
+				flagged = append(flagged, RiskyUserRecord{
+					ID:                      strings.TrimSpace(u.ID),
+					UserPrincipalName:       labelFor(u),
+					UserDisplayName:         strings.TrimSpace(u.UserDisplayName),
+					RiskLevel:               level,
+					RiskState:               strings.TrimSpace(u.RiskState),
+					RiskDetail:              strings.TrimSpace(u.RiskDetail),
+					RiskLastUpdatedDateTime: strings.TrimSpace(u.RiskLastUpdatedDateTime),
+				})
+			case "medium":
+				sum.MediumRiskCount++
+			case "low", "none":
+				sum.LowRiskCount++
+			default:
+				sum.UnknownRiskCount++
+			}
+		default:
+			sum.UnknownStateCount++
+		}
+	}
+	slices.SortFunc(flagged, func(a, b RiskyUserRecord) int {
+		rank := func(s string) int {
+			if strings.EqualFold(s, "confirmedCompromised") {
+				return 0
+			}
+			return 1
+		}
+		if ra, rb := rank(a.RiskState), rank(b.RiskState); ra != rb {
+			return ra - rb
+		}
+		if a.RiskLastUpdatedDateTime != b.RiskLastUpdatedDateTime {
+			return strings.Compare(b.RiskLastUpdatedDateTime, a.RiskLastUpdatedDateTime)
+		}
+		return strings.Compare(a.UserPrincipalName, b.UserPrincipalName)
+	})
+	if len(flagged) > maxRiskyUsers {
+		flagged = flagged[:maxRiskyUsers]
+	}
+	if flagged != nil {
+		sum.Users = flagged
+	}
+	return sum
+}
+
 // getDefenderList reads all pages from a Defender for Endpoint collection endpoint using $top/$skip
 // or @odata.nextLink. A missing or null "value" array returns an error so unreadable payloads are
 // never reported as empty clean results.
@@ -2347,6 +2471,65 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 			msg += " " + countOf(si.ActiveMediumCount, "open Medium incident requires routine triage.", "open Medium incidents require routine triage.")
 		}
 		addWithState(AreaSecurityIncidents, "pass", msg, xdrIncidents)
+	}
+
+	riskyUsersFinding := M365Finding{
+		CheckID:     "M365-ENTRA-RISKY-USERS",
+		Domain:      "Entra ID",
+		Severity:    "critical",
+		Title:       "Remediate confirmed compromised and high-risk Entra ID users",
+		Remediation: "Revoke active sessions, require phishing-resistant MFA re-registration and reset credentials for confirmed compromised or high-risk users in Microsoft Entra ID Protection.",
+		Frameworks:  []string{"CIS M365 5.2.2.7", "ISO 27001 A.8.16", "NIST CSF DE.CM-09"},
+	}
+	ru := s.RiskyUsers
+	switch {
+	case s.Coverage[AreaRiskyUsers].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaRiskyUsers, riskyUsersFinding))
+	case ru.ConfirmedCompromisedCount > 0 || ru.HighRiskCount > 0:
+		var counts []string
+		if ru.ConfirmedCompromisedCount > 0 {
+			counts = append(counts, countOf(ru.ConfirmedCompromisedCount, "confirmed compromised user", "confirmed compromised users"))
+		}
+		if ru.HighRiskCount > 0 {
+			counts = append(counts, countOf(ru.HighRiskCount, "high-risk user", "high-risk users"))
+		}
+		upns := make([]string, 0, len(ru.Users))
+		for _, u := range ru.Users {
+			if strings.TrimSpace(u.UserPrincipalName) != "" {
+				upns = append(upns, u.UserPrincipalName)
+			}
+		}
+		msg := fmt.Sprintf("Entra ID Protection flags %s", strings.Join(counts, " and "))
+		if len(upns) > 0 {
+			msg += ": " + someOf(upns, 3) + "."
+		} else {
+			msg += "."
+		}
+		if ru.UnknownRiskCount > 0 {
+			msg += " " + countOf(ru.UnknownRiskCount, "additional at-risk user has an unknown or hidden risk level.", "additional at-risk users have an unknown or hidden risk level.")
+		}
+		if ru.UnknownStateCount > 0 {
+			msg += " " + countOf(ru.UnknownStateCount, "additional user has an unknown risk state.", "additional users have an unknown risk state.")
+		}
+		addWithState(AreaRiskyUsers, "fail", msg, riskyUsersFinding)
+	case ru.UnknownRiskCount > 0 || ru.UnknownStateCount > 0:
+		var parts []string
+		if ru.UnknownRiskCount > 0 {
+			parts = append(parts, countOf(ru.UnknownRiskCount, "at-risk user has an unknown or hidden risk level", "at-risk users have an unknown or hidden risk level"))
+		}
+		if ru.UnknownStateCount > 0 {
+			parts = append(parts, countOf(ru.UnknownStateCount, "user has an unknown or missing risk state", "users have an unknown or missing risk state"))
+		}
+		riskyUsersFinding.Status = "not_assessed"
+		riskyUsersFinding.CurrentValue = "Microsoft Graph returned incomplete Entra ID Protection risky user data: " + strings.Join(parts, "; ") + "."
+		riskyUsersFinding.Remediation = "Review flagged accounts in Microsoft Entra ID Protection, then sync again."
+		findings = append(findings, riskyUsersFinding)
+	default:
+		msg := "No confirmed compromised or high-risk Entra ID users are currently flagged."
+		if ru.MediumRiskCount > 0 {
+			msg += " " + countOf(ru.MediumRiskCount, "medium-risk user requires routine review.", "medium-risk users require routine review.")
+		}
+		addWithState(AreaRiskyUsers, "pass", msg, riskyUsersFinding)
 	}
 
 	// 4. App credential hygiene: stale or long-lived client secrets on privileged apps.

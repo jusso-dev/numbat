@@ -975,6 +975,12 @@ func buildDemoSnapshot() *Snapshot {
 			ActiveMediumCount: 1,
 			ActiveIncidents:   []SecurityIncidentRecord{},
 		},
+		RiskyUsers: RiskyUsersSummary{
+			ConfirmedCompromisedCount: 0,
+			HighRiskCount:             0,
+			MediumRiskCount:           1,
+			Users:                     []RiskyUserRecord{},
+		},
 	}
 	snap.Coverage = fullCoverage()
 	snap.Findings = evaluateM365Findings(snap)

@@ -483,6 +483,41 @@ func TestOAuthGrantsAttackPath(t *testing.T) {
 	}
 }
 
+func TestEntraRiskyUsersAttackPath(t *testing.T) {
+	t.Run("fires on fail and breaks with single fix", func(t *testing.T) {
+		snap := testM365PostureSnap([]string{m365.AreaRiskyUsers},
+			m365.M365Finding{CheckID: "M365-ENTRA-RISKY-USERS", Status: "fail", CurrentValue: "Entra ID Protection flags 1 confirmed compromised user: alice@agency.gov.au.", Remediation: "Revoke sessions and reset credentials."},
+		)
+		res := Analyze(Input{M365: snap})
+		if !slices.Contains(res.Summary.LookedAt, "Microsoft 365") {
+			t.Errorf("expected LookedAt to contain Microsoft 365, got %v", res.Summary.LookedAt)
+		}
+		p := findPath(t, res, "AP-CLOUD-ENTRA-RISKY-USERS")
+		if p.Severity != "critical" || len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+			t.Fatalf("unexpected path or remediation: %+v", p)
+		}
+		if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+			t.Fatalf("expected 0 remaining paths, got %d", sim.After.TotalPaths)
+		}
+		if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+			t.Fatalf("KQL problems: %v", probs)
+		}
+		assertCloudPathInvariants(t, res)
+	})
+
+	for name, snap := range map[string]*m365.Snapshot{
+		"unread":       testM365PostureSnap([]string{}, m365.M365Finding{CheckID: "M365-ENTRA-RISKY-USERS", Status: "fail"}),
+		"pass":         testM365PostureSnap([]string{m365.AreaRiskyUsers}, m365.M365Finding{CheckID: "M365-ENTRA-RISKY-USERS", Status: "pass"}),
+		"not_assessed": testM365PostureSnap([]string{m365.AreaRiskyUsers}, m365.M365Finding{CheckID: "M365-ENTRA-RISKY-USERS", Status: "not_assessed"}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if res := Analyze(Input{M365: snap}); len(res.Paths) != 0 {
+				t.Fatalf("%s: expected 0 paths, got %+v", name, res.Paths)
+			}
+		})
+	}
+}
+
 func TestIntunePersonalEnrollmentAttackPath(t *testing.T) {
 	t.Run("fires on fail and breaks with single fix", func(t *testing.T) {
 		snap := testM365PostureSnap([]string{m365.AreaIntuneEnrollment},

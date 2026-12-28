@@ -26,6 +26,7 @@ type Snapshot struct {
 	IntuneEnrollment   IntuneEnrollmentSummary   `json:"intune_enrollment"`
 	Defender           DefenderSummary           `json:"defender"`
 	SecurityIncidents  SecurityIncidentsSummary  `json:"security_incidents"`
+	RiskyUsers         RiskyUsersSummary         `json:"risky_users"`
 	EntraMFA           EntraMFASummary           `json:"entra_mfa"`
 	ConditionalAccess  ConditionalAccessSummary  `json:"conditional_access"`
 	NamedLocations     NamedLocationsSummary     `json:"named_locations"`
@@ -72,6 +73,7 @@ const (
 	AreaDefenderSensors    = "defender_sensors"
 	AreaDefenderAlerts     = "defender_alerts"
 	AreaSecurityIncidents  = "security_incidents"
+	AreaRiskyUsers         = "risky_users"
 	AreaEntraPolicies      = "entra_policies"
 	AreaGroupSettings      = "group_settings"
 	AreaDomains            = "domains"
@@ -89,7 +91,7 @@ const (
 var AllAreas = []string{
 	AreaSecureScore, AreaIntune, AreaIntuneSettings, AreaIntuneEnrollment, AreaConditionalAccess, AreaNamedLocations, AreaSecurityDefaults, AreaMFA, AreaPrivilegedRoles, AreaPIMPolicy,
 	AreaEntraPolicies, AreaGroupSettings, AreaDomains, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaSharePoint, AreaEmailAuth, AreaExchange,
-	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaSecurityIncidents, AreaAppCredentials, AreaOAuthGrants,
+	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaSecurityIncidents, AreaRiskyUsers, AreaAppCredentials, AreaOAuthGrants,
 }
 
 // Area outcomes.
@@ -235,6 +237,7 @@ func (s *Snapshot) withoutNils() *Snapshot {
 	fill(&s.IntuneEnrollment.UnknownPersonalPlatforms)
 	fill(&s.Defender.Vulnerabilities)
 	fill(&s.SecurityIncidents.ActiveIncidents)
+	fill(&s.RiskyUsers.Users)
 	fill(&s.EntraMFA.Users)
 	fill(&s.ConditionalAccess.Policies)
 	fill(&s.NamedLocations.BroadTrustedRanges)
@@ -381,6 +384,26 @@ type SecurityIncidentRecord struct {
 	Severity        string `json:"severity"`
 	Status          string `json:"status"`
 	CreatedDateTime string `json:"created_date_time,omitempty"`
+}
+
+type RiskyUsersSummary struct {
+	ConfirmedCompromisedCount int               `json:"confirmed_compromised_count"`
+	HighRiskCount             int               `json:"high_risk_count"`
+	MediumRiskCount           int               `json:"medium_risk_count"`
+	LowRiskCount              int               `json:"low_risk_count,omitempty"`
+	UnknownRiskCount          int               `json:"unknown_risk_count,omitempty"`
+	UnknownStateCount         int               `json:"unknown_state_count,omitempty"`
+	Users                     []RiskyUserRecord `json:"users"`
+}
+
+type RiskyUserRecord struct {
+	ID                      string `json:"id"`
+	UserPrincipalName       string `json:"user_principal_name"`
+	UserDisplayName         string `json:"user_display_name,omitempty"`
+	RiskLevel               string `json:"risk_level"`
+	RiskState               string `json:"risk_state"`
+	RiskDetail              string `json:"risk_detail,omitempty"`
+	RiskLastUpdatedDateTime string `json:"risk_last_updated_date_time,omitempty"`
 }
 
 type DefenderVuln struct {

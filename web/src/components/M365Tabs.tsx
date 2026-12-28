@@ -1003,6 +1003,60 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
           </div>
 
           <div>
+            <h4 className="text-sm font-semibold text-ink">Entra ID risky users</h4>
+            {!isCovered(snap.coverage, 'risky_users') ? (
+              <NotRead coverage={snap.coverage} area="risky_users" />
+            ) : (
+              <div className="space-y-3">
+                <Table head={['Measure', 'Users']}>
+                  <tr>
+                    <td className="text-ink">Confirmed compromised users</td>
+                    <td data-label="Users" className="tabular-nums">
+                      <span className={(snap.risky_users?.confirmed_compromised_count ?? 0) > 0 ? bad : undefined}>
+                        {formatNumber(snap.risky_users?.confirmed_compromised_count ?? 0)}
+                      </span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="text-ink">High-risk users</td>
+                    <td data-label="Users" className="tabular-nums">
+                      <span className={(snap.risky_users?.high_risk_count ?? 0) > 0 ? bad : undefined}>
+                        {formatNumber(snap.risky_users?.high_risk_count ?? 0)}
+                      </span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="text-ink">Medium-risk users</td>
+                    <td data-label="Users" className="tabular-nums">
+                      {formatNumber(snap.risky_users?.medium_risk_count ?? 0)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="text-ink">Users with unknown risk state or level</td>
+                    <td data-label="Users" className="tabular-nums">
+                      {(() => {
+                        const unknownTotal = (snap.risky_users?.unknown_risk_count ?? 0) + (snap.risky_users?.unknown_state_count ?? 0)
+                        return <span className={unknownTotal > 0 ? warn : undefined}>{formatNumber(unknownTotal)}</span>
+                      })()}
+                    </td>
+                  </tr>
+                </Table>
+                {(snap.risky_users?.users?.length ?? 0) > 0 && (
+                  <Table head={['User', 'Risk level', 'Risk state']}>
+                    {(snap.risky_users?.users ?? []).map((u) => (
+                      <tr key={u.id || u.user_principal_name}>
+                        <td className="text-ink">{u.user_principal_name}</td>
+                        <td data-label="Risk level">{u.risk_level}</td>
+                        <td data-label="Risk state">{u.risk_state}</td>
+                      </tr>
+                    ))}
+                  </Table>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div>
             <h4 className="text-sm font-semibold text-ink">Tenant-wide OAuth delegated grants</h4>
             {!isCovered(snap.coverage, 'oauth_grants') ? (
               <NotRead coverage={snap.coverage} area="oauth_grants" />
