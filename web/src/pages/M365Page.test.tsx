@@ -827,6 +827,72 @@ describe('M365Page', () => {
     expect(screen.getByText(/Grant Policy\.Read\.All for app management\./)).toBeInTheDocument()
   })
 
+  it('shows App certificate policy capped within 365 days', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: ok },
+      app_management: { is_enabled: true, key_restrictions_known: true, key_lifetime_capped: true, max_key_lifetime: 'P365D', max_key_lifetime_days: 365 },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /App certificate policy/ })).getByText('Certificates limited to P365D (365 days)')).not.toHaveClass('text-critical')
+  })
+
+  it('flags App certificate policy capped over 365 days', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: ok },
+      app_management: { is_enabled: true, key_restrictions_known: true, key_lifetime_capped: true, max_key_lifetime: 'P730D', max_key_lifetime_days: 730 },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /App certificate policy/ })).getByText('Certificates limited to P730D (730 days)')).toHaveClass('text-critical')
+  })
+
+  it('flags App certificate policy when disabled', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: ok },
+      app_management: { is_enabled: false },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /App certificate policy/ })).getByText('Disabled')).toHaveClass('text-critical')
+  })
+
+  it('flags App certificate policy when enabled without certificate restrictions', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: ok },
+      app_management: { is_enabled: true, key_restrictions_known: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /App certificate policy/ })).getByText('Enabled without certificate restrictions')).toHaveClass('text-critical')
+  })
+
+  it('shows Unclear when App certificate policy has unrecognised settings', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: ok },
+      app_management: { is_enabled: true, key_restrictions_known: true, key_policy_unclear: true, key_unclear_reason: 'unrecognised asymmetricKeyLifetime state' },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /App certificate policy/ })).getByText('Unclear (unrecognised asymmetricKeyLifetime state)')).toHaveClass('text-warning')
+  })
+
+  it('shows Not reported when app_management omits certificate restrictions', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, app_management_policy: ok },
+      app_management: { is_enabled: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /App certificate policy/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
+
   it('shows Device registration MFA required and Entra LAPS enabled', async () => {
     const snap = snapshot()
     show({

@@ -746,6 +746,10 @@ func buildDemoSnapshot() *Snapshot {
 			PasswordLifetimeCapped:  true,
 			MaxPasswordLifetime:     "P180D",
 			MaxPasswordLifetimeDays: 180,
+			KeyRestrictionsKnown:    true,
+			KeyLifetimeCapped:       true,
+			MaxKeyLifetime:          "P365D",
+			MaxKeyLifetimeDays:      365,
 		},
 		DeviceRegistration: DeviceRegistrationSummary{
 			MultiFactorAuthConfiguration: "required",

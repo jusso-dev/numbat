@@ -685,6 +685,10 @@ func (g graph) appCredentials(ctx context.Context, snap *Snapshot) error {
 		byApp[sp.AppID] = permissions[sp.ID]
 	}
 
+	type appCredentialWindow struct {
+		StartDateTime time.Time
+		EndDateTime   time.Time
+	}
 	type application struct {
 		AppID               string `json:"appId"`
 		DisplayName         string `json:"displayName"`
@@ -692,30 +696,36 @@ func (g graph) appCredentials(ctx context.Context, snap *Snapshot) error {
 			StartDateTime time.Time `json:"startDateTime"`
 			EndDateTime   time.Time `json:"endDateTime"`
 		} `json:"passwordCredentials"`
+		KeyCredentials []struct {
+			StartDateTime time.Time `json:"startDateTime"`
+			EndDateTime   time.Time `json:"endDateTime"`
+			Usage         string    `json:"usage"`
+			Type          string    `json:"type"`
+		} `json:"keyCredentials"`
 	}
-	apps, err := getAll[application](ctx, g, "/v1.0/applications?$select=appId,displayName,passwordCredentials&$top=999")
+	apps, err := getAll[application](ctx, g, "/v1.0/applications?$select=appId,displayName,passwordCredentials,keyCredentials&$top=999")
 	if err != nil {
 		return err
 	}
-	for _, app := range apps {
+	appendCredRisk := func(appID, displayName, credType, label string, creds []appCredentialWindow) {
 		var oldest time.Time
 		hasUsable := false
 		missingStart := false
 		maxLifetimeDays := 0
-		for _, pc := range app.PasswordCredentials {
-			if !pc.EndDateTime.After(snap.SyncedAt) {
+		for _, cred := range creds {
+			if !cred.EndDateTime.After(snap.SyncedAt) {
 				continue
 			}
 			hasUsable = true
-			if pc.StartDateTime.IsZero() {
+			if cred.StartDateTime.IsZero() {
 				missingStart = true
 				continue
 			}
-			if oldest.IsZero() || pc.StartDateTime.Before(oldest) {
-				oldest = pc.StartDateTime
+			if oldest.IsZero() || cred.StartDateTime.Before(oldest) {
+				oldest = cred.StartDateTime
 			}
-			if pc.EndDateTime.After(pc.StartDateTime) {
-				dur := pc.EndDateTime.Sub(pc.StartDateTime)
+			if cred.EndDateTime.After(cred.StartDateTime) {
+				dur := cred.EndDateTime.Sub(cred.StartDateTime)
 				days := int(dur / (24 * time.Hour))
 				if dur%(24*time.Hour) != 0 {
 					days++
@@ -726,19 +736,19 @@ func (g graph) appCredentials(ctx context.Context, snap *Snapshot) error {
 			}
 		}
 		if !hasUsable {
-			continue // no usable secret
+			return // no usable credential
 		}
 		ageDays := 0
 		if !oldest.IsZero() {
 			ageDays = int(snap.SyncedAt.Sub(oldest).Hours() / 24)
 		}
 		risk := ServicePrincipalRisk{
-			AppID: app.AppID, DisplayName: app.DisplayName, CredentialType: "client_secret",
+			AppID: appID, DisplayName: displayName, CredentialType: credType,
 			SecretAgeDays:         ageDays,
 			MaxSecretLifetimeDays: maxLifetimeDays,
 			SecretAgeUnknown:      missingStart,
 		}
-		for _, perm := range byApp[app.AppID] {
+		for _, perm := range byApp[appID] {
 			if tier0Permissions[perm] {
 				risk.Tier0Escalation = true
 			}
@@ -748,11 +758,15 @@ func (g graph) appCredentials(ctx context.Context, snap *Snapshot) error {
 		}
 		slices.Sort(risk.HighPrivilegePermissions)
 		if risk.SecretAgeUnknown && oldest.IsZero() {
-			risk.RiskSummary = "Client secret age is unknown (startDateTime missing)."
+			risk.RiskSummary = label + " age is unknown (startDateTime missing)."
 		} else {
-			risk.RiskSummary = fmt.Sprintf("Client secret is %d days old.", risk.SecretAgeDays)
+			risk.RiskSummary = fmt.Sprintf("%s is %d days old.", label, risk.SecretAgeDays)
 			if risk.SecretAgeUnknown {
-				risk.RiskSummary += " Another active secret has an unknown start date."
+				if credType == "certificate" {
+					risk.RiskSummary += " Another active certificate has an unknown start date."
+				} else {
+					risk.RiskSummary += " Another active secret has an unknown start date."
+				}
 			}
 		}
 		if risk.Tier0Escalation {
@@ -761,6 +775,22 @@ func (g graph) appCredentials(ctx context.Context, snap *Snapshot) error {
 			risk.RiskSummary += " It can change or read sensitive data across the tenant without MFA."
 		}
 		snap.ServicePrincipals = append(snap.ServicePrincipals, risk)
+	}
+	for _, app := range apps {
+		pwCreds := make([]appCredentialWindow, 0, len(app.PasswordCredentials))
+		for _, pc := range app.PasswordCredentials {
+			pwCreds = append(pwCreds, appCredentialWindow{StartDateTime: pc.StartDateTime, EndDateTime: pc.EndDateTime})
+		}
+		appendCredRisk(app.AppID, app.DisplayName, "client_secret", "Client secret", pwCreds)
+
+		keyCreds := make([]appCredentialWindow, 0, len(app.KeyCredentials))
+		for _, kc := range app.KeyCredentials {
+			if strings.EqualFold(strings.TrimSpace(kc.Usage), "encrypt") {
+				continue
+			}
+			keyCreds = append(keyCreds, appCredentialWindow{StartDateTime: kc.StartDateTime, EndDateTime: kc.EndDateTime})
+		}
+		appendCredRisk(app.AppID, app.DisplayName, "certificate", "Certificate", keyCreds)
 	}
 	slices.SortFunc(snap.ServicePrincipals, func(a, b ServicePrincipalRisk) int {
 		if a.Tier0Escalation != b.Tier0Escalation {

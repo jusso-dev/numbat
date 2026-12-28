@@ -565,5 +565,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fCert, ok := failingM365Finding(in.M365, m365.AreaAppCredentials, "M365-ENTRA-APP-CERT-AGE"); ok {
+		score := 84
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:app-cert"
+		vulnID := "vuln:m365:app-cert"
+		crownID := "crown:m365:app-cert-tenant"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-APP-CERT",
+			Title:           "Privileged Entra ID apps rely on stale or long-lived certificates",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 and Entra ID",
+			Likelihood:      fmt.Sprintf("At least one high-privilege application in %s uses a stale or long-lived X.509 certificate.", target),
+			BusinessRisk:    "A copied private key lets an attacker authenticate as the privileged app without MFA until the certificate expires or is revoked.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Persistence", "Credential Access", "Privilege Escalation"},
+			MITRETechniques: []string{"T1098.001", "T1528", "T1078.004"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A copied app private key", Sublabel: "Long-lived X.509 certificate", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Stale or long-lived app certificate", Sublabel: "Microsoft Entra ID", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 and Entra ID", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1098.001", Label: "Authenticate with the app certificate", Evidence: cloudSentence(fCert.CurrentValue), Exploitability: 0.85},
+				{From: vulnID, To: crownID, TechniqueID: "T1528", Label: "Call privileged Microsoft Graph APIs", Evidence: fmt.Sprintf("Privileged apps in %s hold stale or long-lived certificates", target), Exploitability: 0.88},
+			},
+			Steps: []string{
+				fmt.Sprintf("A high-privilege application in %s holds an X.509 certificate older than 365 days or valid for more than 365 days.", target),
+				"An attacker copies the private key from a build server, backup or workstation.",
+				"They request app tokens without MFA and exercise the application's granted permissions.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fCert, "Replace stale or long-lived certificates on privileged Entra ID apps", "m365_ca", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(14d)\n| where OperationName has_any (\"Update application - Certificates and secrets management\", \"Add application\", \"Add service principal credentials\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result",
+		})
+	}
+
 	return paths
 }

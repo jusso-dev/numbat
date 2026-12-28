@@ -545,6 +545,114 @@ func TestAppSecretAgeHygiene(t *testing.T) {
 	})
 }
 
+func TestAppCertificateHygieneAndPolicy(t *testing.T) {
+	now := time.Now().UTC()
+	recentStart := now.Add(-30 * 24 * time.Hour).Format(time.RFC3339)
+	recentEnd := now.Add(150 * 24 * time.Hour).Format(time.RFC3339)
+	expiredStart := now.Add(-500 * 24 * time.Hour).Format(time.RFC3339)
+	expiredEnd := now.Add(-10 * 24 * time.Hour).Format(time.RFC3339)
+	oldStart := now.Add(-400 * 24 * time.Hour).Format(time.RFC3339)
+	oldEnd := now.Add(60 * 24 * time.Hour).Format(time.RFC3339)
+	longEnd := now.Add(400 * 24 * time.Hour).Format(time.RFC3339)
+	const appMgmtPath = graph1 + "policies/defaultAppManagementPolicy"
+
+	baseRoutes := func(appsJSON string) map[string]string {
+		return map[string]string{
+			graph1 + "servicePrincipals(appId='" + graphAppID + "')": `{"id":"graph-sp","appRoles":[{"id":"r1","value":"RoleManagement.ReadWrite.Directory"},{"id":"r2","value":"Mail.Send"},{"id":"r3","value":"User.Read.All"}]}`,
+			graph1 + "servicePrincipals/graph-sp/appRoleAssignedTo":  `{"value":[{"principalId":"sp-1","appRoleId":"r1"},{"principalId":"sp-2","appRoleId":"r2"},{"principalId":"sp-3","appRoleId":"r3"}]}`,
+			graph1 + "servicePrincipals":                             `{"value":[{"id":"sp-1","appId":"app-1"},{"id":"sp-2","appId":"app-2"},{"id":"sp-3","appId":"app-3"}]}`,
+			graph1 + "applications":                                  appsJSON,
+		}
+	}
+
+	t.Run("fresh short-lived cert, encrypt cert, expired cert and low-priv old cert pass", func(t *testing.T) {
+		snap := syncTenant(t, baseRoutes(`{"value":[
+			{"appId":"app-1","displayName":"Fresh Cert","keyCredentials":[
+				{"startDateTime":"`+recentStart+`","endDateTime":"`+recentEnd+`","usage":"Verify","type":"AsymmetricX509Cert"},
+				{"startDateTime":"`+oldStart+`","endDateTime":"`+longEnd+`","usage":"Encrypt","type":"AsymmetricX509Cert"},
+				{"startDateTime":"`+expiredStart+`","endDateTime":"`+expiredEnd+`","usage":"Verify","type":"AsymmetricX509Cert"}
+			]},
+			{"appId":"app-3","displayName":"Old Reader Cert","keyCredentials":[{"startDateTime":"`+oldStart+`","endDateTime":"`+longEnd+`","usage":"Verify","type":"AsymmetricX509Cert"}]}
+		]}`), nil)
+		if f := finding(snap, "M365-ENTRA-APP-CERT-AGE"); f.Status != "pass" {
+			t.Fatalf("got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+		if len(snap.ServicePrincipals) != 2 || snap.ServicePrincipals[0].CredentialType != "certificate" {
+			t.Fatalf("unexpected ServicePrincipals: %+v", snap.ServicePrincipals)
+		}
+		if got := snap.ServicePrincipals[0].MaxSecretLifetimeDays; got < 178 || got > 182 {
+			t.Errorf("Encrypt/expired cert leaked into lifetime calculation: %d", got)
+		}
+	})
+
+	t.Run("stale cert or lifetime over 365 days fails", func(t *testing.T) {
+		snap := syncTenant(t, baseRoutes(`{"value":[
+			{"appId":"app-1","displayName":"Long Life Cert","keyCredentials":[{"startDateTime":"`+recentStart+`","endDateTime":"`+longEnd+`","usage":"Verify","type":"AsymmetricX509Cert"}]},
+			{"appId":"app-2","displayName":"Aged Mail Cert","keyCredentials":[{"startDateTime":"`+oldStart+`","endDateTime":"`+oldEnd+`","usage":"Verify","type":"AsymmetricX509Cert"}]}
+		]}`), nil)
+		f := finding(snap, "M365-ENTRA-APP-CERT-AGE")
+		if f.Status != "fail" || !strings.Contains(f.CurrentValue, "Long Life Cert") || !strings.Contains(f.CurrentValue, "Aged Mail Cert") {
+			t.Fatalf("unexpected finding: %+v", f)
+		}
+	})
+
+	t.Run("active cert with missing startDateTime is not_assessed and retains both secret and cert", func(t *testing.T) {
+		snap := syncTenant(t, baseRoutes(`{"value":[
+			{"appId":"app-1","displayName":"Dual Cred App",
+			 "passwordCredentials":[{"startDateTime":"`+recentStart+`","endDateTime":"`+recentEnd+`"}],
+			 "keyCredentials":[{"endDateTime":"`+recentEnd+`","usage":"Verify","type":"AsymmetricX509Cert"}]}
+		]}`), nil)
+		if len(snap.ServicePrincipals) != 2 {
+			t.Fatalf("expected separate secret and cert entries, got %+v", snap.ServicePrincipals)
+		}
+		if f := finding(snap, "M365-ENTRA-APP-SECRET-AGE"); f.Status != "pass" {
+			t.Errorf("secret check should pass: %+v", f)
+		}
+		if f := finding(snap, "M365-ENTRA-APP-CERT-AGE"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Dual Cred App") {
+			t.Errorf("cert check should be not_assessed: %+v", f)
+		}
+	})
+
+	t.Run("certificate lifetime policy within 365 days passes", func(t *testing.T) {
+		for _, dur := range []string{"P180D", "P365D", "P1Y"} {
+			snap := syncTenant(t, map[string]string{
+				appMgmtPath: `{"isEnabled":true,"applicationRestrictions":{"keyCredentials":[{"restrictionType":"asymmetricKeyLifetime","state":"enabled","maxLifetime":"` + dur + `"}]}}`,
+			}, nil)
+			if f := finding(snap, "M365-ENTRA-APP-CERT-POLICY"); f.Status != "pass" {
+				t.Errorf("%s: got %s (%s), want pass", dur, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("certificate lifetime policy over 365 days, disabled, empty, or future cutoff fails", func(t *testing.T) {
+		for name, body := range map[string]string{
+			"over 365d":     `{"isEnabled":true,"applicationRestrictions":{"keyCredentials":[{"restrictionType":"asymmetricKeyLifetime","state":"enabled","maxLifetime":"P366D"}]}}`,
+			"disabled":      `{"isEnabled":false}`,
+			"empty rules":   `{"isEnabled":true,"applicationRestrictions":{"keyCredentials":[]}}`,
+			"future cutoff": `{"isEnabled":true,"applicationRestrictions":{"keyCredentials":[{"restrictionType":"asymmetricKeyLifetime","state":"enabled","maxLifetime":"P90D","restrictForAppsCreatedAfterDateTime":"2099-01-01T00:00:00Z"}]}}`,
+		} {
+			snap := syncTenant(t, map[string]string{appMgmtPath: body}, nil)
+			if f := finding(snap, "M365-ENTRA-APP-CERT-POLICY"); f.Status != "fail" {
+				t.Errorf("%s: got %s (%s), want fail", name, f.Status, f.CurrentValue)
+			}
+		}
+	})
+
+	t.Run("certificate policy missing, invalid, unknown state, or 403 is not_assessed", func(t *testing.T) {
+		for name, body := range map[string]string{
+			"missing keyCredentials": `{"isEnabled":true,"applicationRestrictions":{"passwordCredentials":[]}}`,
+			"invalid duration":       `{"isEnabled":true,"applicationRestrictions":{"keyCredentials":[{"restrictionType":"asymmetricKeyLifetime","state":"enabled","maxLifetime":"bad"}]}}`,
+			"unknown state":          `{"isEnabled":true,"applicationRestrictions":{"keyCredentials":[{"restrictionType":"asymmetricKeyLifetime","state":"audit","maxLifetime":"P90D"}]}}`,
+			"403 denied":             "",
+		} {
+			snap := syncTenant(t, map[string]string{appMgmtPath: body}, nil)
+			if f := finding(snap, "M365-ENTRA-APP-CERT-POLICY"); f.Status != "not_assessed" {
+				t.Errorf("%s: got %s (%s), want not_assessed", name, f.Status, f.CurrentValue)
+			}
+		}
+	})
+}
+
 func TestSharePointSettingsChecks(t *testing.T) {
 	const spoPath = graph1 + "admin/sharepoint/settings"
 
@@ -902,6 +1010,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-RISKY-CONSENT":       "pass",
 		"M365-ENTRA-ADMIN-CONSENT":       "pass",
 		"M365-ENTRA-APP-CRED-POLICY":     "pass",
+		"M365-ENTRA-APP-CERT-POLICY":     "pass",
 		"M365-ENTRA-DEVICE-JOIN-MFA":     "pass",
 		"M365-ENTRA-LAPS":                "pass",
 		"M365-ENTRA-JOIN-LOCAL-ADMIN":    "pass",
@@ -918,6 +1027,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-DEFENDER-SENSORS":          "fail",
 		"M365-DEFENDER-ALERTS":           "fail",
 		"M365-ENTRA-APP-SECRET-AGE":      "fail",
+		"M365-ENTRA-APP-CERT-AGE":        "pass",
 		"M365-SPO-ANONYMOUS-LINKS":       "fail",
 		"M365-SPO-GUEST-RESHARING":       "fail",
 		"M365-SPO-INVITED-USER-MATCH":    "pass",
@@ -941,8 +1051,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 18 || total != 59 {
-		t.Errorf("demo counts: got %d of %d failing, want 18 of 59", failed, total)
+	if failed != 18 || total != 61 {
+		t.Errorf("demo counts: got %d of %d failing, want 18 of 61", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)

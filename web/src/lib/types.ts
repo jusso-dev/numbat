@@ -701,6 +701,12 @@ export interface M365Snapshot {
     max_password_lifetime_days?: number
     policy_unclear?: boolean
     unclear_reason?: string
+    key_restrictions_known?: boolean
+    key_lifetime_capped?: boolean
+    max_key_lifetime?: string
+    max_key_lifetime_days?: number
+    key_policy_unclear?: boolean
+    key_unclear_reason?: string
   }
   device_registration?: {
     multi_factor_auth_configuration?: string

@@ -248,6 +248,27 @@ function renderAppManagementPolicy(am: M365Snapshot['app_management']): ReactNod
   return <span className={bad}>Enabled without secret restrictions</span>
 }
 
+function renderAppCertificatePolicy(am: M365Snapshot['app_management']): ReactNode {
+  if (am?.is_enabled === false) {
+    return <span className={bad}>Disabled</span>
+  }
+  if (am?.is_enabled !== true) {
+    return notReported
+  }
+  if (!am.key_restrictions_known) {
+    return notReported
+  }
+  if (am.key_lifetime_capped) {
+    const days = am.max_key_lifetime_days ?? 0
+    const label = `Certificates limited to ${am.max_key_lifetime || plural(days, 'day')}${am.max_key_lifetime && days > 0 ? ` (${plural(days, 'day')})` : ''}`
+    return days > 365 ? <span className={bad}>{label}</span> : label
+  }
+  if (am.key_policy_unclear) {
+    return <span className={warn}>Unclear ({am.key_unclear_reason || 'unrecognised settings'})</span>
+  }
+  return <span className={bad}>Enabled without certificate restrictions</span>
+}
+
 function renderDeviceJoinMFA(raw: string | undefined): ReactNode {
   const trimmed = raw?.trim()
   if (!trimmed) return notReported
@@ -692,6 +713,10 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">App credential policy</td>
                   <td data-label="Current state">{renderAppManagementPolicy(snap.app_management)}</td>
+                </tr>
+                <tr>
+                  <td className="text-ink">App certificate policy</td>
+                  <td data-label="Current state">{renderAppCertificatePolicy(snap.app_management)}</td>
                 </tr>
               </Table>
             )}

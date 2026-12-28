@@ -27,6 +27,8 @@ const (
 
 	appSecretMaxAgeDays      = 180
 	appSecretMaxLifetimeDays = 365
+	appCertMaxAgeDays        = 365
+	appCertMaxLifetimeDays   = 365
 	spoIdleSignOutMaxSeconds = 10800
 	intuneStaleMaxAge        = 30 * 24 * time.Hour
 )
@@ -56,7 +58,7 @@ type AdminConsentSummary struct {
 	RequestDurationInDays int   `json:"request_duration_in_days,omitempty"`
 }
 
-// AppManagementSummary holds tenant-wide Entra ID default app management policy settings for client secrets.
+// AppManagementSummary holds tenant-wide Entra ID default app management policy settings for client secrets and certificates.
 type AppManagementSummary struct {
 	IsEnabled               *bool  `json:"is_enabled,omitempty"`
 	RestrictionsKnown       bool   `json:"restrictions_known,omitempty"`
@@ -66,6 +68,12 @@ type AppManagementSummary struct {
 	MaxPasswordLifetimeDays int    `json:"max_password_lifetime_days,omitempty"`
 	PolicyUnclear           bool   `json:"policy_unclear,omitempty"`
 	UnclearReason           string `json:"unclear_reason,omitempty"`
+	KeyRestrictionsKnown    bool   `json:"key_restrictions_known,omitempty"`
+	KeyLifetimeCapped       bool   `json:"key_lifetime_capped,omitempty"`
+	MaxKeyLifetime          string `json:"max_key_lifetime,omitempty"`
+	MaxKeyLifetimeDays      int    `json:"max_key_lifetime_days,omitempty"`
+	KeyPolicyUnclear        bool   `json:"key_policy_unclear,omitempty"`
+	KeyUnclearReason        string `json:"key_unclear_reason,omitempty"`
 }
 
 // DeviceRegistrationSummary holds tenant-wide Entra ID device registration MFA, join scope, quota and Windows LAPS settings.
@@ -370,15 +378,17 @@ func parseISO8601DurationDays(raw string) (float64, bool) {
 }
 
 func (g graph) defaultAppManagementPolicy(ctx context.Context, snap *Snapshot) error {
+	type appCredRestriction struct {
+		RestrictionType                     string `json:"restrictionType"`
+		State                               string `json:"state"`
+		MaxLifetime                         string `json:"maxLifetime"`
+		RestrictForAppsCreatedAfterDateTime string `json:"restrictForAppsCreatedAfterDateTime"`
+	}
 	var resp struct {
 		IsEnabled               *bool `json:"isEnabled"`
 		ApplicationRestrictions *struct {
-			PasswordCredentials *[]struct {
-				RestrictionType                     string `json:"restrictionType"`
-				State                               string `json:"state"`
-				MaxLifetime                         string `json:"maxLifetime"`
-				RestrictForAppsCreatedAfterDateTime string `json:"restrictForAppsCreatedAfterDateTime"`
-			} `json:"passwordCredentials"`
+			PasswordCredentials *[]appCredRestriction `json:"passwordCredentials"`
+			KeyCredentials      *[]appCredRestriction `json:"keyCredentials"`
 		} `json:"applicationRestrictions"`
 	}
 	if err := g.get(ctx, "/v1.0/policies/defaultAppManagementPolicy", &resp); err != nil {
@@ -438,6 +448,52 @@ func (g graph) defaultAppManagementPolicy(ctx context.Context, snap *Snapshot) e
 					if sum.UnclearReason == "" {
 						sum.UnclearReason = "unrecognised passwordLifetime state"
 					}
+				}
+			}
+		}
+	}
+	if resp.ApplicationRestrictions != nil && resp.ApplicationRestrictions.KeyCredentials != nil {
+		sum.KeyRestrictionsKnown = true
+		for _, entry := range *resp.ApplicationRestrictions.KeyCredentials {
+			if rawDate := strings.TrimSpace(entry.RestrictForAppsCreatedAfterDateTime); rawDate != "" {
+				cutoff, err := time.Parse(time.RFC3339Nano, rawDate)
+				if err != nil {
+					sum.KeyPolicyUnclear = true
+					if sum.KeyUnclearReason == "" {
+						sum.KeyUnclearReason = "unrecognised restrictForAppsCreatedAfterDateTime"
+					}
+					continue
+				}
+				if cutoff.After(snap.SyncedAt) {
+					continue
+				}
+			}
+			rt := strings.ToLower(strings.TrimSpace(entry.RestrictionType))
+			state := strings.ToLower(strings.TrimSpace(entry.State))
+			if rt != "asymmetrickeylifetime" {
+				continue
+			}
+			switch state {
+			case "enabled":
+				days, ok := parseISO8601DurationDays(entry.MaxLifetime)
+				if !ok {
+					sum.KeyPolicyUnclear = true
+					if sum.KeyUnclearReason == "" {
+						sum.KeyUnclearReason = "unrecognised maxLifetime duration"
+					}
+					continue
+				}
+				rounded := int(math.Ceil(days))
+				if !sum.KeyLifetimeCapped || rounded < sum.MaxKeyLifetimeDays {
+					sum.KeyLifetimeCapped = true
+					sum.MaxKeyLifetime = strings.TrimSpace(entry.MaxLifetime)
+					sum.MaxKeyLifetimeDays = rounded
+				}
+			case "disabled":
+			default:
+				sum.KeyPolicyUnclear = true
+				if sum.KeyUnclearReason == "" {
+					sum.KeyUnclearReason = "unrecognised asymmetricKeyLifetime state"
 				}
 			}
 		}
@@ -1078,6 +1134,43 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaAppManagement, "fail", "The tenant default app management policy is enabled, but does not block new client secrets or cap their lifetime.", appMgmt)
 	}
 
+	// 1e-ii. Entra ID default app management policy for certificates.
+	appCertMgmt := M365Finding{
+		CheckID:     "M365-ENTRA-APP-CERT-POLICY",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Enforce tenant-wide lifetime limits on Entra ID app certificates",
+		Remediation: "Enable the default Entra ID app management policy to cap asymmetricKeyLifetime for application certificates to 365 days or less.",
+		Frameworks:  []string{"Essential Eight: restrict administrative privileges", "CIS M365"},
+	}
+	switch {
+	case s.Coverage[AreaAppManagement].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaAppManagement, appCertMgmt))
+	case s.AppManagement.IsEnabled == nil:
+		appCertMgmt.Status = "not_assessed"
+		appCertMgmt.CurrentValue = "Microsoft Graph did not return isEnabled in the default app management policy."
+		appCertMgmt.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, appCertMgmt)
+	case !*s.AppManagement.IsEnabled:
+		addWithState(AreaAppManagement, "fail", "The tenant default app management policy is disabled, so apps have no tenant-wide limit on certificate lifetimes.", appCertMgmt)
+	case !s.AppManagement.KeyRestrictionsKnown:
+		appCertMgmt.Status = "not_assessed"
+		appCertMgmt.CurrentValue = "Microsoft Graph did not return applicationRestrictions.keyCredentials in the default app management policy."
+		appCertMgmt.Remediation = "Verify the app has Policy.Read.All with admin consent, then sync again."
+		findings = append(findings, appCertMgmt)
+	case s.AppManagement.KeyLifetimeCapped && s.AppManagement.MaxKeyLifetimeDays > 0 && s.AppManagement.MaxKeyLifetimeDays <= appCertMaxLifetimeDays:
+		addWithState(AreaAppManagement, "pass", fmt.Sprintf("The tenant default app management policy limits application certificates to %s (%s).", s.AppManagement.MaxKeyLifetime, countOf(s.AppManagement.MaxKeyLifetimeDays, "day", "days")), appCertMgmt)
+	case s.AppManagement.KeyLifetimeCapped && s.AppManagement.MaxKeyLifetimeDays > appCertMaxLifetimeDays:
+		addWithState(AreaAppManagement, "fail", fmt.Sprintf("The tenant default app management policy allows application certificates longer than %d days (%s).", appCertMaxLifetimeDays, s.AppManagement.MaxKeyLifetime), appCertMgmt)
+	case s.AppManagement.KeyPolicyUnclear:
+		appCertMgmt.Status = "not_assessed"
+		appCertMgmt.CurrentValue = "Microsoft Graph returned an incomplete or unrecognised default app management certificate policy (" + s.AppManagement.KeyUnclearReason + ")."
+		appCertMgmt.Remediation = "Review the tenant default app management policy in Entra ID, then sync again."
+		findings = append(findings, appCertMgmt)
+	default:
+		addWithState(AreaAppManagement, "fail", "The tenant default app management policy is enabled, but does not cap application certificate lifetimes.", appCertMgmt)
+	}
+
 	// 1f. Entra ID device registration MFA and Windows LAPS.
 	joinMFA := M365Finding{
 		CheckID:     "M365-ENTRA-DEVICE-JOIN-MFA",
@@ -1576,6 +1669,56 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 			findings = append(findings, secretAge)
 		default:
 			addWithState(AreaAppCredentials, "pass", "No high-privilege app holds a client secret older than 180 days or with a lifetime over 365 days.", secretAge)
+		}
+	}
+
+	// 4b. App certificate hygiene: stale or long-lived certificates on privileged apps.
+	certAge := M365Finding{
+		CheckID:     "M365-ENTRA-APP-CERT-AGE",
+		Domain:      "Entra ID",
+		Severity:    "high",
+		Title:       "Rotate stale or long-lived certificates on privileged apps",
+		Remediation: "Move privileged apps to managed identity or workload identity federation. Where an X.509 certificate is required, keep lifetimes at 365 days or less and rotate before expiry.",
+		Frameworks:  []string{"Essential Eight: restrict administrative privileges"},
+	}
+	if s.Coverage[AreaAppCredentials].Status != AreaOK {
+		findings = append(findings, notAssessed(AreaAppCredentials, certAge))
+	} else {
+		var flagged, unknownAge []string
+		for _, sp := range s.ServicePrincipals {
+			if sp.CredentialType != "certificate" {
+				continue
+			}
+			if !sp.Tier0Escalation && len(sp.HighPrivilegePermissions) == 0 {
+				continue
+			}
+			detail := sp.DisplayName
+			if detail == "" {
+				detail = sp.AppID
+			}
+			if sp.SecretAgeDays > appCertMaxAgeDays || sp.MaxSecretLifetimeDays > appCertMaxLifetimeDays {
+				var reasons []string
+				if sp.SecretAgeDays > appCertMaxAgeDays {
+					reasons = append(reasons, fmt.Sprintf("%dd old", sp.SecretAgeDays))
+				}
+				if sp.MaxSecretLifetimeDays > appCertMaxLifetimeDays {
+					reasons = append(reasons, fmt.Sprintf("%dd lifetime", sp.MaxSecretLifetimeDays))
+				}
+				flagged = append(flagged, fmt.Sprintf("%s (%s)", detail, strings.Join(reasons, ", ")))
+			} else if sp.SecretAgeUnknown {
+				unknownAge = append(unknownAge, detail)
+			}
+		}
+		switch {
+		case len(flagged) > 0:
+			addWithState(AreaAppCredentials, "fail", fmt.Sprintf("%s with high-privilege permissions hold stale or long-lived certificates: %s.", countOf(len(flagged), "app", "apps"), someOf(flagged, len(flagged))), certAge)
+		case len(unknownAge) > 0:
+			certAge.Status = "not_assessed"
+			certAge.CurrentValue = fmt.Sprintf("%s with high-privilege permissions hold active certificates with a missing start date: %s.", countOf(len(unknownAge), "app", "apps"), someOf(unknownAge, len(unknownAge)))
+			certAge.Remediation = "Verify keyCredentials startDateTime values in Entra ID, or move these apps to managed identity or workload identity federation."
+			findings = append(findings, certAge)
+		default:
+			addWithState(AreaAppCredentials, "pass", "No high-privilege app holds a certificate older than 365 days or with a lifetime over 365 days.", certAge)
 		}
 	}
 

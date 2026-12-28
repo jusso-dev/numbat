@@ -58,11 +58,12 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-CA-REG-SECURITY-INFO", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-CA-DEVICE-CODE-FLOW", Status: "fail"},
 		m365.M365Finding{CheckID: "M365-ENTRA-RISKY-CONSENT", Status: "fail"},
+		m365.M365Finding{CheckID: "M365-ENTRA-APP-CERT-AGE", Status: "fail"},
 	)
 	if got := Analyze(Input{M365: uncovered}); len(got.Paths) != 0 {
 		t.Fatalf("expected 0 paths for uncovered areas, got %d", len(got.Paths))
 	}
-	allAreas := []string{m365.AreaEntraPolicies, m365.AreaSharePoint, m365.AreaPrivilegedRoles, m365.AreaCrossTenant, m365.AreaIntune, m365.AreaDeviceRegistration, m365.AreaConditionalAccess}
+	allAreas := []string{m365.AreaEntraPolicies, m365.AreaSharePoint, m365.AreaPrivilegedRoles, m365.AreaCrossTenant, m365.AreaIntune, m365.AreaDeviceRegistration, m365.AreaConditionalAccess, m365.AreaAppCredentials}
 	nonFail := testM365PostureSnap(allAreas,
 		m365.M365Finding{CheckID: "M365-ENTRA-USER-CONSENT", Status: "pass"},
 		m365.M365Finding{CheckID: "M365-ENTRA-USER-APP-REG", Status: "not_assessed"},
@@ -77,6 +78,7 @@ func TestM365PosturePathsFailClosed(t *testing.T) {
 		m365.M365Finding{CheckID: "M365-CA-REG-SECURITY-INFO", Status: "pass"},
 		m365.M365Finding{CheckID: "M365-CA-DEVICE-CODE-FLOW", Status: "pass"},
 		m365.M365Finding{CheckID: "M365-ENTRA-RISKY-CONSENT", Status: "not_assessed"},
+		m365.M365Finding{CheckID: "M365-ENTRA-APP-CERT-AGE", Status: "pass"},
 	)
 	if got := Analyze(Input{M365: nonFail}); len(got.Paths) != 0 {
 		t.Fatalf("expected 0 paths for pass/not_assessed findings, got %d", len(got.Paths))
@@ -195,6 +197,14 @@ func TestM365PosturePathsIndividualAndCombined(t *testing.T) {
 			wantID:    "AP-CLOUD-M365-DEVICE-CODE-FLOW",
 			wantSev:   "high",
 			wantEntry: "email",
+		},
+		{
+			name:      "privileged app certificate age",
+			areas:     []string{m365.AreaAppCredentials},
+			finding:   m365.M365Finding{CheckID: "M365-ENTRA-APP-CERT-AGE", Status: "fail", CurrentValue: "1 app with high-privilege permissions holds a stale certificate.", Remediation: "Move privileged apps to managed identity or workload identity federation."},
+			wantID:    "AP-CLOUD-ENTRA-APP-CERT",
+			wantSev:   "high",
+			wantEntry: "cloud_identity",
 		},
 	}
 	for _, tc := range cases {
