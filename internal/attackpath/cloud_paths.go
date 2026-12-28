@@ -1568,10 +1568,12 @@ func discoverDevOpsPaths(svc cloud.Service, failed map[string]cloud.Finding) []D
 		{"DO-PIPELINE-FORK-APPROVAL", "Require a team member comment before Azure DevOps builds fork pull requests", "ISM-1508", "Pull requests from forked repositories can run builds automatically without a team member comment."},
 		{"DO-VARIABLES-SECRET", "Rotate exposed passwords and lock them in Azure DevOps variable groups", "ISM-1508", "Variable groups store values that look like passwords in plain text."},
 		{"DO-VARIABLES-OPEN", "Restrict Azure DevOps variable groups to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline in the project can read secrets and variables from an unrestricted variable group."},
+		{"DO-VARIABLES-CHECKS", "Add an approval, branch control or required template check to Azure DevOps variable groups", "ISM-1546", "Variable groups expose secrets to pipeline runs with no approval, branch control or required template check."},
 		{"DO-ENV-OPEN", "Restrict Azure DevOps deployment environments to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline in the project can deploy directly to an unrestricted environment."},
 		{"DO-ENV-CHECKS", "Add an approval, branch control or required template check to Azure DevOps environments", "ISM-1546", "Deployment environments accept releases with no approval, branch control or required template check."},
 		{"DO-CONNECTION-CHECKS", "Add an approval, branch control or required template check to Azure DevOps service connections", "ISM-1546", "Service connections to cloud environments accept pipeline runs with no approval, branch control or required template check."},
 		{"DO-QUEUE-OPEN", "Restrict self-hosted Azure DevOps agent pools to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline in the project can execute code on a self-hosted agent pool inside your network."},
+		{"DO-QUEUE-CHECKS", "Add an approval, branch control or required template check to self-hosted Azure DevOps agent pools", "ISM-1546", "Self-hosted agent pools run pipeline jobs inside your network with no approval, branch control or required template check."},
 		{"DO-SECUREFILE-OPEN", "Restrict Azure DevOps secure files to approved pipelines", "E8-P5 / ISM-1508", "Any pipeline in the project can download signing certificates or credential files from Library."},
 		{"DO-SECUREFILE-CHECKS", "Add an approval, branch control or required template check to Azure DevOps secure files", "ISM-1546", "Secure files in Library accept pipeline downloads with no approval, branch control or required template check."},
 	}

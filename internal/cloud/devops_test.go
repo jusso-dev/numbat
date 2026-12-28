@@ -32,7 +32,9 @@ func organisation(t *testing.T, answers map[string]string) DevOpsConfig {
 		in + "pipelines/pipelinepermissions/securefile/sf1":  `{"resource":{"type":"securefile","id":"sf1"},"pipelines":[{"id":6,"authorized":true}]}`,
 		in + "pipelines/checks/configurations?endpoint":      `{"value":[{"id":21,"isDisabled":false,"type":{"id":"8c6f20a7-a545-4486-9777-f762fafe0d4d","name":"Approval"}}]}`,
 		in + "pipelines/checks/configurations?environment":   `{"value":[{"id":22,"isDisabled":false,"type":{"id":"8c6f20a7-a545-4486-9777-f762fafe0d4d","name":"Approval"}}]}`,
+		in + "pipelines/checks/configurations?queue":         `{"value":[{"id":24,"isDisabled":false,"type":{"id":"8c6f20a7-a545-4486-9777-f762fafe0d4d","name":"Approval"}}]}`,
 		in + "pipelines/checks/configurations?securefile":    `{"value":[{"id":23,"isDisabled":false,"type":{"id":"8c6f20a7-a545-4486-9777-f762fafe0d4d","name":"Approval"}}]}`,
+		in + "pipelines/checks/configurations?variablegroup": `{"value":[{"id":25,"isDisabled":false,"type":{"id":"8c6f20a7-a545-4486-9777-f762fafe0d4d","name":"Approval"}}]}`,
 	}
 	for k, v := range answers {
 		base[strings.Replace(k, "~", in, 1)] = v
@@ -52,7 +54,7 @@ func organisation(t *testing.T, answers map[string]string) DevOpsConfig {
 		if strings.HasSuffix(r.URL.Path, "pipelines/checks/configurations") {
 			q := r.URL.Query()
 			rt := q.Get("resourceType")
-			if (rt != "environment" && rt != "endpoint" && rt != "securefile") || q.Get("resourceId") == "" || q.Get("$expand") != "settings" {
+			if (rt != "environment" && rt != "endpoint" && rt != "securefile" && rt != "queue" && rt != "variablegroup") || q.Get("resourceId") == "" || q.Get("$expand") != "settings" {
 				t.Errorf("unexpected checks query: %s", r.URL)
 			}
 		}
@@ -89,8 +91,9 @@ func buildPolicy(enabled, blocking, deleted bool, defID int, scope string) strin
 func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 	const (
 		settings, policies, endpoints, variables, allowed = "~build/generalsettings", "~policy/configurations", "~serviceendpoint/endpoints", "~distributedtask/variablegroups", "~pipelines/pipelinepermissions/endpoint/e1"
-		varAllowed, envs, envAllowed, envChecks           = "~pipelines/pipelinepermissions/variablegroup/3", "~distributedtask/environments", "~pipelines/pipelinepermissions/environment/7", "~pipelines/checks/configurations"
-		connChecks, queues, queueAllowed                  = "~pipelines/checks/configurations?endpoint", "~distributedtask/queues", "~pipelines/pipelinepermissions/queue/9"
+		varAllowed, varChecks                             = "~pipelines/pipelinepermissions/variablegroup/3", "~pipelines/checks/configurations?variablegroup"
+		envs, envAllowed, envChecks                       = "~distributedtask/environments", "~pipelines/pipelinepermissions/environment/7", "~pipelines/checks/configurations"
+		connChecks, queues, queueAllowed, queueChecks     = "~pipelines/checks/configurations?endpoint", "~distributedtask/queues", "~pipelines/pipelinepermissions/queue/9", "~pipelines/checks/configurations?queue"
 		secFiles, secFileAllowed, secFileChecks           = "~distributedtask/securefiles", "~pipelines/pipelinepermissions/securefile/sf1", "~pipelines/checks/configurations?securefile"
 	)
 	list := func(items ...string) string { return `{"value":[` + strings.Join(items, ",") + `]}` }
@@ -164,6 +167,15 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 		"var group open":               {path: variables, answer: list(`{"id":3,"name":"g","variables":{}}`), extra: map[string]string{varAllowed: `{"allPipelines":{"authorized":true}}`}, check: devopsVariablesOpen.ID, want: Fail},
 		"var group perms unreadable":   {path: variables, answer: list(`{"id":3,"name":"g","variables":{}}`), extra: map[string]string{varAllowed: "403"}, check: devopsVariablesOpen.ID, want: NotKnown},
 		"var groups unreadable":        {path: variables, answer: "403", check: devopsVariablesOpen.ID, want: NotKnown},
+		"var group checks none":        {check: devopsVariablesChecks.ID, want: Nothing},
+		"var group check approval":     {path: variables, answer: list(`{"id":3,"name":"g","variables":{}}`), check: devopsVariablesChecks.ID, want: Pass},
+		"var group check branch":       {path: variables, answer: list(`{"id":3,"name":"g","variables":{}}`), extra: map[string]string{varChecks: list(`{"id":51,"isDisabled":false,"type":{"id":"` + taskCheckType + `","name":"Task Check"},"settings":{"definitionRef":{"id":"` + branchControlTaskID + `","name":"evaluatebranchprotection"}}}`)}, check: devopsVariablesChecks.ID, want: Pass},
+		"var group check template":     {path: variables, answer: list(`{"id":3,"name":"g","variables":{}}`), extra: map[string]string{varChecks: list(`{"id":52,"isDisabled":false,"type":{"id":"` + extendsCheckType + `","name":"ExtendsCheck"}}`)}, check: devopsVariablesChecks.ID, want: Pass},
+		"var group check empty":        {path: variables, answer: list(`{"id":3,"name":"g","variables":{}}`), extra: map[string]string{varChecks: list()}, check: devopsVariablesChecks.ID, want: Fail},
+		"var group check disabled":     {path: variables, answer: list(`{"id":3,"name":"g","variables":{}}`), extra: map[string]string{varChecks: list(`{"id":53,"isDisabled":true,"type":{"id":"` + approvalCheckType + `","name":"Approval"}}`)}, check: devopsVariablesChecks.ID, want: Fail},
+		"var group check lock only":    {path: variables, answer: list(`{"id":3,"name":"g","variables":{}}`), extra: map[string]string{varChecks: list(`{"id":54,"isDisabled":false,"type":{"id":"2ef31ad6-baa0-403a-8b45-2cbc9b4e5563","name":"ExclusiveLock"}}`)}, check: devopsVariablesChecks.ID, want: Fail},
+		"var group checks unreadable":  {path: variables, answer: list(`{"id":3,"name":"g","variables":{}}`), extra: map[string]string{varChecks: "403"}, check: devopsVariablesChecks.ID, want: NotKnown},
+		"var group checks list unread": {path: variables, answer: "403", check: devopsVariablesChecks.ID, want: NotKnown},
 		"env restricted":               {check: devopsEnvOpen.ID, want: Pass},
 		"env open":                     {path: envAllowed, answer: `{"allPipelines":{"authorized":true}}`, check: devopsEnvOpen.ID, want: Fail},
 		"env perms unreadable":         {path: envAllowed, answer: "403", check: devopsEnvOpen.ID, want: NotKnown},
@@ -194,6 +206,16 @@ func TestEachDevOpsSettingIsJudgedByWhatItSays(t *testing.T) {
 		"queue isHosted omitted":       {path: queues, answer: list(`{"id":9,"name":"Internal","pool":{"id":10,"name":"Internal"}}`), check: devopsQueueOpen.ID, want: NotKnown},
 		"queues unreadable":            {path: queues, answer: "403", check: devopsQueueOpen.ID, want: NotKnown},
 		"queues only hosted":           {path: queues, answer: list(`{"id":10,"name":"Azure Pipelines","pool":{"id":20,"name":"Azure Pipelines","isHosted":true}}`), check: devopsQueueOpen.ID, want: Nothing},
+		"queue check approval":         {check: devopsQueueChecks.ID, want: Pass},
+		"queue check branch control":   {path: queueChecks, answer: list(`{"id":61,"isDisabled":false,"type":{"id":"` + taskCheckType + `","name":"Task Check"},"settings":{"definitionRef":{"id":"` + branchControlTaskID + `","name":"evaluatebranchprotection"}}}`), check: devopsQueueChecks.ID, want: Pass},
+		"queue check template":         {path: queueChecks, answer: list(`{"id":62,"isDisabled":false,"type":{"id":"` + extendsCheckType + `","name":"ExtendsCheck"}}`), check: devopsQueueChecks.ID, want: Pass},
+		"queue check empty":            {path: queueChecks, answer: list(), check: devopsQueueChecks.ID, want: Fail},
+		"queue check disabled":         {path: queueChecks, answer: list(`{"id":63,"isDisabled":true,"type":{"id":"` + approvalCheckType + `","name":"Approval"}}`), check: devopsQueueChecks.ID, want: Fail},
+		"queue check lock only":        {path: queueChecks, answer: list(`{"id":64,"isDisabled":false,"type":{"id":"2ef31ad6-baa0-403a-8b45-2cbc9b4e5563","name":"ExclusiveLock"}}`), check: devopsQueueChecks.ID, want: Fail},
+		"queue checks unreadable":      {path: queueChecks, answer: "403", check: devopsQueueChecks.ID, want: NotKnown},
+		"queue checks isHosted omit":   {path: queues, answer: list(`{"id":9,"name":"Internal","pool":{"id":10,"name":"Internal"}}`), check: devopsQueueChecks.ID, want: NotKnown},
+		"queue checks list unread":     {path: queues, answer: "403", check: devopsQueueChecks.ID, want: NotKnown},
+		"queue checks only hosted":     {path: queues, answer: list(`{"id":10,"name":"Azure Pipelines","pool":{"id":20,"name":"Azure Pipelines","isHosted":true}}`), check: devopsQueueChecks.ID, want: Nothing},
 		"forks are not built":          {check: devopsForks.ID, want: Pass},
 		"forks get secrets":            {path: settings, answer: `{"buildsEnabledForForks":true,"enforceNoAccessToSecretsFromForks":false}`, check: devopsForks.ID, want: Fail},
 		"forks get none":               {path: settings, answer: `{"buildsEnabledForForks":true,"enforceNoAccessToSecretsFromForks":true}`, check: devopsForks.ID, want: Pass},
@@ -305,15 +327,17 @@ func TestDevOpsPermissionAndCheckErrorsRecordDiagnosticNote(t *testing.T) {
 		"connection permissions 403": {"~pipelines/pipelinepermissions/endpoint/e1", "403", devopsConnections.ID, "Pipeline permissions could not be read:"},
 		"connection checks 500":      {"~pipelines/checks/configurations?endpoint", "500", devopsConnectionChecks.ID, "Approvals and checks could not be read:"},
 		"variable group perms 403":   {"~pipelines/pipelinepermissions/variablegroup/3", "403", devopsVariablesOpen.ID, "Pipeline permissions could not be read:"},
+		"variable group checks 403":  {"~pipelines/checks/configurations?variablegroup", "403", devopsVariablesChecks.ID, "Approvals and checks could not be read:"},
 		"environment perms 500":      {"~pipelines/pipelinepermissions/environment/7", "500", devopsEnvOpen.ID, "Pipeline permissions could not be read:"},
 		"environment checks 403":     {"~pipelines/checks/configurations?environment", "403", devopsEnvChecks.ID, "Approvals and checks could not be read:"},
 		"queue perms 403":            {"~pipelines/pipelinepermissions/queue/9", "403", devopsQueueOpen.ID, "Pipeline permissions could not be read:"},
+		"queue checks 500":           {"~pipelines/checks/configurations?queue", "500", devopsQueueChecks.ID, "Approvals and checks could not be read:"},
 		"secure file perms 403":      {"~pipelines/pipelinepermissions/securefile/sf1", "403", devopsSecureFileOpen.ID, "Pipeline permissions could not be read:"},
 		"secure file checks 500":     {"~pipelines/checks/configurations?securefile", "500", devopsSecureFileChecks.ID, "Approvals and checks could not be read:"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			overrides := map[string]string{tc.path: tc.status}
-			if tc.check == devopsVariablesOpen.ID {
+			if tc.check == devopsVariablesOpen.ID || tc.check == devopsVariablesChecks.ID {
 				overrides["~distributedtask/variablegroups"] = `{"value":[{"id":3,"name":"g","variables":{}}]}`
 			}
 			snap, err := readDevOps(t.Context(), http.DefaultClient, organisation(t, overrides), time.Now())

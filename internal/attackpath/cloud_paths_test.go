@@ -1025,6 +1025,8 @@ func TestDevOpsConnectionChecksAndQueueOpenAttackPaths(t *testing.T) {
 	}{
 		{"DO-CONNECTION-CHECKS", "A service connection has no approval, branch or template check", "Add an enabled approval check.", "Production subscription"},
 		{"DO-QUEUE-OPEN", "Any pipeline can run on a self-hosted agent pool", "Restrict agent pool permissions.", "Internal network agents"},
+		{"DO-QUEUE-CHECKS", "A self-hosted agent pool has no approval, branch or template check", "Add an enabled approval check.", "Internal network agents"},
+		{"DO-VARIABLES-CHECKS", "A variable group has no approval, branch or template check", "Add an enabled approval check.", "records-release"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.DevOps, "Azure DevOps", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})

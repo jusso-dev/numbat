@@ -48,6 +48,9 @@ var (
 	devopsQueueOpen = Check{ID: "DO-QUEUE-OPEN", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "Self-hosted agent pools restrict which pipelines may run on them", Problem: "Any pipeline can run on a self-hosted agent pool",
 		Why: "Self-hosted build agents sit inside your network and often reach internal servers or hold cloud identities. Allowing every pipeline to use them lets anyone who can edit a pipeline run code inside your network.",
 		Fix: "In Project settings, Agent pools, open each self-hosted pool, choose Security, and restrict pipeline permissions to only the pipelines that need it.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/agents/pools-queues"}
+	devopsQueueChecks = Check{ID: "DO-QUEUE-CHECKS", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "Self-hosted agent pools enforce approval, branch or template checks", Problem: "A self-hosted agent pool has no approval, branch or template check",
+		Why: "Without an active approval, branch control or required template check on a self-hosted agent pool, an unreviewed branch in an allowed pipeline can execute code inside your internal network.",
+		Fix: "In Project settings, Agent pools, open each self-hosted pool, choose Approvals and checks, and add an enabled Approval, Branch control or Required template check.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/process/approvals"}
 	devopsSecrets = Check{ID: "DO-CONNECTION-SECRET", Service: DevOps, Area: "Connections", Severity: "medium", Title: "Connections to Azure have no stored secret", Problem: "Connections to Azure use a stored secret",
 		Why: "A secret can be copied and used from anywhere until it expires. Workload identity federation has none.",
 		Fix: "In the service connection, choose Convert to use workload identity federation.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/library/connect-to-azure"}
@@ -57,6 +60,9 @@ var (
 	devopsVariablesOpen = Check{ID: "DO-VARIABLES-OPEN", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "A pipeline has to be allowed to use a variable group", Problem: "Any pipeline can read a variable group",
 		Why: "Whoever can add or edit a pipeline in the project can then read every variable and secret in the group.",
 		Fix: "In Library, open the variable group, choose Pipeline permissions, and restrict access so only the pipelines that need it can read it.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/library/variable-groups"}
+	devopsVariablesChecks = Check{ID: "DO-VARIABLES-CHECKS", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "Variable groups enforce approval, branch or template checks", Problem: "A variable group has no approval, branch or template check",
+		Why: "Without an active approval, branch control or required template check on a variable group, an unreviewed branch in an allowed pipeline can read secrets and variables from the group.",
+		Fix: "In Library, open the variable group, choose Approvals and checks, and add an enabled Approval, Branch control or Required template check.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/process/approvals"}
 	devopsEnvOpen = Check{ID: "DO-ENV-OPEN", Service: DevOps, Area: "Pipelines", Severity: "high", Title: "A pipeline has to be allowed to deploy to an environment", Problem: "Any pipeline can deploy to an environment",
 		Why: "Whoever can add or edit a pipeline in the project can then deploy straight into that environment.",
 		Fix: "In Pipelines, Environments, open the environment, choose Security, and restrict pipeline permissions to only the deployment pipelines that need it.", Learn: "https://learn.microsoft.com/azure/devops/pipelines/process/environments"}
@@ -155,6 +161,9 @@ type devopsQueue struct {
 	project       string
 	open          *bool
 	openErr       string
+	checksRead    bool
+	checksErr     string
+	guarded       bool
 	hostedUnknown bool
 	ID            int    `json:"id"`
 	Name          string `json:"name"`
@@ -183,12 +192,15 @@ func (r *devopsRepository) at() Resource {
 }
 
 type devopsVariables struct {
-	project   string
-	open      *bool
-	openErr   string
-	ID        int    `json:"id"`
-	Name      string `json:"name"`
-	Variables map[string]struct {
+	project    string
+	open       *bool
+	openErr    string
+	checksRead bool
+	checksErr  string
+	guarded    bool
+	ID         int    `json:"id"`
+	Name       string `json:"name"`
+	Variables  map[string]struct {
 		Value  json.RawMessage `json:"value"`
 		Secret bool            `json:"isSecret"`
 	} `json:"variables"`
@@ -405,6 +417,7 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 		for _, g := range groups {
 			g.project = p.Name
 			g.open, g.openErr = pipelineOpen("variablegroup", strconv.Itoa(g.ID))
+			g.checksRead, g.guarded, g.checksErr = hasGuardCheck("variablegroup", strconv.Itoa(g.ID))
 			d.variables = append(d.variables, g)
 		}
 
@@ -428,6 +441,7 @@ func readDevOps(ctx context.Context, client *http.Client, config DevOpsConfig, n
 				q.hostedUnknown = true
 			} else {
 				q.open, q.openErr = pipelineOpen("queue", strconv.Itoa(q.ID))
+				q.checksRead, q.guarded, q.checksErr = hasGuardCheck("queue", strconv.Itoa(q.ID))
 			}
 			d.queues = append(d.queues, q)
 		}
@@ -626,6 +640,23 @@ func (d *devopsData) findings() []Finding {
 			}
 			return good, at
 		}), d.failed["agent pools"]),
+		partly(judge(devopsQueueChecks, "self-hosted agent pool that the app can see", "self-hosted agent pools that the app can see", d.queues, nil, func(q devopsQueue) (verdict, Resource) {
+			at := Resource{ID: fmt.Sprint(q.ID), Name: q.Name, Where: q.project}
+			switch {
+			case q.hostedUnknown:
+				at.Note = "Azure DevOps did not report whether this agent pool is self-hosted"
+				return unsure, at
+			case !q.checksRead:
+				if q.checksErr != "" {
+					at.Note = "Approvals and checks could not be read: " + q.checksErr
+				}
+				return unsure, at
+			case !q.guarded:
+				at.Note = "No active approval, branch control or required template check"
+				return wrong, at
+			}
+			return good, at
+		}), d.failed["agent pools"]),
 		partly(judge(devopsSecrets, "connection to Azure that the app can see", "connections to Azure that the app can see", slices.DeleteFunc(slices.Clone(d.connections), func(c devopsConnection) bool { return !strings.EqualFold(c.Type, "azurerm") }), nil,
 			func(c devopsConnection) (verdict, Resource) {
 				at := Resource{ID: c.ID, Name: c.Name, Where: c.project}
@@ -652,6 +683,20 @@ func (d *devopsData) findings() []Finding {
 				}
 				return unsure, at
 			case *v.open:
+				return wrong, at
+			}
+			return good, at
+		}), d.failed["variable groups"]),
+		partly(judge(devopsVariablesChecks, "variable group that the app can see", "variable groups that the app can see", d.variables, nil, func(v devopsVariables) (verdict, Resource) {
+			at := Resource{ID: fmt.Sprint(v.ID), Name: v.Name, Where: v.project}
+			switch {
+			case !v.checksRead:
+				if v.checksErr != "" {
+					at.Note = "Approvals and checks could not be read: " + v.checksErr
+				}
+				return unsure, at
+			case !v.guarded:
+				at.Note = "No active approval, branch control or required template check"
 				return wrong, at
 			}
 			return good, at
