@@ -3259,6 +3259,256 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-SEARCH-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AI Search service", "AI Search services")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure AI Search service allows local API keys", "Azure AI Search services allow local API keys")
+		entryID := "entry:cloud:azure-search-auth"
+		vulnID := "vuln:cloud:az-search-auth"
+		crownID := "crown:cloud:azure-search-auth"
+		step := "Local API key authentication is enabled on one or more Azure AI Search services."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local API keys are enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local API keys are enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SEARCH-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Indexed enterprise documents and vector stores in AI Search",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Static API keys bypass Entra ID on %s.", names), svc),
+			BusinessRisk:    "A leaked AI Search admin or query key exposes indexed documents and embeddings without Entra ID sign-in or MFA.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked AI Search key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local API keys enabled", Sublabel: cloudNames(f, 2, "service", "services"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Indexed documents in AI Search", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a static search key", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Query or modify search indexes", Evidence: fmt.Sprintf("Local API keys enabled on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"An attacker extracts an AI Search admin or query key from code, scripts or CI logs.",
+				"They query or alter indexed enterprise knowledge bases without Entra ID authorisation.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local API key authentication on Azure AI Search services", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.Search/searchServices/listAdminKeys\", \"Microsoft.Search/searchServices/listQueryKeys\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-IOTHUB-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "IoT hub", "IoT hubs")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure IoT Hub allows local SAS keys", "Azure IoT Hubs allow local SAS keys")
+		entryID := "entry:cloud:azure-iothub-auth"
+		vulnID := "vuln:cloud:az-iothub-auth"
+		crownID := "crown:cloud:azure-iothub-auth"
+		step := "Local shared access key authentication is enabled on one or more Azure IoT Hubs."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local shared access keys are enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local shared access keys are enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-IOTHUB-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Device fleets, telemetry and cloud-to-device commands",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Shared access keys bypass Entra ID on %s.", names), svc),
+			BusinessRisk:    "A leaked IoT Hub shared access key lets attackers read device telemetry or issue unauthorised commands to connected devices.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked IoT Hub key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local SAS auth enabled", Sublabel: cloudNames(f, 2, "hub", "hubs"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "IoT device fleets and telemetry", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a static IoT Hub key", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read telemetry or send device commands", Evidence: fmt.Sprintf("Local SAS keys enabled on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"An attacker obtains an IoT Hub policy key from embedded config, scripts or logs.",
+				"They connect without Entra ID sign-in to inject telemetry or control connected devices.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local SAS authentication on Azure IoT Hubs", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Devices/IotHubs/listkeys\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-BATCH-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Batch account", "Batch accounts")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Batch account allows shared key authentication", "Azure Batch accounts allow shared key authentication")
+		entryID := "entry:cloud:azure-batch-auth"
+		vulnID := "vuln:cloud:az-batch-auth"
+		crownID := "crown:cloud:azure-batch-auth"
+		step := "Shared key authentication is enabled on one or more Azure Batch accounts."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Shared key authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Shared key authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-BATCH-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Batch compute pools, jobs and managed identities",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Shared account keys bypass Entra ID on %s.", names), svc),
+			BusinessRisk:    "A leaked Batch account key allows submitting arbitrary compute jobs and accessing attached storage or managed identities.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Defense Evasion"},
+			MITRETechniques: []string{"T1552", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked Batch key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "SharedKey auth enabled", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Batch pools and compute workloads", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a Batch shared key", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Submit unauthorised compute jobs", Evidence: fmt.Sprintf("Shared key authentication enabled on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"An attacker steals a Batch shared key from scripts, job templates or CI logs.",
+				"They schedule compute tasks without Entra ID sign-in or RBAC reviews.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Remove SharedKey authentication from Azure Batch accounts", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Batch/batchAccounts/listKeys\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-GRAFANA-APIKEY"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Managed Grafana workspace", "Managed Grafana workspaces")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Managed Grafana workspace allows API keys", "Azure Managed Grafana workspaces allow API keys")
+		entryID := "entry:cloud:azure-grafana-apikey"
+		vulnID := "vuln:cloud:az-grafana-apikey"
+		crownID := "crown:cloud:azure-grafana-apikey"
+		step := "Static API key authentication is enabled on one or more Azure Managed Grafana workspaces."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("API key authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("API key authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-GRAFANA-APIKEY",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Observability dashboards, alerts and connected data sources",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Static API keys bypass Entra ID on %s.", names), svc),
+			BusinessRisk:    "A leaked Grafana API key lets attackers query operational dashboards, alter alerts or access connected monitoring sources.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked Grafana API key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Grafana API keys enabled", Sublabel: cloudNames(f, 2, "workspace", "workspaces"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Dashboards and telemetry sources", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Use a static Grafana API key", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read dashboards or alter monitoring alerts", Evidence: fmt.Sprintf("API keys enabled on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker recovers a long-lived Grafana API key from automation scripts or tickets.",
+				"They inspect dashboards and connected data sources without Entra ID MFA.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable API key creation on Azure Managed Grafana workspaces", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Dashboard/grafana/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-REGISTRY-EXPORT"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "container registry", "container registries")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure container registry allows unrestricted image exports", "Azure container registries allow unrestricted image exports")
+		entryID := "entry:cloud:azure-registry-export"
+		vulnID := "vuln:cloud:az-registry-export"
+		crownID := "crown:cloud:azure-registry-export"
+		step := "Artifact export policy is not disabled on one or more Azure container registries."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Export policy is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Export policy is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-REGISTRY-EXPORT",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Private container images, application code and build artefacts",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Image exports are permitted from %s.", names), svc),
+			BusinessRisk:    "A compromised caller with export permissions can copy private container images and embedded logic to external registries.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Collection", "Credential Access"},
+			MITRETechniques: []string{"T1530", "T1552"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised registry identity", Sublabel: "Export pipeline access", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Image export policy enabled", Sublabel: cloudNames(f, 2, "registry", "registries"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Private container images and code", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1530", Label: "Export private images from the registry", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1552", Label: "Extract source code or secrets from layers", Evidence: fmt.Sprintf("Export policy enabled on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker with registry permissions creates an export job pointing to an external destination.",
+				"Private container layers are copied outside Azure and inspected for application secrets.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable exportPolicy on Azure container registries", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.ContainerRegistry/registries/exportPipeline/write\", \"Microsoft.ContainerRegistry/registries/write\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 

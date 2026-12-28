@@ -297,6 +297,12 @@ func entraRiskyUsers(f *facts) assessment {
 	}, "Microsoft Entra ID Protection: no confirmed compromised or high-risk users are currently flagged.")
 }
 
+func entraRiskyWorkloads(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaRiskyWorkloads, checkID: "M365-ENTRA-RISKY-WORKLOADS", label: "Confirmed compromised and high-risk Entra ID workload identities"},
+	}, "Microsoft Entra ID Protection: no confirmed compromised or high-risk workload identities are currently flagged.")
+}
+
 func sharePointSharingAndLegacyAuth(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaSharePoint, checkID: "M365-SPO-ANONYMOUS-LINKS", label: "SharePoint and OneDrive anonymous links"},

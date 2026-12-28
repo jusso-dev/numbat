@@ -427,6 +427,22 @@ AuditLogs
 | project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result
 | order by TimeGenerated desc`
 
+	q33 := `// Numbat: Failed or anomalous Entra ID service principal sign-ins
+// Looks for workload identities with failed sign-ins or activity from three or more distinct IP addresses over the last 14 days.
+AADServicePrincipalSignInLogs
+| where TimeGenerated > ago(14d)
+| summarize SignIns=count(), FailedSignIns=countif(ResultType != "0"), DistinctIPs=dcount(IPAddress), Resources=make_set(ResourceDisplayName, 10) by ServicePrincipalName, AppId
+| where FailedSignIns > 0 or DistinctIPs >= 3
+| order by FailedSignIns desc, DistinctIPs desc`
+
+	q34 := `// Numbat: Azure backup immutability and protected item deletions
+// Looks for Recovery Services vault or Backup vault configuration updates and backup item deletions over the last 30 days.
+AzureActivity
+| where TimeGenerated > ago(30d)
+| where OperationNameValue has_any ("Microsoft.RecoveryServices/vaults/backupconfig/write", "Microsoft.DataProtection/backupVaults/write", "Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete", "Microsoft.DataProtection/backupVaults/backupInstances/delete")
+| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId
+| order by TimeGenerated desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -651,6 +667,20 @@ AuditLogs
 			Target:      "Microsoft Sentinel",
 			Description: "Changes to Group.Unified or Password Rule Settings directory settings in Entra ID over the last 30 days.",
 			KQL:         q32,
+		},
+		{
+			ID:          "KQL-ENTRA-RISKY-WORKLOAD-SIGNINS",
+			Title:       "Failed or anomalous Entra ID service principal sign-ins",
+			Target:      "Microsoft Sentinel",
+			Description: "Workload identities with failed sign-ins or activity from three or more distinct IP addresses over the last 14 days.",
+			KQL:         q33,
+		},
+		{
+			ID:          "KQL-AZURE-BACKUP-IMMUTABILITY-CHANGE",
+			Title:       "Azure backup immutability and protected item deletions",
+			Target:      "Microsoft Sentinel",
+			Description: "Recovery Services vault or Backup vault configuration updates and backup item deletions over the last 30 days.",
+			KQL:         q34,
 		},
 	}, nil
 }

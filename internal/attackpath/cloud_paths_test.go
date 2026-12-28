@@ -1114,6 +1114,44 @@ func TestAzureSQLFirewallAndDevOpsSecureFileAttackPaths(t *testing.T) {
 	}
 }
 
+func TestAzureSearchIoTBatchGrafanaAndRegistryExportAttackPaths(t *testing.T) {
+	checkIDs := []string{"AZ-SEARCH-AUTH", "AZ-IOTHUB-AUTH", "AZ-BATCH-AUTH", "AZ-GRAFANA-APIKEY", "AZ-REGISTRY-EXPORT"}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, id := range checkIDs {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: id}, Status: st})
+		}
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	for _, tc := range []struct {
+		id, problem, fix, target, wantID string
+	}{
+		{"AZ-SEARCH-AUTH", "AI Search services allow local API key authentication", "Disable local keys.", "srch-01", "AP-CLOUD-AZURE-SEARCH-AUTH"},
+		{"AZ-IOTHUB-AUTH", "IoT hubs allow local SAS keys", "Disable local keys.", "iot-01", "AP-CLOUD-AZURE-IOTHUB-AUTH"},
+		{"AZ-BATCH-AUTH", "Batch accounts allow shared key authentication", "Remove SharedKey.", "batch-01", "AP-CLOUD-AZURE-BATCH-AUTH"},
+		{"AZ-GRAFANA-APIKEY", "Managed Grafana workspaces allow API keys", "Disable API keys.", "amg-01", "AP-CLOUD-AZURE-GRAFANA-APIKEY"},
+		{"AZ-REGISTRY-EXPORT", "Container registries allow image exports", "Disable exportPolicy.", "acr-01", "AP-CLOUD-AZURE-REGISTRY-EXPORT"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != "high" || p.EntryVector != "cloud_identity" {
+				t.Fatalf("%s: got sev=%s entry=%s, want high/cloud_identity", tc.id, p.Severity, p.EntryVector)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", tc.id, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", tc.id, sim.After.TotalPaths)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+}
+
 func TestAzureSubnetNoNSGAndAMLManagedNetworkAttackPaths(t *testing.T) {
 	checkIDs := []string{"AZ-SUBNET-NO-NSG", "AZ-AML-MANAGED-NET"}
 	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
