@@ -1759,6 +1759,98 @@ func TestAzureDatabaseEntraAndVaultRBACAttackPaths(t *testing.T) {
 	assertCloudPathInvariants(t, emptyRes)
 }
 
+func TestAzureStorageOAuthAndOSSDBBackupAttackPaths(t *testing.T) {
+	t.Run("storage OAuth single finding", func(t *testing.T) {
+		for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", cloud.Finding{Check: cloud.Check{ID: "AZ-STORAGE-OAUTH"}, Status: st})}})
+			if len(res.Paths) != 0 {
+				t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+			}
+		}
+		disconnected := Analyze(Input{Cloud: []cloud.Service{{
+			ID: cloud.Azure, Name: "Azure", Connected: false,
+			Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: []cloud.Finding{failFinding("AZ-STORAGE-OAUTH", "Storage accounts default to shared key authorisation in the Azure portal", "Default to Entra ID.", "stlegacy01")}},
+		}}})
+		if len(disconnected.Paths) != 0 {
+			t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+		}
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding("AZ-STORAGE-OAUTH", "Storage accounts default to shared key authorisation in the Azure portal", "Default to Entra ID.", "stlegacy01"))}})
+		p := findPath(t, res, "AP-CLOUD-AZURE-STORAGE-OAUTH")
+		if p.Severity != "high" || p.EntryVector != "cloud_identity" || len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+			t.Fatalf("unexpected path: %+v", p)
+		}
+		if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+			t.Fatalf("expected 0 remaining paths, got %d", sim.After.TotalPaths)
+		}
+		if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+			t.Fatalf("KQL problems: %v", probs)
+		}
+		assertCloudPathInvariants(t, res)
+	})
+
+	t.Run("OSSDB backup single and combined NeedsAll", func(t *testing.T) {
+		cases := []struct {
+			id, problem, fix, target string
+		}{
+			{"AZ-PGMYSQL-BACKUP", "PostgreSQL or MySQL servers keep backups for fewer than 14 days", "Set retention to 14 days.", "pg-short-01"},
+			{"AZ-OSSDB-GEO-BACKUP", "PostgreSQL or MySQL servers have geo-redundant backups turned off", "Enable geo-redundant backups.", "pg-local-01"},
+		}
+		for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+			var findings []cloud.Finding
+			for _, tc := range cases {
+				findings = append(findings, cloud.Finding{Check: cloud.Check{ID: tc.id}, Status: st})
+			}
+			if res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}}); len(res.Paths) != 0 {
+				t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+			}
+		}
+		disconnected := Analyze(Input{Cloud: []cloud.Service{{
+			ID: cloud.Azure, Name: "Azure", Connected: false,
+			Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: []cloud.Finding{
+				failFinding(cases[0].id, cases[0].problem, cases[0].fix, cases[0].target),
+				failFinding(cases[1].id, cases[1].problem, cases[1].fix, cases[1].target),
+			}},
+		}}})
+		if len(disconnected.Paths) != 0 {
+			t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+		}
+		for _, tc := range cases {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, "AP-CLOUD-AZURE-OSSDB-BACKUP")
+			if p.Severity != "high" || p.EntryVector != "cloud_identity" || len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: unexpected path %+v", tc.id, p)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected 0 remaining paths, got %d", tc.id, sim.After.TotalPaths)
+			}
+			if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+				t.Fatalf("%s KQL problems: %v", tc.id, probs)
+			}
+			assertCloudPathInvariants(t, res)
+		}
+
+		combined := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+			failFinding(cases[0].id, cases[0].problem, cases[0].fix, cases[0].target),
+			failFinding(cases[1].id, cases[1].problem, cases[1].fix, cases[1].target),
+		)}})
+		cp := findPath(t, combined, "AP-CLOUD-AZURE-OSSDB-BACKUP")
+		if len(cp.BreakTheChain) != 2 || cp.BreakTheChain[0].Breaks || cp.BreakTheChain[1].Breaks {
+			t.Fatalf("expected neither single fix to close combined OSSDB backup path, got %+v", cp.BreakTheChain)
+		}
+		id0, id1 := cp.BreakTheChain[0].ID, cp.BreakTheChain[1].ID
+		if !slices.Contains(cp.NeedsAll, id0) || !slices.Contains(cp.NeedsAll, id1) {
+			t.Fatalf("expected NeedsAll to contain %q and %q, got %v", id0, id1, cp.NeedsAll)
+		}
+		if simOne := Simulate(combined, []string{id0}); simOne.After.TotalPaths != 1 {
+			t.Fatalf("fixing one should leave path open, got %d", simOne.After.TotalPaths)
+		}
+		if simBoth := Simulate(combined, []string{id0, id1}); simBoth.After.TotalPaths != 0 {
+			t.Fatalf("fixing both should close path, got %d", simBoth.After.TotalPaths)
+		}
+		assertCloudPathInvariants(t, combined)
+	})
+}
+
 func TestAzureBastionLinkLinuxPatchAndUnmanagedDiskAttackPaths(t *testing.T) {
 	cases := []struct {
 		id, problem, fix, target, wantID, wantEntry string

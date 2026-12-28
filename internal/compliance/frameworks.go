@@ -281,7 +281,7 @@ func otherFrameworks(f *facts) []FrameworkScore {
 				{"CIS-M365-5.2.2.4", "Require MFA for Microsoft Admin Portals", srcM365, entraAdminPortalsMFA},
 				{"CIS-M365-5.2.2.6", "Enable a Conditional Access sign-in risk policy", srcM365, entraSignInRiskPolicy},
 				{"CIS-M365-5.2.2.7", "Enable a Conditional Access user risk policy", srcM365, all(entraUserRiskPolicy, entraRiskyUsers)},
-				{"CIS-M365-5.2.2.8", "Limit administrator sign-in frequency and disable persistent browser sessions", srcM365, all(entraAdminSessionLimits, entraTokenLifetime)},
+				{"CIS-M365-5.2.2.8", "Limit administrator sign-in frequency and disable persistent browser sessions", srcM365, all(entraAdminSessionLimits, entraTokenLifetime, entraIdleTimeout)},
 				{"CIS-M365-5.2.2.10", "Protect security info registration with Conditional Access", srcM365, entraRegSecurityInfo},
 				{"CIS-M365-5.2.2.11", "Require MFA for Microsoft Azure Management", srcM365, entraAzureMgmtMFA},
 				{"CIS-M365-5.2.2.12", "Block OAuth device code sign-in flow with Conditional Access", srcM365, entraDeviceCodeFlowBlocked},

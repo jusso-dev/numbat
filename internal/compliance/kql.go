@@ -476,6 +476,22 @@ SigninLogs
 | project TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, IPAddress, Location, ConditionalAccessStatus, ResultType
 | order by TimeGenerated desc`
 
+	q39 := `// Numbat: Azure Bastion shareable link and configuration changes
+// Looks for Azure Bastion host updates or shareable link creation over the last 30 days.
+AzureActivity
+| where TimeGenerated > ago(30d)
+| where OperationNameValue has_any ("Microsoft.Network/bastionHosts/write", "Microsoft.Network/bastionHosts/createShareableLinks")
+| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId
+| order by TimeGenerated desc`
+
+	q40 := `// Numbat: Entra ID web idle session timeout policy changes
+// Looks for additions, updates or deletions of activity-based timeout policies over the last 30 days.
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName has_any ("Add policy", "Update policy", "Set policy", "Delete policy") or tostring(TargetResources) has "ActivityBasedTimeoutPolicy"
+| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result
+| order by TimeGenerated desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -742,6 +758,20 @@ SigninLogs
 			Target:      "Microsoft Sentinel",
 			Description: "Successful sign-ins to Microsoft Admin Portals or Azure Management without MFA over the last 14 days.",
 			KQL:         q38,
+		},
+		{
+			ID:          "KQL-AZURE-BASTION-SHAREABLE-LINK",
+			Title:       "Azure Bastion shareable link and configuration changes",
+			Target:      "Microsoft Sentinel",
+			Description: "Azure Bastion host updates or shareable link creation over the last 30 days.",
+			KQL:         q39,
+		},
+		{
+			ID:          "KQL-ENTRA-IDLE-TIMEOUT-CHANGE",
+			Title:       "Entra ID web idle session timeout policy changes",
+			Target:      "Microsoft Sentinel",
+			Description: "Additions, updates or deletions of activity-based timeout policies over the last 30 days.",
+			KQL:         q40,
 		},
 	}, nil
 }

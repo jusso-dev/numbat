@@ -1332,5 +1332,125 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fDA, ok := failingM365Finding(in.M365, m365.AreaIntuneEnrollment, "M365-INTUNE-ANDROID-DA"); ok {
+		score := 76
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:intune-android-da"
+		vulnID := "vuln:m365:intune-android-da"
+		crownID := "crown:m365:intune-android-da"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-INTUNE-ANDROID-DA",
+			Title:           "Default Intune enrolment restriction allows legacy Android Device Administrator",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "endpoint",
+			CrownJewel:      "Corporate email and Microsoft 365 files on mobile devices",
+			Likelihood:      fmt.Sprintf("The default Intune platform restriction in %s allows legacy Android Device Administrator enrolment.", target),
+			BusinessRisk:    "Legacy Android Device Administrator lacks modern Android Enterprise work-profile isolation and strong compliance guarantees, exposing corporate data on older or unmanaged handsets.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Intune"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An unhardened Android handset", Sublabel: "Legacy Device Administrator", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Legacy Android enrolment allowed", Sublabel: "Intune default restriction", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Corporate email and files", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Enrol using legacy Android Device Administrator", Evidence: cloudSentence(fDA.CurrentValue), Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Sync corporate email and documents without isolation", Evidence: fmt.Sprintf("Legacy Android Device Administrator allowed in %s", target), Exploitability: 0.74},
+			},
+			Steps: []string{
+				fmt.Sprintf("The default Intune platform enrolment restriction in %s permits Android Device Administrator enrolment.", target),
+				"A user or attacker enrols an Android device under the deprecated management model.",
+				"Corporate apps and documents sync onto a device without modern Android Enterprise isolation controls.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fDA, "Block legacy Android Device Administrator enrolment in Intune default restrictions", "cloud_config", "ISO 27001 A.8.1 / CIS M365"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(30d)\n| where OperationName has_any (\"deviceEnrollment\", \"enrollment\", \"Register device\", \"Add device\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
+	if fBL, ok := failingM365Finding(in.M365, m365.AreaEntraPolicies, "M365-ENTRA-BITLOCKER-KEYS"); ok {
+		score := 78
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:bitlocker-keys"
+		vulnID := "vuln:m365:bitlocker-keys"
+		crownID := "crown:m365:bitlocker-keys"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-BITLOCKER-KEYS",
+			Title:           "Standard users can read BitLocker recovery keys in Entra ID",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "endpoint",
+			CrownJewel:      "BitLocker-encrypted endpoint disks and local secrets",
+			Likelihood:      fmt.Sprintf("The Entra ID authorisation policy in %s allows standard users to read BitLocker recovery keys for owned devices.", target),
+			BusinessRisk:    "Anyone who compromises a standard user account or steals a laptop with that session can retrieve BitLocker recovery keys and decrypt the disk offline.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1005"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised standard user account", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "BitLocker keys readable by users", Sublabel: "Entra authorisation policy", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Encrypted endpoint disks", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Retrieve BitLocker recovery key from Entra ID", Evidence: cloudSentence(fBL.CurrentValue), Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1005", Label: "Unlock disk offline and extract local data", Evidence: fmt.Sprintf("Standard user BitLocker key reads allowed in %s", target), Exploitability: 0.78},
+			},
+			Steps: []string{
+				fmt.Sprintf("Entra ID in %s sets allowedToReadBitlockerKeysForOwnedDevice to true in the authorisation policy.", target),
+				"An attacker with a user session queries Microsoft Entra ID for the device BitLocker recovery key.",
+				"They use the recovery key to bypass full-disk encryption and copy local files or cached credentials.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fBL, "Block standard users from reading BitLocker recovery keys in Entra ID", "m365_ca", "CIS M365 5.1.2.4"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(30d)\n| where OperationName has_any (\"Read BitLocker key\", \"BitLocker\", \"Update authorization policy\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
+	if fPwd, ok := failingM365Finding(in.M365, m365.AreaGroupSettings, "M365-ENTRA-PASSWORD-PROTECTION"); ok {
+		score := 76
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:password-protection"
+		vulnID := "vuln:m365:password-protection"
+		crownID := "crown:m365:password-protection"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-PASSWORD-PROTECTION",
+			Title:           "Weak Entra ID password protection or Smart Lockout settings",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Microsoft 365 user accounts and mailboxes",
+			Likelihood:      fmt.Sprintf("Entra ID password protection in %s disables the custom banned password list or sets Smart Lockout above 10 attempts.", target),
+			BusinessRisk:    "Organisation-specific weak passwords remain allowed and attackers get more guesses before lockout during password spraying.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Credential Access", "Initial Access"},
+			MITRETechniques: []string{"T1110", "T1078.004"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "External password spraying", Sublabel: "Internet", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Weak password protection", Sublabel: "Smart Lockout / banned list", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "User accounts and mailboxes", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1110", Label: "Spray predictable organisation passwords", Evidence: cloudSentence(fPwd.CurrentValue), Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Sign in to a guessed staff account", Evidence: fmt.Sprintf("Weak password protection or Smart Lockout in %s", target), Exploitability: 0.76},
+			},
+			Steps: []string{
+				fmt.Sprintf("Entra ID in %s either omits custom banned password protection or allows more than 10 failed attempts before Smart Lockout.", target),
+				"An attacker runs automated password sprays using organisation names, seasons and common patterns.",
+				"Weak passwords and higher lockout thresholds raise the chance of taking over a valid cloud account.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fPwd, "Enable custom banned password protection and set Smart Lockout to 10 or fewer attempts", "m365_ca", "CIS M365 1.3.2"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType in (\"50126\", \"50053\")\n| summarize Attempts=count(), DistinctUsers=dcount(UserPrincipalName) by IPAddress, AppDisplayName, ResultType\n| where Attempts >= 10\n| order by Attempts desc",
+		})
+	}
+
 	return paths
 }

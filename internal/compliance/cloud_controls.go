@@ -207,7 +207,8 @@ func intuneEnrollmentRestrictions(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaIntuneEnrollment, checkID: "M365-INTUNE-PERSONAL-ENROL", label: "Intune default personal (BYOD) enrolment restriction"},
 		{area: m365.AreaIntuneEnrollment, checkID: "M365-INTUNE-ANDROID-DA", label: "Intune legacy Android Device Administrator restriction"},
-	}, "Microsoft Intune: default enrolment restrictions block personal (BYOD) devices and legacy Android Device Administrator enrolment.")
+		{area: m365.AreaIntuneEnrollment, checkID: "M365-INTUNE-DEVICE-LIMIT", label: "Intune default device enrolment limit"},
+	}, "Microsoft Intune: default enrolment restrictions block personal (BYOD) devices, block legacy Android Device Administrator enrolment and cap enrolled devices per user.")
 }
 
 func entraGroupCreationRestricted(f *facts) assessment {
@@ -321,6 +322,12 @@ func entraTokenLifetime(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaTokenPolicies, checkID: "M365-ENTRA-TOKEN-LIFETIME", label: "Entra ID access token lifetime policy"},
 	}, "Microsoft Entra ID: no custom token lifetime policies extend access token lifetime past 1 hour.")
+}
+
+func entraIdleTimeout(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaIdleTimeout, checkID: "M365-ENTRA-IDLE-TIMEOUT", label: "Entra ID web idle session timeout policy"},
+	}, "Microsoft Entra ID: organisation-default web idle session timeout is 3 hours or less.")
 }
 
 func entraExtSelfServiceSignUp(f *facts) assessment {

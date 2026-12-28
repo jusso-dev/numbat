@@ -1749,6 +1749,30 @@ func TestEntraTokenLifetimeAndExtSelfServiceFailClosed(t *testing.T) {
 		}
 	})
 
+	t.Run("entraIdleTimeout", func(t *testing.T) {
+		build := func(cov, status string) *m365.Snapshot {
+			return &m365.Snapshot{
+				Coverage: map[string]m365.AreaStatus{m365.AreaIdleTimeout: {Status: cov}},
+				Findings: []m365.M365Finding{{CheckID: "M365-ENTRA-IDLE-TIMEOUT", Status: status, CurrentValue: "v", Remediation: "r"}},
+			}
+		}
+		if got := entraIdleTimeout(&facts{}); got.Status != StatusNotAssessed {
+			t.Fatalf("disconnected: got %q", got.Status)
+		}
+		if got := entraIdleTimeout(&facts{m365: build(m365.AreaNoPermission, "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("unread: got %q", got.Status)
+		}
+		if got := entraIdleTimeout(&facts{m365: build(m365.AreaOK, "not_assessed")}); got.Status != StatusNotAssessed {
+			t.Fatalf("not_assessed: got %q", got.Status)
+		}
+		if got := entraIdleTimeout(&facts{m365: build(m365.AreaOK, "fail")}); got.Status != StatusFail {
+			t.Fatalf("fail: got %q", got.Status)
+		}
+		if got := entraIdleTimeout(&facts{m365: build(m365.AreaOK, "pass")}); got.Status != StatusPass {
+			t.Fatalf("pass: got %q", got.Status)
+		}
+	})
+
 	t.Run("entraExtSelfServiceSignUp", func(t *testing.T) {
 		build := func(cov, status string) *m365.Snapshot {
 			return &m365.Snapshot{
@@ -1811,7 +1835,7 @@ func TestEntraTokenLifetimeAndExtSelfServiceFailClosed(t *testing.T) {
 			t.Errorf("CIS-M365-5.2.2.8 without AreaTokenPolicies = %q, want not_assessed", st)
 		}
 
-		fullAreas := append(append([]string(nil), baseAreas...), m365.AreaAuthFlows, m365.AreaTokenPolicies, m365.AreaCrossTenantPartners)
+		fullAreas := append(append([]string(nil), baseAreas...), m365.AreaAuthFlows, m365.AreaTokenPolicies, m365.AreaIdleTimeout, m365.AreaCrossTenantPartners)
 		snapNoPartners := testM365Snap(append(append([]string(nil), baseAreas...), m365.AreaAuthFlows, m365.AreaTokenPolicies), append(append([]m365.M365Finding(nil), baseFindings...),
 			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "pass"},
@@ -1819,10 +1843,14 @@ func TestEntraTokenLifetimeAndExtSelfServiceFailClosed(t *testing.T) {
 		if st := getCtrl(snapNoPartners, "CIS-M365-5.1.6"); st != StatusNotAssessed {
 			t.Errorf("CIS-M365-5.1.6 without AreaCrossTenantPartners = %q, want not_assessed", st)
 		}
+		if st := getCtrl(snapNoPartners, "CIS-M365-5.2.2.8"); st != StatusNotAssessed {
+			t.Errorf("CIS-M365-5.2.2.8 without AreaIdleTimeout = %q, want not_assessed", st)
+		}
 
 		snapFail := testM365Snap(fullAreas, append(append([]m365.M365Finding(nil), baseFindings...),
 			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "fail", CurrentValue: "enabled"},
 			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "fail", CurrentValue: "long"},
+			m365.M365Finding{CheckID: "M365-ENTRA-IDLE-TIMEOUT", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT", Status: "pass"},
 		)...)
@@ -1833,9 +1861,21 @@ func TestEntraTokenLifetimeAndExtSelfServiceFailClosed(t *testing.T) {
 			t.Errorf("CIS-M365-5.2.2.8 with failing token lifetime = %q, want fail", st)
 		}
 
+		snapIdleFail := testM365Snap(fullAreas, append(append([]m365.M365Finding(nil), baseFindings...),
+			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-IDLE-TIMEOUT", Status: "fail", CurrentValue: "missing"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT", Status: "pass"},
+		)...)
+		if st := getCtrl(snapIdleFail, "CIS-M365-5.2.2.8"); st != StatusFail {
+			t.Errorf("CIS-M365-5.2.2.8 with failing idle timeout = %q, want fail", st)
+		}
+
 		snapPass := testM365Snap(fullAreas, append(append([]m365.M365Finding(nil), baseFindings...),
 			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-IDLE-TIMEOUT", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT", Status: "pass"},
 		)...)
@@ -2009,28 +2049,29 @@ func TestCISSecurityDefaultsAndPIMPolicyFailClosed(t *testing.T) {
 	})
 
 	t.Run("ISO 27001 A.8.1 intune enrolment restrictions", func(t *testing.T) {
-		buildSnap := func(cov, s1, s2 string) *m365.Snapshot {
+		buildSnap := func(cov, s1, s2, s3 string) *m365.Snapshot {
 			return &m365.Snapshot{
 				Coverage: map[string]m365.AreaStatus{m365.AreaIntuneEnrollment: {Status: cov}},
 				Findings: []m365.M365Finding{
 					{CheckID: "M365-INTUNE-PERSONAL-ENROL", Status: s1, CurrentValue: "v", Remediation: "r"},
 					{CheckID: "M365-INTUNE-ANDROID-DA", Status: s2, CurrentValue: "v", Remediation: "r"},
+					{CheckID: "M365-INTUNE-DEVICE-LIMIT", Status: s3, CurrentValue: "v", Remediation: "r"},
 				},
 			}
 		}
 		if got := intuneEnrollmentRestrictions(&facts{}); got.Status != StatusNotAssessed {
 			t.Fatalf("disconnected: got %q", got.Status)
 		}
-		if got := intuneEnrollmentRestrictions(&facts{m365: buildSnap(m365.AreaNoPermission, "not_assessed", "not_assessed")}); got.Status != StatusNotAssessed {
+		if got := intuneEnrollmentRestrictions(&facts{m365: buildSnap(m365.AreaNoPermission, "not_assessed", "not_assessed", "not_assessed")}); got.Status != StatusNotAssessed {
 			t.Fatalf("unread: got %q", got.Status)
 		}
-		if got := intuneEnrollmentRestrictions(&facts{m365: buildSnap(m365.AreaOK, "pass", "not_assessed")}); got.Status != StatusNotAssessed {
+		if got := intuneEnrollmentRestrictions(&facts{m365: buildSnap(m365.AreaOK, "pass", "pass", "not_assessed")}); got.Status != StatusNotAssessed {
 			t.Fatalf("partial not_assessed: got %q", got.Status)
 		}
-		if got := intuneEnrollmentRestrictions(&facts{m365: buildSnap(m365.AreaOK, "fail", "not_assessed")}); got.Status != StatusFail {
+		if got := intuneEnrollmentRestrictions(&facts{m365: buildSnap(m365.AreaOK, "pass", "not_assessed", "fail")}); got.Status != StatusFail {
 			t.Fatalf("fail overrides not_assessed: got %q", got.Status)
 		}
-		if got := intuneEnrollmentRestrictions(&facts{m365: buildSnap(m365.AreaOK, "pass", "pass")}); got.Status != StatusPass {
+		if got := intuneEnrollmentRestrictions(&facts{m365: buildSnap(m365.AreaOK, "pass", "pass", "pass")}); got.Status != StatusPass {
 			t.Fatalf("all pass: got %q", got.Status)
 		}
 	})

@@ -483,6 +483,48 @@ func TestOAuthGrantsAttackPath(t *testing.T) {
 	}
 }
 
+func TestIntuneAndroidDABitLockerAndPasswordProtectionAttackPaths(t *testing.T) {
+	cases := []struct {
+		area, checkID, wantID, wantSev, wantEntry string
+	}{
+		{m365.AreaIntuneEnrollment, "M365-INTUNE-ANDROID-DA", "AP-CLOUD-INTUNE-ANDROID-DA", "high", "endpoint"},
+		{m365.AreaEntraPolicies, "M365-ENTRA-BITLOCKER-KEYS", "AP-CLOUD-ENTRA-BITLOCKER-KEYS", "high", "endpoint"},
+		{m365.AreaGroupSettings, "M365-ENTRA-PASSWORD-PROTECTION", "AP-CLOUD-ENTRA-PASSWORD-PROTECTION", "high", "internet"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.checkID, func(t *testing.T) {
+			snap := testM365PostureSnap([]string{tc.area},
+				m365.M365Finding{CheckID: tc.checkID, Status: "fail", CurrentValue: "Setting weakened.", Remediation: "Fix setting."},
+			)
+			res := Analyze(Input{M365: snap})
+			if !slices.Contains(res.Summary.LookedAt, "Microsoft 365") {
+				t.Errorf("expected LookedAt to contain Microsoft 365, got %v", res.Summary.LookedAt)
+			}
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != tc.wantSev || p.EntryVector != tc.wantEntry || len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("unexpected path or remediation: %+v", p)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("expected 0 remaining paths, got %d", sim.After.TotalPaths)
+			}
+			if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+				t.Fatalf("KQL problems: %v", probs)
+			}
+			assertCloudPathInvariants(t, res)
+
+			for name, skipSnap := range map[string]*m365.Snapshot{
+				"unread":       testM365PostureSnap([]string{}, m365.M365Finding{CheckID: tc.checkID, Status: "fail"}),
+				"pass":         testM365PostureSnap([]string{tc.area}, m365.M365Finding{CheckID: tc.checkID, Status: "pass"}),
+				"not_assessed": testM365PostureSnap([]string{tc.area}, m365.M365Finding{CheckID: tc.checkID, Status: "not_assessed"}),
+			} {
+				if r2 := Analyze(Input{M365: skipSnap}); len(r2.Paths) != 0 {
+					t.Fatalf("%s/%s: expected 0 paths, got %+v", tc.checkID, name, r2.Paths)
+				}
+			}
+		})
+	}
+}
+
 func TestEntraIdleTimeoutAttackPath(t *testing.T) {
 	t.Run("fires on fail and breaks with single fix", func(t *testing.T) {
 		snap := testM365PostureSnap([]string{m365.AreaIdleTimeout},

@@ -4991,6 +4991,116 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-STORAGE-OAUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "storage account", "storage accounts")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure storage account defaults to shared key sign-in", "Azure storage accounts default to shared key sign-in")
+		entryID := "entry:cloud:azure-storage-oauth"
+		vulnID := "vuln:cloud:az-storage-oauth"
+		crownID := "crown:cloud:azure-storage-oauth"
+		step := "One or more Azure storage accounts default to shared key authorisation instead of Microsoft Entra ID."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Default authorisation falls back to shared keys on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Default authorisation falls back to shared keys on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-STORAGE-OAUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Blobs, files and records in Azure Storage",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Portal workflows default to shared keys instead of Entra ID on %s.", names), svc),
+			BusinessRisk:    "Defaulting to shared key authorisation encourages long-lived key usage without per-user Entra ID audit trails or Conditional Access.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked storage access key", Sublabel: "Default shared key flow", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Shared key default enabled", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Azure Storage data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Reuse a shared account key without Entra ID checks", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read or copy stored blobs and files", Evidence: fmt.Sprintf("Shared key default on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"Operators and scripts continue using account keys instead of Entra ID role assignments.",
+				"An attacker with a copied key reads or alters data without triggering user MFA or Conditional Access.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Set Azure storage accounts to default to Microsoft Entra ID authorisation", "cloud_config", "CIS-AZURE-7 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Storage/storageAccounts/listKeys\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	fPGMySQL, hasPGMySQL := failed["AZ-PGMYSQL-BACKUP"]
+	fGeo, hasGeo := failed["AZ-OSSDB-GEO-BACKUP"]
+	if hasPGMySQL || hasGeo {
+		var active []cloud.Finding
+		var gaps, steps []string
+		var actions []RemediationAction
+		blast := 0
+		if hasPGMySQL {
+			active = append(active, fPGMySQL)
+			blast += maxInt(cloudCount(fPGMySQL), 1)
+			names := cloudNames(fPGMySQL, 3, "database server", "database servers")
+			steps = append(steps, fmt.Sprintf("Backup retention is shorter than 14 days on %s.", names))
+			gaps = append(gaps, cloudGapPhrase(fPGMySQL.Problem))
+			actions = append(actions, cloudAction(cloud.Azure, fPGMySQL, "Increase PostgreSQL and MySQL backup retention to at least 14 days", "cloud_config", "CIS-AZURE-9 / ISO 27001 A.8.13"))
+		}
+		if hasGeo {
+			active = append(active, fGeo)
+			blast += maxInt(cloudCount(fGeo), 1)
+			names := cloudNames(fGeo, 3, "database server", "database servers")
+			steps = append(steps, fmt.Sprintf("Geo-redundant backups are turned off on %s.", names))
+			gaps = append(gaps, cloudGapPhrase(fGeo.Problem))
+			actions = append(actions, cloudAction(cloud.Azure, fGeo, "Enable geo-redundant backups on PostgreSQL and MySQL servers", "cloud_config", "CIS-AZURE-9 / ISO 27001 A.8.13"))
+		}
+		score := 74
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:cloud:azure-ossdb-backup"
+		vulnID := "vuln:cloud:az-ossdb-backup"
+		crownID := "crown:cloud:azure-ossdb-backup"
+		steps = append(steps,
+			"Short retention or single-region backups leave PostgreSQL and MySQL databases exposed to destructive attacks and regional outages.",
+			"After ransomware, tampering or deletion, clean recovery points may no longer exist.",
+		)
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-OSSDB-BACKUP",
+			Title:           "PostgreSQL or MySQL servers lack resilient backup protection",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "PostgreSQL and MySQL database recovery points",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("In Azure, %s.", andList(gaps)), svc),
+			BusinessRisk:    "Insufficient retention or missing geo-redundancy reduces the chance of restoring databases cleanly after ransomware, accidental deletion or a regional outage.",
+			BlastRadius:     blast,
+			MITRETactics:    []string{"Impact", "Defense Evasion"},
+			MITRETechniques: []string{"T1486", "T1070"},
+			AffectedHosts:   cloudAffectedHosts(svc, active, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "Database destruction or outage", Sublabel: "Ransomware or deletion", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Weak database backup policy", Sublabel: countOf(len(active), "gap", "gaps"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Database recovery points", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1486", Label: "Encrypt or corrupt live database records", Evidence: andList(gaps), Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1070", Label: "Lose clean backups past short or local retention", Evidence: fmt.Sprintf("Weak backup settings across %s", countOf(len(active), "check", "checks")), Exploitability: 0.72},
+			},
+			Steps:         steps,
+			BreakTheChain: actions,
+			DefenderKQL:   "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.DBforPostgreSQL/flexibleServers/write\", \"Microsoft.DBforMySQL/flexibleServers/write\", \"Microsoft.DBforPostgreSQL/flexibleServers/delete\", \"Microsoft.DBforMySQL/flexibleServers/delete\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 
