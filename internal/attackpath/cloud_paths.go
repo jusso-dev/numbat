@@ -2798,6 +2798,106 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-WEB-CORS"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "web app", "web apps")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure web app allows wildcard CORS requests", "Azure web apps allow wildcard CORS requests")
+		entryID := "entry:cloud:azure-web-cors"
+		vulnID := "vuln:cloud:az-web-cors"
+		crownID := "crown:cloud:azure-web-cors"
+		step := "Wildcard (*) CORS origins are enabled on one or more Azure web apps."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Wildcard (*) CORS origins are enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Wildcard (*) CORS origins are enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-WEB-CORS",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Web application APIs and user data",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Wildcard CORS allows any origin to call %s.", names), svc),
+			BusinessRisk:    "Untrusted websites visited by signed-in users can trigger cross-origin requests and read API responses exposed by wildcard CORS.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1190", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An untrusted website", Sublabel: "Cross-origin call", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Wildcard CORS allowed", Sublabel: cloudNames(f, 2, "web app", "web apps"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Web application APIs and user data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1190", Label: "Send cross-origin requests from any site", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read exposed API responses", Evidence: fmt.Sprintf("Wildcard CORS enabled on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"A user visits a malicious page that issues cross-origin requests to the Azure web app API.",
+				"Because wildcard CORS accepts requests from any origin, the page can access responses or probe internal endpoints.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Replace wildcard CORS origins with explicit trusted origins on Azure web apps", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Web/sites/config/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-AI-OUTBOUND"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AI services account", "AI services accounts")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure AI services account allows unrestricted outbound access", "Azure AI services accounts allow unrestricted outbound access")
+		entryID := "entry:cloud:azure-ai-outbound"
+		vulnID := "vuln:cloud:az-ai-outbound"
+		crownID := "crown:cloud:azure-ai-outbound"
+		step := "Outbound network access is unrestricted on one or more Azure AI services accounts."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Outbound network access is unrestricted on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Outbound network access is unrestricted on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AI-OUTBOUND",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Training data, prompts and connected storage in AI services",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Outbound network access is not restricted on %s.", names), svc),
+			BusinessRisk:    "Without outbound host restrictions, misused AI pipelines or prompt injections can direct requests to arbitrary external destinations.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Collection", "Credential Access"},
+			MITRETechniques: []string{"T1530", "T1552"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised AI job or prompt", Sublabel: "Unrestricted egress", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Outbound access unrestricted", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Training data and prompts in AI services", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1530", Label: "Direct outbound requests to arbitrary hosts", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1552", Label: "Exfiltrate data or fetch untrusted endpoints", Evidence: fmt.Sprintf("Outbound restriction disabled on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"A compromised caller or workflow configures the AI services account to connect to an external endpoint.",
+				"Because no allowed FQDN list limits egress, data or credentials leave approved Azure boundaries.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable restrictOutboundNetworkAccess and an allowed FQDN list on Azure AI services accounts", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.CognitiveServices/accounts/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 

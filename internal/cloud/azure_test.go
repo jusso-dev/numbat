@@ -2103,3 +2103,51 @@ func TestAzureDiskSnapshots(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureWebCORSAndAIOutbound(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.web/sites"] = strings.Join([]string{
+		`{"name":"app-wild-creds","group":"rg1","subscription":"s1","hasSiteConfig":true,"corsOrigins":["https://ok.example","*"],"corsCreds":true}`,
+		`{"name":"app-wild","group":"rg1","subscription":"s1","hasSiteConfig":true,"corsOrigins":["*"],"corsCreds":false}`,
+		`{"name":"app-ok-list","group":"rg1","subscription":"s1","hasSiteConfig":true,"corsOrigins":["https://portal.example"]}`,
+		`{"name":"app-ok-empty","group":"rg1","subscription":"s1","hasSiteConfig":true,"corsOrigins":[]}`,
+		`{"name":"app-unknown","group":"rg1","subscription":"s1","hasSiteConfig":false}`,
+	}, ",")
+	f.rows["microsoft.cognitiveservices/accounts"] = strings.Join([]string{
+		`{"name":"ai-good","group":"rg1","subscription":"s1","restrictOutboundBool":true}`,
+		`{"name":"ai-bad","group":"rg1","subscription":"s1","restrictOutboundBool":false}`,
+		`{"name":"ai-unknown","group":"rg1","subscription":"s1"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, webCORS.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", webCORS.ID, got)
+	} else {
+		joined := ""
+		for _, w := range got.Wrong {
+			joined += w.Name + ":" + w.Note + " "
+		}
+		if !strings.Contains(joined, "with credentials") {
+			t.Errorf("%s: expected credentials note, got %q", webCORS.ID, joined)
+		}
+	}
+	if got := result(t, snap, aiOutbound.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "ai-bad" || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", aiOutbound.ID, got)
+	}
+
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.web/sites"] = http.StatusForbidden
+	fFail.fails["microsoft.cognitiveservices/accounts"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{webCORS.ID, aiOutbound.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}

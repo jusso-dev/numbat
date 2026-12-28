@@ -218,6 +218,9 @@ var (
 	webRemoteDebug = Check{ID: "AZ-WEB-REMOTE-DEBUG", Service: Azure, Area: "Web apps", Severity: "high", Title: "Web apps turn off remote debugging", Problem: "Web apps have remote debugging turned on",
 		Why: "Remote debugging exposes extra debugging endpoints on a running app, which can let an attacker inspect memory, secrets or requests.",
 		Fix: "In the app, under Configuration, General settings, turn off Remote debugging.", Learn: "https://learn.microsoft.com/azure/app-service/troubleshoot-dotnet-visual-studio"}
+	webCORS = Check{ID: "AZ-WEB-CORS", Service: Azure, Area: "Web apps", Severity: "high", Title: "Web apps do not allow wildcard CORS origins", Problem: "Web apps allow wildcard (*) CORS origins",
+		Why: "Allowing any origin to make cross-origin requests lets untrusted websites read API responses, and pairing wildcard CORS with credentials widens session theft risk.",
+		Fix: "Replace '*' in App Service CORS allowedOrigins with explicit trusted origins, and disable supportCredentials unless strictly required.", Learn: "https://learn.microsoft.com/azure/app-service/app-service-web-tutorial-rest-api"}
 
 	automationAuth = Check{ID: "AZ-AUTOMATION-AUTH", Service: Azure, Area: "Automation", Severity: "medium", Title: "Automation accounts disable local authentication", Problem: "Automation accounts allow local key authentication",
 		Why: "Shared access keys and webhook URLs bypass Entra ID sign-in, MFA and central role reviews.",
@@ -232,6 +235,9 @@ var (
 	aiNetwork = Check{ID: "AZ-AI-NETWORK", Service: Azure, Area: "AI services", Severity: "medium", Title: "AI services accounts only answer the networks that need them", Problem: "AI services accounts allow unrestricted public network access",
 		Why: "Any leaked key or broad access rule lets callers reach AI models and data from anywhere on the internet.",
 		Fix: "In the AI services account, under Networking, choose selected networks or private endpoints.", Learn: "https://learn.microsoft.com/azure/ai-services/cognitive-services-virtual-networks"}
+	aiOutbound = Check{ID: "AZ-AI-OUTBOUND", Service: Azure, Area: "AI services", Severity: "medium", Title: "AI services accounts restrict outbound network access", Problem: "AI services accounts allow unrestricted outbound network access",
+		Why: "Without restrictOutboundNetworkAccess enabled and an approved FQDN list, a compromised workflow or prompt injection can direct the service to reach arbitrary external hosts.",
+		Fix: "Enable restrictOutboundNetworkAccess on the AI services account and list only approved external hosts in allowedFqdnList.", Learn: "https://learn.microsoft.com/azure/ai-services/cognitive-services-data-loss-prevention"}
 	searchAuth = Check{ID: "AZ-SEARCH-AUTH", Service: Azure, Area: "AI services", Severity: "medium", Title: "AI Search services disable local API keys", Problem: "AI Search services allow local API key authentication",
 		Why: "Admin and query API keys bypass Entra ID sign-in, MFA and central role reviews until rotated.",
 		Fix: "Move callers to Entra ID roles or managed identities, then set disableLocalAuth to true on the AI Search service.", Learn: "https://learn.microsoft.com/azure/search/search-security-enable-roles"}

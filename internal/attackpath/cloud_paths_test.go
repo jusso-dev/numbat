@@ -1114,6 +1114,41 @@ func TestAzureSQLFirewallAndDevOpsSecureFileAttackPaths(t *testing.T) {
 	}
 }
 
+func TestAzureWebCORSAndAIOutboundAttackPaths(t *testing.T) {
+	checkIDs := []string{"AZ-WEB-CORS", "AZ-AI-OUTBOUND"}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, id := range checkIDs {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: id}, Status: st})
+		}
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	for _, tc := range []struct {
+		id, problem, fix, target, wantID, wantEntry string
+	}{
+		{"AZ-WEB-CORS", "Web apps allow wildcard (*) CORS origins", "Replace wildcard CORS origins.", "app-01", "AP-CLOUD-AZURE-WEB-CORS", "internet"},
+		{"AZ-AI-OUTBOUND", "AI services accounts allow unrestricted outbound network access", "Enable restrictOutboundNetworkAccess.", "oai-01", "AP-CLOUD-AZURE-AI-OUTBOUND", "cloud_identity"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != "high" || p.EntryVector != tc.wantEntry {
+				t.Fatalf("%s: got sev=%s entry=%s, want high/%s", tc.id, p.Severity, p.EntryVector, tc.wantEntry)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", tc.id, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", tc.id, sim.After.TotalPaths)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+}
+
 func TestAzureAutomationAppConfigDatabricksAndAKSRBACAttackPaths(t *testing.T) {
 	checkIDs := []string{"AZ-AUTOMATION-AUTH", "AZ-APPCONFIG-AUTH", "AZ-DATABRICKS-NPIP", "AZ-AKS-AZURE-RBAC"}
 	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {

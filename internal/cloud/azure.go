@@ -90,7 +90,7 @@ var azureAreas = []azureArea{
 	{"Container Apps environments", "resources | where type =~ 'microsoft.app/managedenvironments' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess)"},
 	{"web apps", "resources | where type =~ 'microsoft.web/sites' | project " + thisResource +
-		", https = properties.httpsOnly, tls = tostring(properties.siteConfig.minTlsVersion), scmTls = tostring(properties.siteConfig.scmMinTlsVersion), ftps = tostring(properties.siteConfig.ftpsState), remoteDebug = properties.siteConfig.remoteDebuggingEnabled"},
+		", https = properties.httpsOnly, tls = tostring(properties.siteConfig.minTlsVersion), scmTls = tostring(properties.siteConfig.scmMinTlsVersion), ftps = tostring(properties.siteConfig.ftpsState), remoteDebug = properties.siteConfig.remoteDebuggingEnabled, hasSiteConfig = isnotnull(properties.siteConfig), corsOrigins = properties.siteConfig.cors.allowedOrigins, corsCreds = properties.siteConfig.cors.supportCredentials"},
 	{"Static Web Apps", "resources | where type =~ 'microsoft.web/staticsites' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess)"},
 	{"Automation accounts", "resources | where type =~ 'microsoft.automation/automationaccounts' | project " + thisResource +
@@ -98,7 +98,7 @@ var azureAreas = []azureArea{
 	{"Logic Apps", "resources | where type =~ 'microsoft.logic/workflows' | project " + thisResource +
 		", workflowState = tostring(properties.state), triggerAccess = properties.accessControl.triggers, workflowTriggers = properties.definition.triggers"},
 	{"AI services", "resources | where type =~ 'microsoft.cognitiveservices/accounts' | project " + thisResource +
-		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction), restrictOutboundBool = properties.restrictOutboundNetworkAccess"},
 	{"Bot services", "resources | where type =~ 'microsoft.botservice/botservices' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
 	{"AI Search services", "resources | where type =~ 'microsoft.search/searchservices' | project " + thisResource +
@@ -160,63 +160,67 @@ type azureRow struct {
 	Group        string `json:"group"`
 	Subscription string `json:"subscription"`
 
-	Public              *bool                        `json:"public"`
-	HTTPS               *bool                        `json:"https"`
-	Keys                *bool                        `json:"keys"`
-	CrossTenant         *bool                        `json:"crossTenant"`
-	OAuthDefault        *bool                        `json:"oauthDefault"`
-	HNSEnabled          *bool                        `json:"hnsEnabled"`
-	SFTPEnabled         *bool                        `json:"sftpEnabled"`
-	LocalUserEnabled    *bool                        `json:"localUserEnabled"`
-	SASPeriod           string                       `json:"sasPeriod"`
-	SASAction           string                       `json:"sasAction"`
-	KeyExpirationDays   *int                         `json:"keyExpirationDays"`
-	InfraEncryption     *bool                        `json:"infraEncryption"`
-	RestrictOutbound    string                       `json:"restrictOutbound"`
-	BackupRetentionDays *int                         `json:"backupRetentionDays"`
-	GeoRedundantBackup  string                       `json:"geoRedundantBackup"`
-	ExportPolicy        string                       `json:"exportPolicy"`
-	Purge               *bool                        `json:"purge"`
-	SoftDelete          *bool                        `json:"softDelete"`
-	RBAC                *bool                        `json:"rbac"`
-	Entra               *bool                        `json:"entra"`
-	PublicDataEndpoint  *bool                        `json:"publicDataEndpoint"`
-	APIKey              string                       `json:"apiKey"`
-	EntraOnly           *bool                        `json:"entraOnly"`
-	AuthModes           []string                     `json:"authModes"`
-	RetentionDays       *int                         `json:"retentionDays"`
-	NoPublicIP          *bool                        `json:"noPublicIP"`
-	DiskEncryption      *bool                        `json:"diskEncryption"`
-	DisableLocalAuth    *bool                        `json:"disableLocalAuth"`
-	DisableMetaWrite    *bool                        `json:"disableMetaWrite"`
-	AzurePolicy         *bool                        `json:"azurePolicy"`
-	DataAccessAuthMode  string                       `json:"dataAccessAuthMode"`
-	AADManaged          *bool                        `json:"aadManaged"`
-	AzureRBAC           *bool                        `json:"azureRBAC"`
-	UpgradeChannel      string                       `json:"upgradeChannel"`
-	OIDCEnabled         *bool                        `json:"oidcEnabled"`
-	WorkloadIdentity    *bool                        `json:"workloadIdentity"`
-	DefenderSensor      *bool                        `json:"defenderSensor"`
-	WorkflowState       string                       `json:"workflowState"`
-	TriggerAccess       *azureLogicTriggerAccess     `json:"triggerAccess"`
-	WorkflowTriggers    map[string]azureLogicTrigger `json:"workflowTriggers"`
-	Anonymous           *bool                        `json:"anonymous"`
-	Admin               *bool                        `json:"admin"`
-	HasIngress          *bool                        `json:"hasIngress"`
-	AllowInsecure       *bool                        `json:"allowInsecure"`
-	RemoteDebug         *bool                        `json:"remoteDebug"`
-	PublicAccess        *bool                        `json:"publicAccess"`
-	TLS                 string                       `json:"tls"`
-	ScmTLS              string                       `json:"scmTls"`
-	FTPS                string                       `json:"ftps"`
-	NetPolicy           string                       `json:"netPolicy"`
-	Network             string                       `json:"network"`
-	QueryNetwork        string                       `json:"queryNetwork"`
-	ManagedNetwork      string                       `json:"managedNetwork"`
-	Fallback            string                       `json:"fallback"`
-	ResourceType        string                       `json:"resourceType"`
-	PGEntraAuth         string                       `json:"pgEntraAuth"`
-	PGPasswordAuth      string                       `json:"pgPasswordAuth"`
+	Public               *bool                        `json:"public"`
+	HTTPS                *bool                        `json:"https"`
+	Keys                 *bool                        `json:"keys"`
+	CrossTenant          *bool                        `json:"crossTenant"`
+	OAuthDefault         *bool                        `json:"oauthDefault"`
+	HNSEnabled           *bool                        `json:"hnsEnabled"`
+	SFTPEnabled          *bool                        `json:"sftpEnabled"`
+	LocalUserEnabled     *bool                        `json:"localUserEnabled"`
+	SASPeriod            string                       `json:"sasPeriod"`
+	SASAction            string                       `json:"sasAction"`
+	KeyExpirationDays    *int                         `json:"keyExpirationDays"`
+	InfraEncryption      *bool                        `json:"infraEncryption"`
+	RestrictOutbound     string                       `json:"restrictOutbound"`
+	RestrictOutboundBool *bool                        `json:"restrictOutboundBool"`
+	BackupRetentionDays  *int                         `json:"backupRetentionDays"`
+	GeoRedundantBackup   string                       `json:"geoRedundantBackup"`
+	ExportPolicy         string                       `json:"exportPolicy"`
+	Purge                *bool                        `json:"purge"`
+	SoftDelete           *bool                        `json:"softDelete"`
+	RBAC                 *bool                        `json:"rbac"`
+	Entra                *bool                        `json:"entra"`
+	PublicDataEndpoint   *bool                        `json:"publicDataEndpoint"`
+	APIKey               string                       `json:"apiKey"`
+	EntraOnly            *bool                        `json:"entraOnly"`
+	AuthModes            []string                     `json:"authModes"`
+	RetentionDays        *int                         `json:"retentionDays"`
+	NoPublicIP           *bool                        `json:"noPublicIP"`
+	DiskEncryption       *bool                        `json:"diskEncryption"`
+	DisableLocalAuth     *bool                        `json:"disableLocalAuth"`
+	DisableMetaWrite     *bool                        `json:"disableMetaWrite"`
+	AzurePolicy          *bool                        `json:"azurePolicy"`
+	DataAccessAuthMode   string                       `json:"dataAccessAuthMode"`
+	AADManaged           *bool                        `json:"aadManaged"`
+	AzureRBAC            *bool                        `json:"azureRBAC"`
+	UpgradeChannel       string                       `json:"upgradeChannel"`
+	OIDCEnabled          *bool                        `json:"oidcEnabled"`
+	WorkloadIdentity     *bool                        `json:"workloadIdentity"`
+	DefenderSensor       *bool                        `json:"defenderSensor"`
+	WorkflowState        string                       `json:"workflowState"`
+	TriggerAccess        *azureLogicTriggerAccess     `json:"triggerAccess"`
+	WorkflowTriggers     map[string]azureLogicTrigger `json:"workflowTriggers"`
+	Anonymous            *bool                        `json:"anonymous"`
+	Admin                *bool                        `json:"admin"`
+	HasIngress           *bool                        `json:"hasIngress"`
+	AllowInsecure        *bool                        `json:"allowInsecure"`
+	RemoteDebug          *bool                        `json:"remoteDebug"`
+	HasSiteConfig        *bool                        `json:"hasSiteConfig"`
+	CORSOrigins          []string                     `json:"corsOrigins"`
+	CORSCreds            *bool                        `json:"corsCreds"`
+	PublicAccess         *bool                        `json:"publicAccess"`
+	TLS                  string                       `json:"tls"`
+	ScmTLS               string                       `json:"scmTls"`
+	FTPS                 string                       `json:"ftps"`
+	NetPolicy            string                       `json:"netPolicy"`
+	Network              string                       `json:"network"`
+	QueryNetwork         string                       `json:"queryNetwork"`
+	ManagedNetwork       string                       `json:"managedNetwork"`
+	Fallback             string                       `json:"fallback"`
+	ResourceType         string                       `json:"resourceType"`
+	PGEntraAuth          string                       `json:"pgEntraAuth"`
+	PGPasswordAuth       string                       `json:"pgPasswordAuth"`
 
 	HostEncryption      *bool             `json:"hostEncryption"`
 	SecurityType        string            `json:"securityType"`
@@ -960,6 +964,21 @@ func (d *azureData) findings() []Finding {
 		look(webRemoteDebug, "web app", "web apps", func(r azureRow) (verdict, Resource) {
 			return d.must(r.RemoteDebug, false, unsure, r, "Remote debugging is turned on")
 		}),
+		look(webCORS, "web app", "web apps", func(r azureRow) (verdict, Resource) {
+			for _, origin := range r.CORSOrigins {
+				if strings.TrimSpace(origin) == "*" {
+					note := "Wildcard CORS (*) allowed"
+					if r.CORSCreds != nil && *r.CORSCreds {
+						note = "Wildcard CORS (*) with credentials allowed"
+					}
+					return wrong, d.at(r, note)
+				}
+			}
+			if r.HasSiteConfig == nil || !*r.HasSiteConfig {
+				return unsure, d.at(r, "Site configuration was not returned")
+			}
+			return good, Resource{}
+		}),
 		look(containerAppHTTPS, "container app", "Container Apps", func(r azureRow) (verdict, Resource) {
 			if r.HasIngress != nil && !*r.HasIngress {
 				return good, Resource{}
@@ -1018,6 +1037,9 @@ func (d *azureData) findings() []Finding {
 			return d.must(r.DisableLocalAuth, true, unsure, r, "Local API key authentication is enabled")
 		}),
 		look(aiNetwork, "AI services account", "AI services", d.networkOpen),
+		look(aiOutbound, "AI services account", "AI services", func(r azureRow) (verdict, Resource) {
+			return d.must(r.RestrictOutboundBool, true, unsure, r, "Outbound network access is unrestricted")
+		}),
 		look(searchAuth, "AI Search service", "AI Search services", func(r azureRow) (verdict, Resource) {
 			return d.must(r.DisableLocalAuth, true, unsure, r, "Local API key authentication is enabled")
 		}),
