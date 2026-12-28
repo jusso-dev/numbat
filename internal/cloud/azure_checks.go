@@ -263,6 +263,9 @@ var (
 	synapseEntra = Check{ID: "AZ-SYNAPSE-ENTRA", Service: Azure, Area: "Data", Severity: "medium", Title: "Synapse workspaces only accept sign-ins from Entra ID", Problem: "Synapse workspaces allow local SQL authentication",
 		Why: "Local SQL passwords bypass Entra ID MFA, Conditional Access and central access reviews.",
 		Fix: "Enable Microsoft Entra-only authentication on the Synapse workspace.", Learn: "https://learn.microsoft.com/azure/synapse-analytics/sql/active-directory-authentication"}
+	synapseExfiltration = Check{ID: "AZ-SYNAPSE-EXFILTRATION", Service: Azure, Area: "Data", Severity: "high", Title: "Synapse workspaces enable managed virtual network data exfiltration protection", Problem: "Synapse workspaces do not enable data exfiltration protection",
+		Why: "Without data exfiltration protection enabled, outbound traffic from the Synapse managed virtual network can target unapproved tenants and external destinations.",
+		Fix: "Recreate the Synapse workspace with a managed virtual network and managedVirtualNetworkSettings.preventDataExfiltration set to true, and restrict allowedAadTenantIdsForLinking to approved tenants.", Learn: "https://learn.microsoft.com/azure/synapse-analytics/security/how-to-data-exfiltration-protection"}
 	databricksNPIP = Check{ID: "AZ-DATABRICKS-NPIP", Service: Azure, Area: "Data", Severity: "medium", Title: "Databricks workspaces use secure cluster connectivity", Problem: "Databricks workspaces assign public IP addresses to compute clusters",
 		Why: "Public IP addresses on cluster nodes expand the external attack surface and bypass private egress controls.",
 		Fix: "Enable secure cluster connectivity (enableNoPublicIp set to true) on the Databricks workspace.", Learn: "https://learn.microsoft.com/azure/databricks/security/network/classic/secure-cluster-connectivity"}
@@ -435,6 +438,12 @@ var (
 	aksDefenderSensor = Check{ID: "AZ-AKS-DEFENDER", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters enable the Microsoft Defender threat detection sensor", Problem: "AKS clusters do not enable the Microsoft Defender threat detection sensor",
 		Why: "Without the cluster security monitoring sensor enabled, suspicious pod execution, container escapes and Kubernetes API abuse are not detected at runtime.",
 		Fix: "Enable securityProfile.defender.securityMonitoring.enabled on the AKS cluster and connect it to a Log Analytics workspace.", Learn: "https://learn.microsoft.com/azure/defender-for-cloud/defender-for-containers-enable"}
+	aksRunCommand = Check{ID: "AZ-AKS-RUN-COMMAND", Service: Azure, Area: "Containers", Severity: "high", Title: "AKS clusters disable API server Run Command", Problem: "AKS clusters leave API server Run Command enabled",
+		Why: "AKS Run Command lets authorised Azure callers run kubectl commands inside private clusters through the Azure control plane without direct network access.",
+		Fix: "Set apiServerAccessProfile.disableRunCommand to true on the AKS cluster and manage access through private networking or audited jump hosts.", Learn: "https://learn.microsoft.com/azure/aks/command-invoke"}
+	aksNodePublicIP = Check{ID: "AZ-AKS-NODE-PUBLIC-IP", Service: Azure, Area: "Containers", Severity: "high", Title: "AKS node pools do not assign public IP addresses to nodes", Problem: "AKS node pools assign public IP addresses directly to cluster nodes",
+		Why: "Giving cluster nodes direct public IP addresses exposes underlying virtual machines to internet scanning and bypasses private ingress controls.",
+		Fix: "Disable enableNodePublicIP on AKS agent pools and route inbound traffic through a load balancer, Application Gateway or private ingress.", Learn: "https://learn.microsoft.com/azure/aks/use-multiple-node-pools"}
 
 	defenderPlans = Check{ID: "AZ-DEFENDER-PLANS", Service: Azure, Area: "Defender for Cloud", Severity: "medium", Title: "Defender for Cloud watches servers, storage, key vaults, SQL, PostgreSQL, MySQL, Cosmos DB, web apps, API Management and containers", Problem: "Defender for Cloud does not watch everything you run",
 		Why: "Without the plan for a kind of resource, Defender does not raise an alert when somebody attacks it.",

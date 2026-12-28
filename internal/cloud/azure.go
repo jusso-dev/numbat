@@ -84,7 +84,7 @@ var azureAreas = []azureArea{
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
 		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess), exportPolicy = tostring(properties.policies.exportPolicy.status)"},
 	{"AKS clusters", "resources | where type =~ 'microsoft.containerservice/managedclusters' | project " + thisResource +
-		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges, netPolicy = tostring(properties.networkProfile.networkPolicy), azurePolicy = properties.addonProfiles.azurepolicy.enabled, aadManaged = properties.aadProfile.managed, azureRBAC = properties.aadProfile.enableAzureRBAC, upgradeChannel = tostring(properties.autoUpgradeProfile.upgradeChannel), oidcEnabled = properties.oidcIssuerProfile.enabled, workloadIdentity = properties.securityProfile.workloadIdentity.enabled, defenderSensor = properties.securityProfile.defender.securityMonitoring.enabled"},
+		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges, disableRunCommand = properties.apiServerAccessProfile.disableRunCommand, agentPools = properties.agentPoolProfiles, hasAgentPools = isnotnull(properties.agentPoolProfiles), netPolicy = tostring(properties.networkProfile.networkPolicy), azurePolicy = properties.addonProfiles.azurepolicy.enabled, aadManaged = properties.aadProfile.managed, azureRBAC = properties.aadProfile.enableAzureRBAC, upgradeChannel = tostring(properties.autoUpgradeProfile.upgradeChannel), oidcEnabled = properties.oidcIssuerProfile.enabled, workloadIdentity = properties.securityProfile.workloadIdentity.enabled, defenderSensor = properties.securityProfile.defender.securityMonitoring.enabled"},
 	{"Container Apps", "resources | where type =~ 'microsoft.app/containerapps' | project " + thisResource +
 		", hasIngress = isnotnull(properties.configuration.ingress), allowInsecure = properties.configuration.ingress.allowInsecure"},
 	{"Container Apps environments", "resources | where type =~ 'microsoft.app/managedenvironments' | project " + thisResource +
@@ -110,7 +110,7 @@ var azureAreas = []azureArea{
 	{"Machine Learning workspaces", "resources | where type =~ 'microsoft.machinelearningservices/workspaces' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), isolationMode = tostring(properties.managedNetwork.isolationMode)"},
 	{"Synapse workspaces", "resources | where type =~ 'microsoft.synapse/workspaces' | project " + thisResource +
-		", network = tostring(properties.publicNetworkAccess), entraOnly = properties.azureADOnlyAuthentication"},
+		", network = tostring(properties.publicNetworkAccess), entraOnly = properties.azureADOnlyAuthentication, managedVNet = tostring(properties.managedVirtualNetwork), preventExfil = properties.managedVirtualNetworkSettings.preventDataExfiltration"},
 	{"SignalR services", "resources | where type =~ 'microsoft.signalrservice/signalr' | project " + thisResource +
 		", disableLocalAuth = properties.disableLocalAuth, network = tostring(properties.publicNetworkAccess)"},
 	{"Web PubSub services", "resources | where type =~ 'microsoft.signalrservice/webpubsub' | project " + thisResource +
@@ -184,6 +184,8 @@ type azureRow struct {
 	PublicDataEndpoint   *bool                        `json:"publicDataEndpoint"`
 	APIKey               string                       `json:"apiKey"`
 	EntraOnly            *bool                        `json:"entraOnly"`
+	ManagedVNet          string                       `json:"managedVNet"`
+	PreventExfil         *bool                        `json:"preventExfil"`
 	AuthModes            []string                     `json:"authModes"`
 	RetentionDays        *int                         `json:"retentionDays"`
 	NoPublicIP           *bool                        `json:"noPublicIP"`
@@ -198,6 +200,9 @@ type azureRow struct {
 	OIDCEnabled          *bool                        `json:"oidcEnabled"`
 	WorkloadIdentity     *bool                        `json:"workloadIdentity"`
 	DefenderSensor       *bool                        `json:"defenderSensor"`
+	DisableRunCommand    *bool                        `json:"disableRunCommand"`
+	AgentPools           []azureAKSAgentPool          `json:"agentPools"`
+	HasAgentPools        *bool                        `json:"hasAgentPools"`
 	WorkflowState        string                       `json:"workflowState"`
 	TriggerAccess        *azureLogicTriggerAccess     `json:"triggerAccess"`
 	WorkflowTriggers     map[string]azureLogicTrigger `json:"workflowTriggers"`
@@ -284,6 +289,11 @@ type azureRow struct {
 	Title     string `json:"title"`
 	Severity  string `json:"severity"`
 	Resources int    `json:"resources"`
+}
+
+type azureAKSAgentPool struct {
+	Name               string `json:"name"`
+	EnableNodePublicIP *bool  `json:"enableNodePublicIP"`
 }
 
 type azureIPConfig struct {
@@ -1003,6 +1013,28 @@ func (d *azureData) findings() []Finding {
 		look(aksDefenderSensor, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
 			return d.must(r.DefenderSensor, true, unsure, r, "Microsoft Defender threat detection sensor is disabled")
 		}),
+		look(aksRunCommand, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			return d.must(r.DisableRunCommand, true, unsure, r, "AKS Run Command is enabled")
+		}),
+		look(aksNodePublicIP, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			var exposed []string
+			for _, pool := range r.AgentPools {
+				if pool.EnableNodePublicIP != nil && *pool.EnableNodePublicIP {
+					name := strings.TrimSpace(pool.Name)
+					if name == "" {
+						name = "unnamed"
+					}
+					exposed = append(exposed, name)
+				}
+			}
+			if len(exposed) > 0 {
+				return wrong, d.at(r, fmt.Sprintf("Node public IPs enabled on %s", strings.Join(exposed, ", ")))
+			}
+			if r.HasAgentPools == nil || !*r.HasAgentPools || len(r.AgentPools) == 0 {
+				return unsure, d.at(r, "Agent pool profiles were not returned")
+			}
+			return good, Resource{}
+		}),
 		look(webHTTPS, "web app", "web apps", func(r azureRow) (verdict, Resource) { return d.must(r.HTTPS, true, unsure, r, "") }),
 		look(webTLS, "web app", "web apps", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1"}, r)
@@ -1115,6 +1147,15 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(synapseEntra, "Synapse workspace", "Synapse workspaces", func(r azureRow) (verdict, Resource) {
 			return d.must(r.EntraOnly, true, unsure, r, "SQL local authentication is enabled")
+		}),
+		look(synapseExfiltration, "Synapse workspace", "Synapse workspaces", func(r azureRow) (verdict, Resource) {
+			if r.PreventExfil == nil {
+				return unsure, d.at(r, strings.TrimSpace(r.ManagedVNet))
+			}
+			if *r.PreventExfil {
+				return good, Resource{}
+			}
+			return wrong, d.at(r, "Managed virtual network data exfiltration protection is disabled")
 		}),
 		look(signalRAuth, "SignalR service", "SignalR services", func(r azureRow) (verdict, Resource) {
 			return d.must(r.DisableLocalAuth, true, unsure, r, "Local access key authentication is enabled")

@@ -3831,6 +3831,156 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-AKS-RUN-COMMAND"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 80
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An AKS cluster leaves API server Run Command enabled", "AKS clusters leave API server Run Command enabled")
+		entryID := "entry:cloud:azure-aks-run-command"
+		vulnID := "vuln:cloud:az-aks-run-command"
+		crownID := "crown:cloud:azure-aks-run-command"
+		step := "AKS API server Run Command is enabled on one or more clusters."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("AKS API server Run Command is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("AKS API server Run Command is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-RUN-COMMAND",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Private AKS clusters, workloads and cluster secrets",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Control-plane Run Command bypasses private network isolation on %s.", names), svc),
+			BusinessRisk:    "An attacker with compromised Azure control-plane permissions can execute arbitrary kubectl commands inside private clusters without VPN or jump-host access.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Lateral Movement"},
+			MITRETechniques: []string{"T1078.004", "T1021"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised Azure caller", Sublabel: "Control-plane access", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "AKS Run Command enabled", Sublabel: cloudNames(f, 2, "cluster", "clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Private AKS workloads", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Invoke AKS Run Command via ARM", Evidence: f.Found, Exploitability: 0.82},
+				{From: vulnID, To: crownID, TechniqueID: "T1021", Label: "Execute commands inside a private cluster", Evidence: fmt.Sprintf("Run Command enabled on %s", names), Exploitability: 0.80},
+			},
+			Steps: []string{
+				step,
+				"An attacker takes over an Azure identity with AKS Run Command rights.",
+				"They run kubectl commands through the Azure API server, reaching private clusters without network line of sight.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable API server Run Command on AKS clusters", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.ContainerService/managedClusters/runCommand/action\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-AKS-NODE-PUBLIC-IP"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 82
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An AKS cluster exposes node public IP addresses to the internet", "AKS clusters expose node public IP addresses to the internet")
+		entryID := "entry:cloud:azure-aks-node-pubip"
+		vulnID := "vuln:cloud:az-aks-node-pubip"
+		crownID := "crown:cloud:azure-aks-node-pubip"
+		step := "One or more AKS node pools assign public IP addresses directly to cluster nodes."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("AKS node pools assign public IP addresses directly on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("AKS node pools assign public IP addresses directly on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-NODE-PUBLIC-IP",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "AKS worker nodes, containers and cluster credentials",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Cluster nodes receive direct public IP addresses on %s.", names), svc),
+			BusinessRisk:    "Directly exposed worker nodes can be scanned and targeted from the internet, bypassing managed load balancers and web application firewalls.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Discovery"},
+			MITRETechniques: []string{"T1190", "T1046"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Direct node access", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Node public IPs enabled", Sublabel: cloudNames(f, 2, "cluster", "clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "AKS nodes and workloads", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1190", Label: "Probe publicly addressed AKS nodes", Evidence: f.Found, Exploitability: 0.84},
+				{From: vulnID, To: crownID, TechniqueID: "T1046", Label: "Target exposed node ports and workloads", Evidence: fmt.Sprintf("Node public IPs enabled on %s", names), Exploitability: 0.80},
+			},
+			Steps: []string{
+				step,
+				"External scanners discover public IP addresses attached directly to AKS worker nodes.",
+				"Attackers target node services directly, bypassing ingress controllers and perimeter WAF rules.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable public IP addresses on AKS node pools", "perimeter_firewall", "ISM-1416"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.ContainerService/managedClusters/agentPools/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-SYNAPSE-EXFILTRATION"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Synapse workspace", "Synapse workspaces")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "A Synapse workspace lacks data exfiltration protection", "Synapse workspaces lack data exfiltration protection")
+		entryID := "entry:cloud:azure-synapse-exfil"
+		vulnID := "vuln:cloud:az-synapse-exfil"
+		crownID := "crown:cloud:azure-synapse-exfil"
+		step := "Managed virtual network data exfiltration protection is disabled on one or more Synapse workspaces."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Data exfiltration protection is disabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Data exfiltration protection is disabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SYNAPSE-EXFILTRATION",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Analytics warehouses, data lakes and Synapse pipelines",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Outbound linking is unrestricted on %s.", names), svc),
+			BusinessRisk:    "A compromised pipeline author can link the Synapse workspace to an attacker-controlled tenant or storage account and copy bulk analytics data out of Azure.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised Synapse user", Sublabel: "Pipeline access", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Exfiltration protection off", Sublabel: cloudNames(f, 2, "workspace", "workspaces"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Data lakes and warehouses", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Create a linked service to an external tenant", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Copy analytics data outside approved boundaries", Evidence: fmt.Sprintf("Exfiltration protection disabled on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"An attacker with Synapse pipeline privileges configures an outbound linked service or managed private endpoint to an external destination.",
+				"Because data exfiltration protection is off, bulk warehouse data leaves the approved tenant boundary.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable managed virtual network data exfiltration protection on Synapse workspaces", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Synapse/workspaces/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 

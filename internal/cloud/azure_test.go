@@ -2243,3 +2243,44 @@ func TestAzureVMPatchModeAndVMSSAutoUpgrade(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureAKSRunCommandNodePublicIPAndSynapseExfiltration(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.containerservice/managedclusters"] = strings.Join([]string{
+		`{"name":"aks-good","group":"rg1","subscription":"s1","disableRunCommand":true,"hasAgentPools":true,"agentPools":[{"name":"system","enableNodePublicIP":false}]}`,
+		`{"name":"aks-bad","group":"rg1","subscription":"s1","disableRunCommand":false,"hasAgentPools":true,"agentPools":[{"name":"system","enableNodePublicIP":false},{"name":"publicpool","enableNodePublicIP":true}]}`,
+		`{"name":"aks-unknown","group":"rg1","subscription":"s1","hasAgentPools":false,"agentPools":[]}`,
+	}, ",")
+	f.rows["microsoft.synapse/workspaces"] = strings.Join([]string{
+		`{"name":"syn-good","group":"rg1","subscription":"s1","managedVNet":"default","preventExfil":true}`,
+		`{"name":"syn-bad","group":"rg1","subscription":"s1","managedVNet":"default","preventExfil":false}`,
+		`{"name":"syn-unknown","group":"rg1","subscription":"s1","managedVNet":""}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, aksRunCommand.ID); got.Status != Fail || got.WrongTotal != 1 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", aksRunCommand.ID, got)
+	}
+	if got := result(t, snap, aksNodePublicIP.ID); got.Status != Fail || got.WrongTotal != 1 || !strings.Contains(got.Wrong[0].Note, "publicpool") || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", aksNodePublicIP.ID, got)
+	}
+	if got := result(t, snap, synapseExfiltration.ID); got.Status != Fail || got.WrongTotal != 1 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", synapseExfiltration.ID, got)
+	}
+
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.containerservice/managedclusters"] = http.StatusForbidden
+	fFail.fails["microsoft.synapse/workspaces"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{aksRunCommand.ID, aksNodePublicIP.ID, synapseExfiltration.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}
