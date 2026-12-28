@@ -222,6 +222,25 @@ function renderTokenPolicies(tp: M365Snapshot['token_policies']): ReactNode {
   return `${plural(total, 'custom policy', 'custom policies')}, none extended past 1 hour`
 }
 
+function renderIdleTimeout(it: M365Snapshot['idle_timeout']): ReactNode {
+  const unknown = it?.unknown_policies ?? []
+  const mins = it?.default_timeout_minutes
+  const raw = it?.default_timeout_raw?.trim() ?? ''
+  if (typeof mins === 'number' && mins > 180) {
+    return (
+      <span className={bad}>
+        {raw || `${mins}m`} ({mins} min)
+        {unknown.length > 0 ? `; unparsed: ${unknown.join(', ')}` : ''}
+      </span>
+    )
+  }
+  if (unknown.length > 0) {
+    return <span className={warn}>Unparsed ({unknown.join(', ')})</span>
+  }
+  if (typeof mins !== 'number') return <span className={bad}>Not configured</span>
+  return `${raw || `${mins}m`} (${mins} min)`
+}
+
 function renderExternalSelfServiceSignUp(af: M365Snapshot['auth_flows']): ReactNode {
   if (af?.self_service_sign_up_enabled === true) return <span className={bad}>Enabled</span>
   if (af?.self_service_sign_up_enabled === false) return 'Disabled'
@@ -1147,6 +1166,16 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                     <NotRead coverage={snap.coverage} area="token_policies" />
                   ) : (
                     renderTokenPolicies(snap.token_policies)
+                  )}
+                </td>
+              </tr>
+              <tr>
+                <td className="text-ink">Web idle session timeout</td>
+                <td data-label="Current state">
+                  {!isCovered(snap.coverage, 'idle_timeout') ? (
+                    <NotRead coverage={snap.coverage} area="idle_timeout" />
+                  ) : (
+                    renderIdleTimeout(snap.idle_timeout)
                   )}
                 </td>
               </tr>

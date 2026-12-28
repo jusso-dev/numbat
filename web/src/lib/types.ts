@@ -548,6 +548,7 @@ export type M365Area =
   | 'pim_role_policy'
   | 'entra_policies'
   | 'token_policies'
+  | 'idle_timeout'
   | 'auth_flows'
   | 'group_settings'
   | 'domains'
@@ -604,6 +605,13 @@ export interface TokenPoliciesSummary {
   unknown_policies?: string[]
 }
 
+export interface IdleTimeoutSummary {
+  total_policies: number
+  default_timeout_raw?: string
+  default_timeout_minutes?: number
+  unknown_policies?: string[]
+}
+
 export interface AuthFlowsSummary {
   self_service_sign_up_enabled?: boolean
 }
@@ -617,6 +625,7 @@ export interface CrossTenantPartnersSummary {
 export interface M365Snapshot {
   coverage?: M365Coverage
   token_policies?: TokenPoliciesSummary
+  idle_timeout?: IdleTimeoutSummary
   auth_flows?: AuthFlowsSummary
   cross_tenant_partners?: CrossTenantPartnersSummary
   tenant_id: string

@@ -1292,5 +1292,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fIdle, ok := failingM365Finding(in.M365, m365.AreaIdleTimeout, "M365-ENTRA-IDLE-TIMEOUT"); ok {
+		score := 74
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:idle-timeout"
+		vulnID := "vuln:m365:idle-timeout"
+		crownID := "crown:m365:idle-timeout"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-IDLE-TIMEOUT",
+			Title:           "Long or missing Entra ID web idle session timeout leaves browser sessions open",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Microsoft 365 web sessions and browser data",
+			Likelihood:      fmt.Sprintf("No organisation-default web idle session timeout of 3 hours or less is enforced in %s.", target),
+			BusinessRisk:    "Unattended browsers or copied session cookies stay signed in longer, extending the window for mailbox and document access without re-authenticating.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Credential Access", "Lateral Movement"},
+			MITRETechniques: []string{"T1539", "T1550.004"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An unattended or stolen browser session", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Weak web idle session timeout", Sublabel: "Activity-based timeout policy", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 web sessions and data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1539", Label: "Capture or reuse an idle web session cookie", Evidence: cloudSentence(fIdle.CurrentValue), Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1550.004", Label: "Access email and files without re-authenticating", Evidence: fmt.Sprintf("Weak or missing idle session timeout in %s", target), Exploitability: 0.74},
+			},
+			Steps: []string{
+				fmt.Sprintf("Entra ID in %s does not enforce an organisation-default web idle session timeout of 3 hours or less.", target),
+				"An attacker takes over an unattended browser or steals an active web session cookie.",
+				"Because the session does not expire promptly on inactivity, they keep reading Microsoft 365 web data.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fIdle, "Configure Entra ID web idle session timeout to 3 hours or less", "m365_ca", "CIS M365 5.2.2.8 / ISM-0428"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(30d)\n| where OperationName has_any (\"Add policy\", \"Update policy\", \"Set policy\", \"Delete policy\") or tostring(TargetResources) has \"ActivityBasedTimeoutPolicy\"\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }

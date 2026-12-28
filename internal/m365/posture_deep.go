@@ -1860,6 +1860,102 @@ func buildTokenPoliciesSummary(all []graphTokenLifetimePolicy) TokenPoliciesSumm
 	return sum
 }
 
+func (g graph) activityBasedTimeoutPolicies(ctx context.Context, snap *Snapshot) error {
+	next := "/v1.0/policies/activityBasedTimeoutPolicies"
+	seen := map[string]bool{}
+	var all []graphTokenLifetimePolicy
+	for range maxPages {
+		var page struct {
+			Value    *[]graphTokenLifetimePolicy `json:"value"`
+			NextLink string                      `json:"@odata.nextLink"`
+		}
+		if err := g.get(ctx, next, &page); err != nil {
+			return err
+		}
+		if page.Value == nil {
+			return errors.New("Microsoft Graph activity-based timeout policies response did not include a value list")
+		}
+		for _, p := range *page.Value {
+			if id := strings.ToLower(strings.TrimSpace(p.ID)); id != "" {
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+			}
+			all = append(all, p)
+		}
+		if page.NextLink == "" {
+			snap.IdleTimeout = summarizeIdleTimeoutPolicies(all)
+			return nil
+		}
+		if !g.c.trustedLink(page.NextLink) {
+			return errors.New("Microsoft Graph returned a next page on a different host")
+		}
+		next = page.NextLink
+	}
+	return fmt.Errorf("stopped after %d pages", maxPages)
+}
+
+func summarizeIdleTimeoutPolicies(list []graphTokenLifetimePolicy) IdleTimeoutSummary {
+	sum := IdleTimeoutSummary{
+		TotalPolicies:   len(list),
+		UnknownPolicies: []string{},
+	}
+	addUnknown := func(label string) {
+		if !slices.Contains(sum.UnknownPolicies, label) {
+			sum.UnknownPolicies = append(sum.UnknownPolicies, label)
+		}
+	}
+	for _, p := range list {
+		if p.IsOrganizationDefault == nil || !*p.IsOrganizationDefault {
+			continue
+		}
+		label := strings.TrimSpace(p.DisplayName)
+		if label == "" {
+			label = strings.TrimSpace(p.ID)
+		}
+		if label == "" {
+			label = "unnamed policy"
+		}
+		if len(p.Definition) == 0 {
+			addUnknown(label)
+			continue
+		}
+		for _, raw := range p.Definition {
+			var def struct {
+				ActivityBasedTimeoutPolicy *struct {
+					ApplicationPolicies []struct {
+						ApplicationID         string `json:"ApplicationId"`
+						WebSessionIdleTimeout string `json:"WebSessionIdleTimeout"`
+					} `json:"ApplicationPolicies"`
+				} `json:"ActivityBasedTimeoutPolicy"`
+			}
+			if err := json.Unmarshal([]byte(raw), &def); err != nil || def.ActivityBasedTimeoutPolicy == nil {
+				addUnknown(label)
+				continue
+			}
+			for _, ap := range def.ActivityBasedTimeoutPolicy.ApplicationPolicies {
+				if !strings.EqualFold(strings.TrimSpace(ap.ApplicationID), "default") {
+					continue
+				}
+				rawTimeout := strings.TrimSpace(ap.WebSessionIdleTimeout)
+				mins, ok := parseDotNetTimeSpanMinutes(rawTimeout)
+				if !ok || mins <= 0 {
+					addUnknown(label)
+					continue
+				}
+				rounded := int(math.Ceil(mins))
+				if sum.DefaultTimeoutMinutes == nil || rounded > *sum.DefaultTimeoutMinutes {
+					sum.DefaultTimeoutMinutes = &rounded
+					sum.DefaultTimeoutRaw = rawTimeout
+				}
+			}
+		}
+	}
+	slices.Sort(sum.UnknownPolicies)
+	return sum
+}
+
 // parseDotNetTimeSpanMinutes parses a non-negative .NET TimeSpan string in the forms
 // "d" or "[d.]hh:mm:ss[.fffffff]" and returns its duration in minutes.
 func parseDotNetTimeSpanMinutes(raw string) (float64, bool) {
@@ -4008,6 +4104,28 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaIntuneEnrollment, "pass", "Default Intune enrolment restriction blocks legacy Android Device Administrator enrolment.", androidDA)
 	}
 
+	deviceLimit := M365Finding{
+		CheckID:     "M365-INTUNE-DEVICE-LIMIT",
+		Domain:      "Intune",
+		Severity:    "medium",
+		Title:       "Limit the default number of Intune-enrolled devices per user",
+		Remediation: "In Microsoft Intune admin centre, under Devices > Enrolment > Device limit restrictions, edit the default (priority 0) restriction and set the device limit to 10 or fewer.",
+		Frameworks:  []string{"ISO 27001 A.8.1", "CIS M365"},
+	}
+	switch {
+	case s.Coverage[AreaIntuneEnrollment].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaIntuneEnrollment, deviceLimit))
+	case s.IntuneEnrollment.DefaultDeviceLimit == nil || *s.IntuneEnrollment.DefaultDeviceLimit <= 0:
+		deviceLimit.Status = "not_assessed"
+		deviceLimit.CurrentValue = "Microsoft Graph did not return a default (priority 0) Intune device enrolment limit configuration."
+		deviceLimit.Remediation = "Verify the app has DeviceManagementServiceConfig.Read.All with admin consent, then sync again."
+		findings = append(findings, deviceLimit)
+	case *s.IntuneEnrollment.DefaultDeviceLimit > 10:
+		addWithState(AreaIntuneEnrollment, "fail", fmt.Sprintf("Default Intune device enrolment limit allows %d devices per user (recommended: 10 or fewer).", *s.IntuneEnrollment.DefaultDeviceLimit), deviceLimit)
+	default:
+		addWithState(AreaIntuneEnrollment, "pass", fmt.Sprintf("Default Intune device enrolment limit is set to %s per user.", countOf(*s.IntuneEnrollment.DefaultDeviceLimit, "device", "devices")), deviceLimit)
+	}
+
 	groupCreation := M365Finding{
 		CheckID:     "M365-ENTRA-GROUP-CREATION",
 		Domain:      "Entra ID",
@@ -4127,6 +4245,35 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaTokenPolicies, "pass", "No custom token lifetime policies extend access token lifetime past 1 hour.", tokenLifetime)
 	default:
 		addWithState(AreaTokenPolicies, "pass", fmt.Sprintf("%s checked; none extends access token lifetime past 1 hour.", countOf(tp.TotalPolicies, "custom token lifetime policy", "custom token lifetime policies")), tokenLifetime)
+	}
+
+	idleTimeout := M365Finding{
+		CheckID:     "M365-ENTRA-IDLE-TIMEOUT",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Set Entra ID web idle session timeout to 3 hours or less",
+		Remediation: "Create or update an organisation-default Entra ID activityBasedTimeoutPolicy with WebSessionIdleTimeout set to 03:00:00 (180 minutes) or less for ApplicationId default.",
+		Frameworks:  []string{"CIS M365 5.2.2.8", "ISM-0428"},
+	}
+	it := s.IdleTimeout
+	switch {
+	case s.Coverage[AreaIdleTimeout].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaIdleTimeout, idleTimeout))
+	case it.DefaultTimeoutMinutes != nil && *it.DefaultTimeoutMinutes > 180:
+		msg := fmt.Sprintf("Organisation-default web idle session timeout is %s (%d minutes; recommended: 180 minutes or less).", it.DefaultTimeoutRaw, *it.DefaultTimeoutMinutes)
+		if len(it.UnknownPolicies) > 0 {
+			msg += fmt.Sprintf(" Could not parse: %s.", someOf(it.UnknownPolicies, len(it.UnknownPolicies)))
+		}
+		addWithState(AreaIdleTimeout, "fail", msg, idleTimeout)
+	case len(it.UnknownPolicies) > 0:
+		idleTimeout.Status = "not_assessed"
+		idleTimeout.CurrentValue = fmt.Sprintf("Microsoft Graph returned unrecognised or incomplete web idle session timeout policy definitions: %s.", someOf(it.UnknownPolicies, len(it.UnknownPolicies)))
+		idleTimeout.Remediation = "Review activity-based timeout policies in Microsoft Entra ID, then sync again."
+		findings = append(findings, idleTimeout)
+	case it.DefaultTimeoutMinutes == nil:
+		addWithState(AreaIdleTimeout, "fail", "No organisation-default Entra ID web idle session timeout policy is configured.", idleTimeout)
+	default:
+		addWithState(AreaIdleTimeout, "pass", fmt.Sprintf("Organisation-default web idle session timeout is set to %s (%d minutes).", it.DefaultTimeoutRaw, *it.DefaultTimeoutMinutes), idleTimeout)
 	}
 
 	extSelfService := M365Finding{

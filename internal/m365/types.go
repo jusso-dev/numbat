@@ -36,6 +36,7 @@ type Snapshot struct {
 	PIMPolicy           PIMRolePolicySummary       `json:"pim_role_policy"`
 	EntraPolicy         EntraPolicySummary         `json:"entra_policy"`
 	TokenPolicies       TokenPoliciesSummary       `json:"token_policies"`
+	IdleTimeout         IdleTimeoutSummary         `json:"idle_timeout"`
 	AuthFlows           AuthFlowsSummary           `json:"auth_flows"`
 	GroupSettings       GroupSettingsSummary       `json:"group_settings"`
 	Domains             DomainPasswordSummary      `json:"domains"`
@@ -81,6 +82,7 @@ const (
 	AreaRiskyWorkloads      = "risky_workloads"
 	AreaEntraPolicies       = "entra_policies"
 	AreaTokenPolicies       = "token_policies"
+	AreaIdleTimeout         = "idle_timeout"
 	AreaAuthFlows           = "auth_flows"
 	AreaGroupSettings       = "group_settings"
 	AreaDomains             = "domains"
@@ -98,7 +100,7 @@ const (
 // AllAreas lists every area in display order.
 var AllAreas = []string{
 	AreaSecureScore, AreaIntune, AreaIntuneSettings, AreaIntuneEnrollment, AreaConditionalAccess, AreaNamedLocations, AreaSecurityDefaults, AreaMFA, AreaPrivilegedRoles, AreaPIMPolicy,
-	AreaEntraPolicies, AreaTokenPolicies, AreaAuthFlows, AreaGroupSettings, AreaDomains, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaCrossTenantPartners, AreaSharePoint, AreaEmailAuth, AreaExchange,
+	AreaEntraPolicies, AreaTokenPolicies, AreaIdleTimeout, AreaAuthFlows, AreaGroupSettings, AreaDomains, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaCrossTenantPartners, AreaSharePoint, AreaEmailAuth, AreaExchange,
 	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaSecurityIncidents, AreaRiskyUsers, AreaRiskyWorkloads, AreaAppCredentials, AreaOAuthGrants,
 }
 
@@ -255,6 +257,7 @@ func (s *Snapshot) withoutNils() *Snapshot {
 	fill(&s.EntraPolicy.PermissionGrantPoliciesAssigned)
 	fill(&s.TokenPolicies.LongLivedPolicies)
 	fill(&s.TokenPolicies.UnknownPolicies)
+	fill(&s.IdleTimeout.UnknownPolicies)
 	fill(&s.CrossTenantPartners.InboundTrustPartners)
 	fill(&s.CrossTenantPartners.AutoConsentPartners)
 	fill(&s.Domains.ExpiringDomains)
@@ -444,6 +447,13 @@ type TokenPoliciesSummary struct {
 	TotalPolicies     int      `json:"total_policies"`
 	LongLivedPolicies []string `json:"long_lived_policies"`
 	UnknownPolicies   []string `json:"unknown_policies,omitempty"`
+}
+
+type IdleTimeoutSummary struct {
+	TotalPolicies         int      `json:"total_policies"`
+	DefaultTimeoutRaw     string   `json:"default_timeout_raw,omitempty"`
+	DefaultTimeoutMinutes *int     `json:"default_timeout_minutes,omitempty"`
+	UnknownPolicies       []string `json:"unknown_policies,omitempty"`
 }
 
 type AuthFlowsSummary struct {

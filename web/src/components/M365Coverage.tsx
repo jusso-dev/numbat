@@ -13,6 +13,7 @@ const AREA_LABEL: Record<M365Area, string> = {
   pim_role_policy: 'Global Administrator PIM policy',
   entra_policies: 'Entra ID authorisation policy',
   token_policies: 'Token lifetime policies',
+  idle_timeout: 'Web idle session timeout',
   auth_flows: 'External self-service guest sign-up',
   group_settings: 'Microsoft 365 groups and password protection',
   domains: 'Domain password expiration',

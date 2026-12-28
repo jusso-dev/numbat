@@ -2099,6 +2099,50 @@ describe('M365Page', () => {
     expect(within(screen.getByRole('row', { name: /External self-service guest sign-up/ })).getByText('Disabled')).not.toHaveClass('text-critical')
   })
 
+  it('shows healthy Web idle session timeout on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, idle_timeout: ok },
+      idle_timeout: { total_policies: 1, default_timeout_raw: '01:00:00', default_timeout_minutes: 60, unknown_policies: [] },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Web idle session timeout/ })).getByText('01:00:00 (60 min)')).not.toHaveClass('text-critical')
+  })
+
+  it('flags long Web idle session timeout on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, idle_timeout: ok },
+      idle_timeout: { total_policies: 1, default_timeout_raw: '04:00:00', default_timeout_minutes: 240, unknown_policies: [] },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Web idle session timeout/ })).getByText('04:00:00 (240 min)')).toHaveClass('text-critical')
+  })
+
+  it('flags missing Web idle session timeout on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, idle_timeout: ok },
+      idle_timeout: { total_policies: 0, unknown_policies: [] },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Web idle session timeout/ })).getByText('Not configured')).toHaveClass('text-critical')
+  })
+
+  it('warns for unparsed Web idle session timeout on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, idle_timeout: ok },
+      idle_timeout: { total_policies: 1, unknown_policies: ['Broken Timeout'] },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Web idle session timeout/ })).getByText('Unparsed (Broken Timeout)')).toHaveClass('text-warning')
+  })
+
   it('shows warning for unparsed token lifetime policies and error when external self-service sign-up is enabled', async () => {
     const snap = snapshot()
     show({

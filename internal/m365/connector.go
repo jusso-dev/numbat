@@ -644,6 +644,7 @@ func buildDemoSnapshot() *Snapshot {
 	sysPrefAll := true
 	tapOnce := true
 	tapMax := 60
+	idleMins := 60
 	spoResharing := true
 	spoInvitedMatch := true
 	spoLegacyAuth := false
@@ -1016,6 +1017,12 @@ func buildDemoSnapshot() *Snapshot {
 			TotalPolicies:     0,
 			LongLivedPolicies: []string{},
 			UnknownPolicies:   []string{},
+		},
+		IdleTimeout: IdleTimeoutSummary{
+			TotalPolicies:         1,
+			DefaultTimeoutRaw:     "01:00:00",
+			DefaultTimeoutMinutes: &idleMins,
+			UnknownPolicies:       []string{},
 		},
 		AuthFlows: AuthFlowsSummary{
 			SelfServiceSignUpEnabled: &authFlowsSelfService,

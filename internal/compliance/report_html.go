@@ -58,6 +58,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"riskyUsersSummary":          riskyUsersSummary,
 	"riskyWorkloadsSummary":      riskyWorkloadsSummary,
 	"tokenPoliciesSummary":       tokenPoliciesSummary,
+	"idleTimeoutSummary":         idleTimeoutSummary,
 	"authFlowsSummary":           authFlowsSummary,
 	"entraPolicySummary":         entraPolicySummary,
 	"groupSettingsSummary":       groupSettingsSummary,
@@ -228,6 +229,23 @@ func tokenPoliciesSummary(tp m365.TokenPoliciesSummary) string {
 		return "no custom policies (default 1 hour)"
 	}
 	return fmt.Sprintf("%s, none extended past 1 hour", choose(tp.TotalPolicies, "1 custom policy", fmt.Sprintf("%d custom policies", tp.TotalPolicies)))
+}
+
+func idleTimeoutSummary(it m365.IdleTimeoutSummary) string {
+	if it.DefaultTimeoutMinutes != nil && *it.DefaultTimeoutMinutes > 180 {
+		text := fmt.Sprintf("%s (%d min)", it.DefaultTimeoutRaw, *it.DefaultTimeoutMinutes)
+		if len(it.UnknownPolicies) > 0 {
+			text += fmt.Sprintf(", %d unparsed", len(it.UnknownPolicies))
+		}
+		return text
+	}
+	if len(it.UnknownPolicies) > 0 {
+		return fmt.Sprintf("not assessed (%s)", strings.Join(it.UnknownPolicies, ", "))
+	}
+	if it.DefaultTimeoutMinutes == nil {
+		return "not configured"
+	}
+	return fmt.Sprintf("%s (%d min)", it.DefaultTimeoutRaw, *it.DefaultTimeoutMinutes)
 }
 
 func authFlowsSummary(af m365.AuthFlowsSummary) string {

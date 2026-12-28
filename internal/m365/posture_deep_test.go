@@ -1064,6 +1064,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-PASSWORD-PROTECTION":  "pass",
 		"M365-ENTRA-SYSTEM-PREFERRED-MFA": "pass",
 		"M365-ENTRA-TAP-POLICY":           "pass",
+		"M365-ENTRA-IDLE-TIMEOUT":         "pass",
+		"M365-INTUNE-DEVICE-LIMIT":        "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -1074,8 +1076,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 88 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 88", failed, total)
+	if failed != 19 || total != 90 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 90", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -3073,4 +3075,116 @@ func TestSystemPreferredMFAAndTAPPolicyFailClosed(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLiveSyncIdleTimeoutAndIntuneDeviceLimit(t *testing.T) {
+	const (
+		idlePath  = graph1 + "policies/activityBasedTimeoutPolicies"
+		enrolPath = graph1 + "deviceManagement/deviceEnrollmentConfigurations"
+	)
+
+	t.Run("idle timeout rules fail closed", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, body, want, has string
+		}{
+			{"1 hour passes", `{"value":[{"id":"it-1","displayName":"Default Timeout","isOrganizationDefault":true,"definition":["{\"ActivityBasedTimeoutPolicy\":{\"Version\":1,\"ApplicationPolicies\":[{\"ApplicationId\":\"default\",\"WebSessionIdleTimeout\":\"01:00:00\"}]}}"]}]}`, "pass", "60 minutes"},
+			{"3 hours passes", `{"value":[{"id":"it-2","displayName":"Default Timeout","isOrganizationDefault":true,"definition":["{\"ActivityBasedTimeoutPolicy\":{\"Version\":1,\"ApplicationPolicies\":[{\"ApplicationId\":\"default\",\"WebSessionIdleTimeout\":\"03:00:00\"}]}}"]}]}`, "pass", "180 minutes"},
+			{"3 hours 1 second fails", `{"value":[{"id":"it-3","displayName":"Long Timeout","isOrganizationDefault":true,"definition":["{\"ActivityBasedTimeoutPolicy\":{\"Version\":1,\"ApplicationPolicies\":[{\"ApplicationId\":\"default\",\"WebSessionIdleTimeout\":\"03:00:01\"}]}}"]}]}`, "fail", "181 minutes"},
+			{"empty list fails", `{"value":[]}`, "fail", "No organisation-default"},
+			{"malformed JSON is not_assessed", `{"value":[{"id":"it-bad","displayName":"Bad Timeout","isOrganizationDefault":true,"definition":["{bad json"]}]}`, "not_assessed", "Bad Timeout"},
+			{"bad timespan is not_assessed", `{"value":[{"id":"it-ts","displayName":"Bad Span","isOrganizationDefault":true,"definition":["{\"ActivityBasedTimeoutPolicy\":{\"Version\":1,\"ApplicationPolicies\":[{\"ApplicationId\":\"default\",\"WebSessionIdleTimeout\":\"nope\"}]}}"]}]}`, "not_assessed", "Bad Span"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				snap := syncTenant(t, map[string]string{idlePath: tc.body}, nil)
+				f := finding(snap, "M365-ENTRA-IDLE-TIMEOUT")
+				if f.Status != tc.want || (tc.has != "" && !strings.Contains(f.CurrentValue, tc.has)) {
+					t.Errorf("%s: got %s (%s), want %s containing %q", tc.name, f.Status, f.CurrentValue, tc.want, tc.has)
+				}
+			})
+		}
+
+		missingVal := syncTenant(t, map[string]string{idlePath: `{}`}, nil)
+		if st := missingVal.Coverage[AreaIdleTimeout]; st.Status != AreaFailed {
+			t.Errorf("missing value: expected AreaFailed, got %+v", st)
+		}
+
+		denied := syncTenant(t, map[string]string{idlePath: ""}, nil)
+		if st := denied.Coverage[AreaIdleTimeout]; st.Status != AreaNoPermission || !strings.Contains(st.Detail, "Policy.Read.All") {
+			t.Errorf("403: expected AreaNoPermission citing Policy.Read.All, got %+v", st)
+		}
+	})
+
+	t.Run("idle timeout pagination and untrusted nextLink", func(t *testing.T) {
+		var srvURL string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token"):
+				_, _ = w.Write([]byte(`{"access_token":"t"}`))
+			case r.URL.Path == idlePath && r.URL.Query().Get("page") == "":
+				_, _ = w.Write([]byte(`{"value":[{"id":"it-1","displayName":"P1","isOrganizationDefault":true,"definition":["{\"ActivityBasedTimeoutPolicy\":{\"Version\":1,\"ApplicationPolicies\":[{\"ApplicationId\":\"default\",\"WebSessionIdleTimeout\":\"01:00:00\"}]}}"]}],"@odata.nextLink":"` + srvURL + idlePath + `?page=2"}`))
+			case r.URL.Path == idlePath && r.URL.Query().Get("page") == "2":
+				_, _ = w.Write([]byte(`{"value":[{"id":"IT-1","displayName":"Dup","isOrganizationDefault":true,"definition":["{\"ActivityBasedTimeoutPolicy\":{\"Version\":1,\"ApplicationPolicies\":[{\"ApplicationId\":\"default\",\"WebSessionIdleTimeout\":\"01:00:00\"}]}}"]},{"id":"it-2","displayName":"Longer","isOrganizationDefault":true,"definition":["{\"ActivityBasedTimeoutPolicy\":{\"Version\":1,\"ApplicationPolicies\":[{\"ApplicationId\":\"default\",\"WebSessionIdleTimeout\":\"04:00:00\"}]}}"]}]}`))
+			default:
+				_, _ = w.Write([]byte(`{"value":[]}`))
+			}
+		}))
+		defer srv.Close()
+		srvURL = srv.URL
+		st, err := store.Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st.Close() }()
+		c := NewConnector(st, GraphConfig{TenantID: "tid", ClientID: "c", ClientSecret: "s", AuthorityURL: srv.URL, GraphBaseURL: srv.URL, DefenderBaseURL: srv.URL})
+		snap, err := c.Sync(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snap.IdleTimeout.TotalPolicies != 2 || snap.IdleTimeout.DefaultTimeoutMinutes == nil || *snap.IdleTimeout.DefaultTimeoutMinutes != 240 {
+			t.Fatalf("pagination failed: %+v", snap.IdleTimeout)
+		}
+
+		evilSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token"):
+				_, _ = w.Write([]byte(`{"access_token":"t"}`))
+			case r.URL.Path == idlePath:
+				_, _ = w.Write([]byte(`{"value":[],"@odata.nextLink":"https://attacker.example/v1.0/policies/activityBasedTimeoutPolicies?page=2"}`))
+			default:
+				_, _ = w.Write([]byte(`{"value":[]}`))
+			}
+		}))
+		defer evilSrv.Close()
+		st2, err := store.Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st2.Close() }()
+		c2 := NewConnector(st2, GraphConfig{TenantID: "tid", ClientID: "c", ClientSecret: "s", AuthorityURL: evilSrv.URL, GraphBaseURL: evilSrv.URL, DefenderBaseURL: evilSrv.URL})
+		snap2, err := c2.Sync(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st := snap2.Coverage[AreaIdleTimeout]; st.Status != AreaFailed || !strings.Contains(st.Detail, "different host") {
+			t.Fatalf("expected untrusted nextLink rejection, got %+v", st)
+		}
+	})
+
+	t.Run("intune device limit", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, body, want string
+		}{
+			{"limit 5 passes", `{"value":[{"@odata.type":"#microsoft.graph.deviceEnrollmentLimitConfiguration","priority":0,"limit":5}]}`, "pass"},
+			{"limit 10 passes", `{"value":[{"@odata.type":"#microsoft.graph.deviceEnrollmentLimitConfiguration","priority":0,"limit":10}]}`, "pass"},
+			{"limit 15 fails", `{"value":[{"@odata.type":"#microsoft.graph.deviceEnrollmentLimitConfiguration","priority":0,"limit":15}]}`, "fail"},
+			{"missing limit config is not_assessed", `{"value":[]}`, "not_assessed"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				snap := syncTenant(t, map[string]string{enrolPath: tc.body}, nil)
+				if f := finding(snap, "M365-INTUNE-DEVICE-LIMIT"); f.Status != tc.want {
+					t.Errorf("%s: got %s (%s), want %s", tc.name, f.Status, f.CurrentValue, tc.want)
+				}
+			})
+		}
+	})
 }
