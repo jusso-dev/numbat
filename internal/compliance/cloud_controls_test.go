@@ -1544,4 +1544,41 @@ func TestCISSecurityDefaultsAndPIMPolicyFailClosed(t *testing.T) {
 			t.Fatalf("all pass: got %q", got.Status)
 		}
 	})
+
+	t.Run("CIS M365 group governance and password protection controls", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			checkID string
+			fn      func(*facts) assessment
+		}{
+			{"CIS-M365-5.1.2 group creation", "M365-ENTRA-GROUP-CREATION", entraGroupCreationRestricted},
+			{"CIS-M365-5.1.6 group guests", "M365-ENTRA-GROUP-GUESTS", entraGroupGuestsRestricted},
+			{"CIS-M365-1.3.2 password protection", "M365-ENTRA-PASSWORD-PROTECTION", entraPasswordProtection},
+		}
+		for _, tc := range cases {
+			buildSnap := func(cov, status string) *m365.Snapshot {
+				return &m365.Snapshot{
+					Coverage: map[string]m365.AreaStatus{m365.AreaGroupSettings: {Status: cov}},
+					Findings: []m365.M365Finding{
+						{CheckID: tc.checkID, Status: status, CurrentValue: "v", Remediation: "r"},
+					},
+				}
+			}
+			if got := tc.fn(&facts{}); got.Status != StatusNotAssessed {
+				t.Fatalf("%s disconnected: got %q", tc.name, got.Status)
+			}
+			if got := tc.fn(&facts{m365: buildSnap(m365.AreaNoPermission, "not_assessed")}); got.Status != StatusNotAssessed {
+				t.Fatalf("%s unread: got %q", tc.name, got.Status)
+			}
+			if got := tc.fn(&facts{m365: buildSnap(m365.AreaOK, "not_assessed")}); got.Status != StatusNotAssessed {
+				t.Fatalf("%s not_assessed: got %q", tc.name, got.Status)
+			}
+			if got := tc.fn(&facts{m365: buildSnap(m365.AreaOK, "fail")}); got.Status != StatusFail {
+				t.Fatalf("%s fail: got %q", tc.name, got.Status)
+			}
+			if got := tc.fn(&facts{m365: buildSnap(m365.AreaOK, "pass")}); got.Status != StatusPass {
+				t.Fatalf("%s pass: got %q", tc.name, got.Status)
+			}
+		}
+	})
 }

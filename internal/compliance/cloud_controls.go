@@ -210,6 +210,24 @@ func intuneEnrollmentRestrictions(f *facts) assessment {
 	}, "Microsoft Intune: default enrolment restrictions block personal (BYOD) devices and legacy Android Device Administrator enrolment.")
 }
 
+func entraGroupCreationRestricted(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaGroupSettings, checkID: "M365-ENTRA-GROUP-CREATION", label: "Microsoft 365 group creation restriction"},
+	}, "Microsoft Entra ID: Microsoft 365 group and Team creation is restricted (EnableGroupCreation is false).")
+}
+
+func entraGroupGuestsRestricted(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaGroupSettings, checkID: "M365-ENTRA-GROUP-GUESTS", label: "Microsoft 365 group guest addition restriction"},
+	}, "Microsoft Entra ID: group owners cannot add external guests to Microsoft 365 groups (AllowToAddGuests is false).")
+}
+
+func entraPasswordProtection(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaGroupSettings, checkID: "M365-ENTRA-PASSWORD-PROTECTION", label: "Custom banned password protection and Smart Lockout threshold"},
+	}, "Microsoft Entra ID: custom banned password protection is enabled and Smart Lockout threshold is 10 or fewer failed attempts.")
+}
+
 func entraPIMRolePolicy(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaPIMPolicy, checkID: "M365-ENTRA-PIM-GA-MFA", label: "Global Administrator PIM activation MFA"},

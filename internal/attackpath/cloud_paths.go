@@ -2148,6 +2148,256 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-VAULT-PURGE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Key Vault", "Key Vaults")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Key Vault can be permanently purged right away", "Azure Key Vaults can be permanently purged right away")
+		entryID := "entry:cloud:azure-vault-purge"
+		vulnID := "vuln:cloud:az-vault-purge"
+		crownID := "crown:cloud:azure-vault-purge-keys"
+		step := "One or more Azure Key Vaults do not have purge protection turned on."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Purge protection is turned off on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Purge protection is turned off on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-VAULT-PURGE",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Encryption keys, secrets and certificates in Azure Key Vault",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Deleted secrets and encryption keys in %s can be purged permanently before recovery.", names), svc),
+			BusinessRisk:    "An attacker or rogue insider can permanently destroy secrets and customer-managed encryption keys, locking data out of recovery.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Stealth", "Credential Access"},
+			MITRETechniques: []string{"T1070", "T1552"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised vault operator", Sublabel: "Delete permission", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Purge protection disabled", Sublabel: cloudNames(f, 2, "vault", "vaults"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Encryption keys, secrets and certificates in Azure Key Vault", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1070", Label: "Delete and permanently purge vault objects", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1552", Label: "Destroy keys and secrets needed to recover data", Evidence: fmt.Sprintf("Purge protection off on %s", names), Exploitability: 0.78},
+			},
+			Steps: []string{
+				step,
+				"An attacker with compromised vault permissions deletes encryption keys, secrets or certificates.",
+				"Because purge protection is off, they purge the objects immediately and block recovery.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Turn on purge protection on Azure Key Vaults", "cloud_config", "ISM-1515"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.KeyVault/vaults/purge\", \"Microsoft.KeyVault/vaults/delete\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
+	if f, ok := failed["AZ-STORAGE-CROSS-TENANT"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "storage account", "storage accounts")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure storage account allows copying data to another tenant", "Azure storage accounts allow copying data to another tenant")
+		entryID := "entry:cloud:azure-storage-xtenant"
+		vulnID := "vuln:cloud:az-storage-xtenant"
+		crownID := "crown:cloud:azure-storage-xtenant-data"
+		step := "One or more Azure storage accounts allow cross-tenant object replication."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Cross-tenant object replication is allowed on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Cross-tenant object replication is allowed on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-STORAGE-CROSS-TENANT",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Blobs and archived records in Azure Storage",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Object replication policies can send blobs out of your tenant from %s.", names), svc),
+			BusinessRisk:    "An attacker with storage configuration rights can silently mirror sensitive data to an external Entra ID tenant.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised storage account admin", Sublabel: "Policy write access", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Cross-tenant replication allowed", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Blobs and archived records in Azure Storage", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Configure replication to an external tenant", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Mirror blobs outside your organisation", Evidence: fmt.Sprintf("Cross-tenant replication allowed on %s", names), Exploitability: 0.78},
+			},
+			Steps: []string{
+				step,
+				"An attacker with storage write permissions creates an object replication policy targeting a tenant they control.",
+				"Azure copies matching blobs out to the external storage account continuously.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Turn off cross-tenant replication on Azure storage accounts", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Storage/storageAccounts/objectReplicationPolicies\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
+	if f, ok := failed["AZ-MESSAGING-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "messaging namespace", "messaging namespaces")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Service Bus or Event Hubs namespace allows shared SAS keys", "Azure Service Bus or Event Hubs namespaces allow shared SAS keys")
+		entryID := "entry:cloud:azure-messaging-auth"
+		vulnID := "vuln:cloud:az-messaging-auth"
+		crownID := "crown:cloud:azure-messaging-data"
+		step := "One or more Service Bus or Event Hubs namespaces allow local SAS key authentication."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local SAS key authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local SAS key authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-MESSAGING-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Event streams, queued messages and integration pipelines",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Shared SAS keys bypass Entra ID RBAC and MFA on %s.", names), svc),
+			BusinessRisk:    "A leaked SAS key lets attackers read queued messages or inject forged events without an Entra ID identity or expiry.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked messaging SAS key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local SAS keys enabled", Sublabel: cloudNames(f, 2, "namespace", "namespaces"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Event streams, queued messages and integration pipelines", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a leaked SAS key", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Read messages or inject events", Evidence: fmt.Sprintf("Local SAS keys enabled on %s", names), Exploitability: 0.78},
+			},
+			Steps: []string{
+				step,
+				"An attacker copies a SAS connection string from source code, build logs or an application setting.",
+				"They read queued messages or publish forged events without Entra ID MFA or per-identity audit trails.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local SAS keys on Service Bus and Event Hubs namespaces", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.ServiceBus/namespaces/AuthorizationRules/listKeys\", \"Microsoft.EventHub/namespaces/AuthorizationRules/listKeys\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
+	if f, ok := failed["AZ-AI-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AI services account", "AI services accounts")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure AI services account allows static API keys", "Azure AI services accounts allow static API keys")
+		entryID := "entry:cloud:azure-ai-auth"
+		vulnID := "vuln:cloud:az-ai-auth"
+		crownID := "crown:cloud:azure-ai-data"
+		step := "One or more Azure AI services accounts allow local API key authentication."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local API key authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local API key authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AI-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "AI models, prompt data and attached document indexes",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Static API keys bypass Entra ID RBAC and MFA on %s.", names), svc),
+			BusinessRisk:    "A leaked AI API key lets outsiders invoke models, access attached knowledge stores or run up costs without Entra ID checks.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked AI API key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Static API keys enabled", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "AI models, prompt data and attached document indexes", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a static API key", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Query models and extract stored data", Evidence: fmt.Sprintf("Local API keys enabled on %s", names), Exploitability: 0.78},
+			},
+			Steps: []string{
+				step,
+				"An attacker retrieves a static API key from source code, client apps or logs.",
+				"They call the AI services endpoint without Entra ID identity controls or MFA until the key is rotated.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local API keys on Azure AI services accounts", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.CognitiveServices/accounts/listKeys\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
+	if f, ok := failed["AZ-SYNAPSE-ENTRA"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Synapse workspace", "Synapse workspaces")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Synapse workspace allows local SQL passwords", "Azure Synapse workspaces allow local SQL passwords")
+		entryID := "entry:cloud:azure-synapse-entra"
+		vulnID := "vuln:cloud:az-synapse-entra"
+		crownID := "crown:cloud:azure-synapse-data"
+		step := "One or more Azure Synapse workspaces allow local SQL password authentication."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local SQL password authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local SQL password authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SYNAPSE-ENTRA",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Data warehouse tables and analytics pipelines in Synapse",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Local SQL passwords bypass Entra ID MFA and Conditional Access on %s.", names), svc),
+			BusinessRisk:    "A leaked or guessed SQL administrator password exposes warehouse tables and analytics data without MFA.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked Synapse SQL password", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "SQL password sign-in allowed", Sublabel: cloudNames(f, 2, "workspace", "workspaces"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Data warehouse tables and analytics pipelines in Synapse", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in with a local SQL password", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Query or export warehouse datasets", Evidence: fmt.Sprintf("Password authentication enabled on %s", names), Exploitability: 0.78},
+			},
+			Steps: []string{
+				step,
+				"An attacker steals or guesses a Synapse SQL login password from scripts, settings or backups.",
+				"They sign in directly without Entra ID MFA and export warehouse tables.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Require Microsoft Entra ID-only authentication on Azure Synapse workspaces", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Synapse/workspaces/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId",
+		})
+	}
+
 	return paths
 }
 
