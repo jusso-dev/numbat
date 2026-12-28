@@ -877,6 +877,7 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 		testCloudFinding("AZ-SUBNET-NO-NSG", "high", cloud.Pass),
 		testCloudFinding("AZ-AKS-NODE-PUBLIC-IP", "high", cloud.Pass),
 		testCloudFinding("AZ-AKS-HTTP-ROUTING", "high", cloud.Pass),
+		testCloudFinding("AZ-BASTION-SHAREABLE-LINK", "high", cloud.Pass),
 	}
 	with := func(id, status string) []cloud.Finding {
 		out := append([]cloud.Finding(nil), allPass...)
@@ -906,9 +907,12 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 		{name: "missing aks node public ip finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:18]...), allPass[19:]...)...)}, want: StatusNotAssessed},
 		{name: "aks node public ip not_assessed when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-AKS-NODE-PUBLIC-IP", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "aks node public ip fails when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-AKS-NODE-PUBLIC-IP", cloud.Fail)...)}, want: StatusFail},
-		{name: "missing aks http routing finding", services: []cloud.Service{testAzureService(true, "", allPass[:19]...)}, want: StatusNotAssessed},
+		{name: "missing aks http routing finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:19]...), allPass[20:]...)...)}, want: StatusNotAssessed},
 		{name: "aks http routing not_assessed when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-AKS-HTTP-ROUTING", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "aks http routing fails when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-AKS-HTTP-ROUTING", cloud.Fail)...)}, want: StatusFail},
+		{name: "missing bastion shareable link finding", services: []cloud.Service{testAzureService(true, "", allPass[:20]...)}, want: StatusNotAssessed},
+		{name: "bastion shareable link not_assessed when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-BASTION-SHAREABLE-LINK", cloud.NotKnown)...)}, want: StatusNotAssessed},
+		{name: "bastion shareable link fails when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-BASTION-SHAREABLE-LINK", cloud.Fail)...)}, want: StatusFail},
 		{name: "missing web cors finding", services: []cloud.Service{testAzureService(true, "", append(append([]cloud.Finding(nil), allPass[:11]...), allPass[12:]...)...)}, want: StatusNotAssessed},
 		{name: "web cors not_assessed when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-WEB-CORS", cloud.NotKnown)...)}, want: StatusNotAssessed},
 		{name: "web cors fails when others pass", services: []cloud.Service{testAzureService(true, "", with("AZ-WEB-CORS", cloud.Fail)...)}, want: StatusFail},
@@ -947,6 +951,7 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 			testCloudFinding("AZ-AKS-API-ACCESS", "high", cloud.Nothing),
 			testCloudFinding("AZ-AKS-NODE-PUBLIC-IP", "high", cloud.Nothing),
 			testCloudFinding("AZ-AKS-HTTP-ROUTING", "high", cloud.Nothing),
+			testCloudFinding("AZ-BASTION-SHAREABLE-LINK", "high", cloud.Nothing),
 			testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Nothing),
 			testCloudFinding("AZ-SNAPSHOT-PUBLIC", "high", cloud.Nothing),
 			testCloudFinding("AZ-WEB-REMOTE-DEBUG", "high", cloud.Nothing),
@@ -970,6 +975,7 @@ func TestAzurePerimeterAndPublicDataFailClosed(t *testing.T) {
 			testCloudFinding("AZ-AKS-API-ACCESS", "high", cloud.Nothing),
 			testCloudFinding("AZ-AKS-NODE-PUBLIC-IP", "high", cloud.Nothing),
 			testCloudFinding("AZ-AKS-HTTP-ROUTING", "high", cloud.Nothing),
+			testCloudFinding("AZ-BASTION-SHAREABLE-LINK", "high", cloud.Nothing),
 			testCloudFinding("AZ-DISK-PUBLIC", "high", cloud.Nothing),
 			testCloudFinding("AZ-SNAPSHOT-PUBLIC", "high", cloud.Nothing),
 			testCloudFinding("AZ-WEB-REMOTE-DEBUG", "high", cloud.Nothing),
@@ -1585,7 +1591,7 @@ func TestCISAzureControlsThreeToSixFailClosed(t *testing.T) {
 	}{
 		{"CIS-AZURE-3 defender", azureDefenderForCloud, []string{"AZ-DEFENDER-PLANS", "AZ-DEFENDER-ARM", "AZ-DEFENDER-CSPM", "AZ-DEFENDER-CONTACTS", "AZ-DEFENDER-MDE", "AZ-DEFENDER-MDA"}},
 		{"CIS-AZURE-4 access", azureSubscriptionAccess, []string{"AZ-ACCESS-OWNERS", "AZ-ACCESS-APPS"}},
-		{"CIS-AZURE-5 compute and AKS", azureComputeAndAKSHardening, []string{"AZ-VM-SSH-PASSWORD", "AZ-VMSS-SSH-PASSWORD", "AZ-VM-PATCH-MODE", "AZ-VMSS-AUTO-UPGRADE", "AZ-DISK-ENTRA-AUTH", "AZ-SNAPSHOT-ENTRA-AUTH", "AZ-AKS-RBAC", "AZ-AKS-AZURE-RBAC", "AZ-AKS-LOCAL-ACCOUNTS", "AZ-AKS-RUN-COMMAND", "AZ-AKS-NODE-OS-UPGRADE", "AZ-AKS-NET-POLICY", "AZ-AKS-AZURE-POLICY"}},
+		{"CIS-AZURE-5 compute and AKS", azureComputeAndAKSHardening, []string{"AZ-VM-SSH-PASSWORD", "AZ-VMSS-SSH-PASSWORD", "AZ-VM-PATCH-MODE", "AZ-VM-LINUX-PATCH-MODE", "AZ-VM-MANAGED-DISK", "AZ-VMSS-AUTO-UPGRADE", "AZ-DISK-ENTRA-AUTH", "AZ-SNAPSHOT-ENTRA-AUTH", "AZ-AKS-RBAC", "AZ-AKS-AZURE-RBAC", "AZ-AKS-LOCAL-ACCOUNTS", "AZ-AKS-RUN-COMMAND", "AZ-AKS-NODE-OS-UPGRADE", "AZ-AKS-NET-POLICY", "AZ-AKS-AZURE-POLICY"}},
 		{"CIS-AZURE-6 logging", azureLoggingSecurity, []string{"AZ-LOGS-RETENTION", "AZ-LOGS-AUTH", "AZ-ACTIVITY-ALERTS"}},
 	}
 	makeAll := func(ids []string, status string) []cloud.Finding {

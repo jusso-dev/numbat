@@ -74,6 +74,9 @@ var (
 	firewallThreatIntel = Check{ID: "AZ-FIREWALL-THREATINTEL", Service: Azure, Area: "Network", Severity: "medium", Title: "Azure Firewalls block known malicious traffic", Problem: "Azure Firewalls do not set Threat Intelligence to Deny mode",
 		Why: "In Alert or Off mode, Azure Firewall does not stop connections to known malicious IP addresses, FQDNs and URLs.",
 		Fix: "Set threatIntelMode to Deny on the Azure Firewall or its Firewall Policy.", Learn: "https://learn.microsoft.com/azure/firewall/threat-intel"}
+	bastionShareableLink = Check{ID: "AZ-BASTION-SHAREABLE-LINK", Service: Azure, Area: "Network", Severity: "high", Title: "Azure Bastion hosts disable shareable links", Problem: "Azure Bastion hosts allow shareable links to internal virtual machines",
+		Why: "Shareable links let anyone who obtains the URL open RDP or SSH sessions to private virtual machines without signing in through the Azure portal.",
+		Fix: "Set enableShareableLink to false on the Azure Bastion host and remove any existing shareable links.", Learn: "https://learn.microsoft.com/azure/bastion/shareable-link"}
 	apimNetwork = Check{ID: "AZ-APIM-NETWORK", Service: Azure, Area: "Network", Severity: "medium", Title: "API Management services have no public address", Problem: "API Management services allow public network access",
 		Why: "Public API Management endpoints widen the attack surface for management and gateway APIs.",
 		Fix: "Use private endpoints on the API Management service, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/api-management/private-endpoint"}
@@ -423,6 +426,12 @@ var (
 	vmPatchMode = Check{ID: "AZ-VM-PATCH-MODE", Service: Azure, Area: "Compute", Severity: "medium", Title: "Windows virtual machines enable automatic OS patching", Problem: "Windows virtual machines do not have automatic OS patching enabled",
 		Why: "Manual or disabled Windows patching leaves internet-reachable and internal servers exposed to publicly known vulnerabilities past SLA windows.",
 		Fix: "Set windowsConfiguration.patchSettings.patchMode to AutomaticByPlatform (recommended) or AutomaticByOS with enableAutomaticUpdates set to true.", Learn: "https://learn.microsoft.com/azure/virtual-machines/automatic-vm-guest-patching"}
+	vmLinuxPatchMode = Check{ID: "AZ-VM-LINUX-PATCH-MODE", Service: Azure, Area: "Compute", Severity: "medium", Title: "Linux virtual machines enable automatic platform patching", Problem: "Linux virtual machines leave OS patching on ImageDefault instead of AutomaticByPlatform",
+		Why: "Relying on ImageDefault leaves Linux servers exposed to kernel and package flaws unless an external patching tool keeps them current.",
+		Fix: "Set linuxConfiguration.patchSettings.patchMode to AutomaticByPlatform on the Linux virtual machine (with provisionVMAgent enabled).", Learn: "https://learn.microsoft.com/azure/virtual-machines/automatic-vm-guest-patching"}
+	vmManagedDisk = Check{ID: "AZ-VM-MANAGED-DISK", Service: Azure, Area: "Compute", Severity: "medium", Title: "Virtual machines use Azure managed OS disks", Problem: "Virtual machines still use unmanaged OS disks stored as blob VHDs",
+		Why: "Unmanaged VHD disks bypass Azure RBAC disk access controls, private link export restrictions and modern snapshot protections.",
+		Fix: "Convert unmanaged virtual machine OS disks to Azure managed disks.", Learn: "https://learn.microsoft.com/azure/virtual-machines/managed-disks-overview"}
 	vmssAutoUpgrade = Check{ID: "AZ-VMSS-AUTO-UPGRADE", Service: Azure, Area: "Compute", Severity: "medium", Title: "Virtual machine scale sets turn on automatic OS image upgrades", Problem: "Virtual machine scale sets have automatic OS image upgrades turned off",
 		Why: "Without automatic OS image upgrades enabled, scale set instances stay on stale base images missing OS security fixes.",
 		Fix: "Enable upgradePolicy.automaticOSUpgradePolicy.enableAutomaticOSUpgrade on the virtual machine scale set.", Learn: "https://learn.microsoft.com/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-automatic-upgrade"}

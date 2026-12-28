@@ -1759,6 +1759,52 @@ func TestAzureDatabaseEntraAndVaultRBACAttackPaths(t *testing.T) {
 	assertCloudPathInvariants(t, emptyRes)
 }
 
+func TestAzureBastionLinkLinuxPatchAndUnmanagedDiskAttackPaths(t *testing.T) {
+	cases := []struct {
+		id, problem, fix, target, wantID, wantEntry string
+	}{
+		{"AZ-BASTION-SHAREABLE-LINK", "Azure Bastion hosts allow shareable links to internal virtual machines", "Disable shareable links.", "bas-open-01", "AP-CLOUD-AZURE-BASTION-LINK", "internet"},
+		{"AZ-VM-LINUX-PATCH-MODE", "Linux virtual machines leave OS patching on ImageDefault instead of AutomaticByPlatform", "Enable AutomaticByPlatform.", "vm-lnx-01", "AP-CLOUD-AZURE-VM-LINUX-PATCH", "cloud_identity"},
+		{"AZ-VM-MANAGED-DISK", "Virtual machines still use unmanaged OS disks stored as blob VHDs", "Convert to managed disks.", "vm-vhd-01", "AP-CLOUD-AZURE-VM-UNMANAGED-DISK", "cloud_identity"},
+	}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, tc := range cases {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: tc.id}, Status: st})
+		}
+		if res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}}); len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	var discFindings []cloud.Finding
+	for _, tc := range cases {
+		discFindings = append(discFindings, failFinding(tc.id, tc.problem, tc.fix, tc.target))
+	}
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.Azure, Name: "Azure", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: discFindings},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != "high" || p.EntryVector != tc.wantEntry || len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: unexpected path %+v", tc.id, p)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected 0 remaining paths, got %d", tc.id, sim.After.TotalPaths)
+			}
+			if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+				t.Fatalf("%s KQL problems: %v", tc.id, probs)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+}
+
 func TestAzureDefenderIntegrationsAttackPath(t *testing.T) {
 	cases := []struct {
 		id, problem, fix, target string

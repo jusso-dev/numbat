@@ -58,6 +58,9 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Azure Firewalls": {
 				{Name: "afw-civic-hub", Group: "rg-shared", Subscription: prod, ThreatIntelMode: "Deny"},
 			},
+			"Bastion hosts": {
+				{Name: "bas-civic-hub", Group: "rg-shared", Subscription: prod, ShareableLink: yes(false)},
+			},
 			"API Management services": {
 				{
 					Name: "apim-civic-api", Group: "rg-web", Subscription: prod, Network: "Disabled",
@@ -84,8 +87,8 @@ func sampleAzure(now time.Time) *Snapshot {
 				{Name: "bv-civic-postgres", Group: "rg-backup", Subscription: prod, SoftDeleteState: "AlwaysOn", ImmutabilityState: "Locked"},
 			},
 			"virtual machines": {
-				{Name: "vm-portal-01", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true), OSType: "Linux", DisablePasswordAuth: yes(true)},
-				{Name: "vm-app-win01", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true), OSType: "Windows", HasWindowsConfig: yes(true), WinPatchMode: "AutomaticByPlatform"},
+				{Name: "vm-portal-01", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true), OSType: "Linux", HasLinuxConfig: yes(true), DisablePasswordAuth: yes(true), LinuxPatchMode: "AutomaticByPlatform", OSManagedDisk: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Compute/disks/vm-portal-01-osdisk"},
+				{Name: "vm-app-win01", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true), OSType: "Windows", HasWindowsConfig: yes(true), WinPatchMode: "AutomaticByPlatform", OSManagedDisk: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Compute/disks/vm-app-win01-osdisk"},
 			},
 			"virtual machine scale sets":          {{Name: "vmss-portal-web", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true), OSType: "Linux", DisablePasswordAuth: yes(true), AutoOSUpgrade: yes(true)}},
 			"SQL servers":                         {{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Sql/servers/sql-citizen-portal", Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true), TLS: "1.2", RestrictOutbound: "Enabled"}},

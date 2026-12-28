@@ -2375,3 +2375,55 @@ func TestAzureAKSNodeOSUpgradeImageCleanerAndCosmosBackup(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureBastionLinkLinuxPatchAndManagedDisk(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.network/bastionhosts"] = strings.Join([]string{
+		`{"name":"bas-good","group":"rg1","subscription":"s1","shareableLink":false}`,
+		`{"name":"bas-bad","group":"rg1","subscription":"s1","shareableLink":true}`,
+		`{"name":"bas-unknown","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.compute/virtualmachines"] = strings.Join([]string{
+		`{"name":"vm-lnx-good","group":"rg1","subscription":"s1","osType":"Linux","hasLinuxConfig":true,"linuxPatchMode":"AutomaticByPlatform","osManagedDisk":"/subscriptions/s1/disks/d1"}`,
+		`{"name":"vm-lnx-bad","group":"rg1","subscription":"s1","osType":"Linux","hasLinuxConfig":true,"linuxPatchMode":"ImageDefault","osDiskVhd":"https://acct.blob.core.windows.net/vhds/os.vhd"}`,
+		`{"name":"vm-lnx-unknown","group":"rg1","subscription":"s1","osType":"Linux","hasLinuxConfig":true,"linuxPatchMode":""}`,
+		`{"name":"vm-win-skip","group":"rg1","subscription":"s1","osType":"Windows","hasWindowsConfig":true,"osManagedDisk":"/subscriptions/s1/disks/d2"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, bastionShareableLink.ID); got.Status != Fail || got.WrongTotal != 1 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", bastionShareableLink.ID, got)
+	}
+	if got := result(t, snap, vmLinuxPatchMode.ID); got.Status != Fail || got.WrongTotal != 1 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", vmLinuxPatchMode.ID, got)
+	}
+	if got := result(t, snap, vmManagedDisk.ID); got.Status != Fail || got.WrongTotal != 1 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", vmManagedDisk.ID, got)
+	}
+
+	fWin := newFakeAzure(t)
+	fWin.rows["microsoft.compute/virtualmachines"] = `{"name":"vm-win-only","group":"rg1","subscription":"s1","osType":"Windows","hasWindowsConfig":true,"osManagedDisk":"/subscriptions/s1/disks/d1"}`
+	snapWin, err := fWin.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snapWin, vmLinuxPatchMode.ID); got.Status != Nothing {
+		t.Errorf("%s windows-only: got %s, want not_applicable", vmLinuxPatchMode.ID, got.Status)
+	}
+
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.network/bastionhosts"] = http.StatusForbidden
+	fFail.fails["microsoft.compute/virtualmachines"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{bastionShareableLink.ID, vmLinuxPatchMode.ID, vmManagedDisk.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}

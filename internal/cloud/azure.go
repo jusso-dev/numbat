@@ -24,7 +24,7 @@ var azureAreas = []azureArea{
 	{"storage accounts", "resources | where type =~ 'microsoft.storage/storageaccounts' | project " + thisResource +
 		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, crossTenant = properties.allowCrossTenantReplication, oauthDefault = properties.defaultToOAuthAuthentication, hnsEnabled = properties.isHnsEnabled, sftpEnabled = properties.isSftpEnabled, localUserEnabled = properties.isLocalUserEnabled, sasPeriod = tostring(properties.sasPolicy.sasExpirationPeriod), sasAction = tostring(properties.sasPolicy.expirationAction), keyExpirationDays = toint(properties.keyPolicy.keyExpirationPeriodInDays), infraEncryption = properties.encryption.requireInfrastructureEncryption, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"virtual machines", "resources | where type =~ 'microsoft.compute/virtualmachines' | project " + thisResource +
-		", hostEncryption = properties.securityProfile.encryptionAtHost, securityType = tostring(properties.securityProfile.securityType), secureBoot = properties.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.securityProfile.uefiSettings.vTpmEnabled, osType = tostring(properties.storageProfile.osDisk.osType), hasLinuxConfig = isnotnull(properties.osProfile.linuxConfiguration), disablePasswordAuth = properties.osProfile.linuxConfiguration.disablePasswordAuthentication, hasWindowsConfig = isnotnull(properties.osProfile.windowsConfiguration), winPatchMode = tostring(properties.osProfile.windowsConfiguration.patchSettings.patchMode), winAutoUpdates = properties.osProfile.windowsConfiguration.enableAutomaticUpdates"},
+		", hostEncryption = properties.securityProfile.encryptionAtHost, securityType = tostring(properties.securityProfile.securityType), secureBoot = properties.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.securityProfile.uefiSettings.vTpmEnabled, osType = tostring(properties.storageProfile.osDisk.osType), hasLinuxConfig = isnotnull(properties.osProfile.linuxConfiguration), disablePasswordAuth = properties.osProfile.linuxConfiguration.disablePasswordAuthentication, linuxPatchMode = tostring(properties.osProfile.linuxConfiguration.patchSettings.patchMode), osManagedDisk = tostring(properties.storageProfile.osDisk.managedDisk.id), osDiskVhd = tostring(properties.storageProfile.osDisk.vhd.uri), hasWindowsConfig = isnotnull(properties.osProfile.windowsConfiguration), winPatchMode = tostring(properties.osProfile.windowsConfiguration.patchSettings.patchMode), winAutoUpdates = properties.osProfile.windowsConfiguration.enableAutomaticUpdates"},
 	{"virtual machine scale sets", "resources | where type =~ 'microsoft.compute/virtualmachinescalesets' | project " + thisResource +
 		", hostEncryption = properties.virtualMachineProfile.securityProfile.encryptionAtHost, securityType = tostring(properties.virtualMachineProfile.securityProfile.securityType), secureBoot = properties.virtualMachineProfile.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.virtualMachineProfile.securityProfile.uefiSettings.vTpmEnabled, osType = tostring(properties.virtualMachineProfile.storageProfile.osDisk.osType), hasLinuxConfig = isnotnull(properties.virtualMachineProfile.osProfile.linuxConfiguration), disablePasswordAuth = properties.virtualMachineProfile.osProfile.linuxConfiguration.disablePasswordAuthentication, autoOSUpgrade = properties.upgradePolicy.automaticOSUpgradePolicy.enableAutomaticOSUpgrade"},
 	{"managed disks", "resources | where type =~ 'microsoft.compute/disks' | project " + thisResource + ", netPolicy = tostring(properties.networkAccessPolicy), dataAccessAuthMode = tostring(properties.dataAccessAuthMode)"},
@@ -43,6 +43,8 @@ var azureAreas = []azureArea{
 		", wafState = tostring(properties.policySettings.enabledState), wafMode = tostring(properties.policySettings.mode)"},
 	{"Azure Firewalls", "resources | where type in~ ('microsoft.network/azurefirewalls', 'microsoft.network/firewallpolicies') | project " + thisResource +
 		", threatIntelMode = tostring(properties.threatIntelMode)"},
+	{"Bastion hosts", "resources | where type =~ 'microsoft.network/bastionhosts' | project " + thisResource +
+		", shareableLink = properties.enableShareableLink"},
 	{"API Management services", "resources | where type =~ 'microsoft.apimanagement/service' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), customProps = properties.customProperties"},
 	{"key vaults", "resources | where type =~ 'microsoft.keyvault/vaults' | project " + thisResource +
@@ -238,6 +240,10 @@ type azureRow struct {
 	VTPM                *bool             `json:"vTpm"`
 	OSType              string            `json:"osType"`
 	HasLinuxConfig      *bool             `json:"hasLinuxConfig"`
+	LinuxPatchMode      string            `json:"linuxPatchMode"`
+	OSManagedDisk       string            `json:"osManagedDisk"`
+	OSDiskVhd           string            `json:"osDiskVhd"`
+	ShareableLink       *bool             `json:"shareableLink"`
 	DisablePasswordAuth *bool             `json:"disablePasswordAuth"`
 	HasWindowsConfig    *bool             `json:"hasWindowsConfig"`
 	WinPatchMode        string            `json:"winPatchMode"`
@@ -1279,6 +1285,9 @@ func (d *azureData) findings() []Finding {
 		look(firewallThreatIntel, "Azure Firewall or policy", "Azure Firewalls", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.ThreatIntelMode, []string{"Deny"}, []string{"Alert", "Off"}, r)
 		}),
+		look(bastionShareableLink, "Bastion host", "Bastion hosts", func(r azureRow) (verdict, Resource) {
+			return d.must(r.ShareableLink, false, unsure, r, "Shareable links are enabled")
+		}),
 		look(apimNetwork, "API Management service", "API Management services", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.Network, []string{"Disabled"}, []string{"Enabled"}, r)
 		}),
@@ -1435,6 +1444,18 @@ func (d *azureData) findings() []Finding {
 		judge(vmSSHPassword, "Linux virtual machine", "Linux virtual machines", linuxVMs, d.failed["virtual machines"], d.sshPasswordAuth),
 		judge(vmssSSHPassword, "Linux virtual machine scale set", "Linux virtual machine scale sets", linuxVMSS, d.failed["virtual machine scale sets"], d.sshPasswordAuth),
 		judge(vmPatchMode, "Windows virtual machine", "Windows virtual machines", windowsVMs, d.failed["virtual machines"], d.windowsVMPatchMode),
+		judge(vmLinuxPatchMode, "Linux virtual machine", "Linux virtual machines", linuxVMs, d.failed["virtual machines"], func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.LinuxPatchMode, []string{"AutomaticByPlatform"}, []string{"ImageDefault"}, r)
+		}),
+		look(vmManagedDisk, "virtual machine", "virtual machines", func(r azureRow) (verdict, Resource) {
+			if strings.TrimSpace(r.OSDiskVhd) != "" {
+				return wrong, d.at(r, "OS disk uses an unmanaged blob VHD")
+			}
+			if strings.TrimSpace(r.OSManagedDisk) != "" {
+				return good, Resource{}
+			}
+			return unsure, d.at(r, "OS disk storage profile was not returned")
+		}),
 		look(vmssAutoUpgrade, "virtual machine scale set", "virtual machine scale sets", func(r azureRow) (verdict, Resource) {
 			return d.must(r.AutoOSUpgrade, true, unsure, r, "Automatic OS image upgrades are turned off")
 		}),

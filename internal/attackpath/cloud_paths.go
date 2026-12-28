@@ -4841,6 +4841,156 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-BASTION-SHAREABLE-LINK"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Bastion host", "Bastion hosts")
+		score := 82
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Bastion host exposes shareable RDP or SSH links", "Azure Bastion hosts expose shareable RDP or SSH links")
+		entryID := "entry:cloud:azure-bastion-link"
+		vulnID := "vuln:cloud:az-bastion-link"
+		crownID := "crown:cloud:azure-bastion-link"
+		step := "Shareable links are enabled on one or more Azure Bastion hosts."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Shareable links are enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Shareable links are enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-BASTION-LINK",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Internal virtual machines behind Azure Bastion",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Anyone holding a shareable link can open remote access via %s.", names), svc),
+			BusinessRisk:    "Leaked or forwarded Bastion links expose private virtual machines to remote desktop or SSH access from the internet without Azure portal sign-in.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Lateral Movement"},
+			MITRETechniques: []string{"T1133", "T1021"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Shareable Bastion URL", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Shareable links enabled", Sublabel: cloudNames(f, 2, "Bastion host", "Bastion hosts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Private Azure virtual machines", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1133", Label: "Connect using a shareable Bastion link", Evidence: f.Found, Exploitability: 0.84},
+				{From: vulnID, To: crownID, TechniqueID: "T1021", Label: "Open RDP or SSH into internal hosts", Evidence: fmt.Sprintf("Shareable links enabled on %s", names), Exploitability: 0.82},
+			},
+			Steps: []string{
+				step,
+				"An external attacker obtains or reuses a forwarded Bastion shareable link.",
+				"They connect directly to internal virtual machines over RDP or SSH without passing Azure portal Conditional Access.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable shareable links on Azure Bastion hosts", "cloud_config", "ISM-1416"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.Network/bastionHosts/write\", \"Microsoft.Network/bastionHosts/createShareableLinks\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-VM-LINUX-PATCH-MODE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Linux virtual machine", "Linux virtual machines")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "A Linux virtual machine skips automatic platform patching", "Linux virtual machines skip automatic platform patching")
+		entryID := "entry:cloud:azure-vm-linux-patch"
+		vulnID := "vuln:cloud:az-vm-linux-patch"
+		crownID := "crown:cloud:azure-vm-linux-patch"
+		step := "OS patching is left on ImageDefault instead of AutomaticByPlatform on one or more Linux virtual machines."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Automatic platform patching is not enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Automatic platform patching is not enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-VM-LINUX-PATCH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Linux server workloads and host credentials",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Platform-managed OS patching is off on %s.", names), svc),
+			BusinessRisk:    "Unpatched Linux kernels and packages expose virtual machines to known privilege escalation and remote code execution flaws.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Privilege Escalation"},
+			MITRETechniques: []string{"T1190", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An unpatched Linux package", Sublabel: "ImageDefault patch mode", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "No platform auto-patching", Sublabel: cloudNames(f, 2, "VM", "VMs"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Linux servers and data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1190", Label: "Target overdue Linux security updates", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Compromise host workloads and managed identity", Evidence: fmt.Sprintf("Automatic platform patching off on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"Linux hosts miss timely critical kernel and library patches unless managed separately.",
+				"An attacker exploits a known flaw to gain shell access or read managed identity tokens.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable AutomaticByPlatform patching on Linux virtual machines", "cloud_config", "E8-OS / ISM-1698"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Compute/virtualMachines/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-VM-MANAGED-DISK"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "virtual machine", "virtual machines")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "A virtual machine runs an unmanaged blob VHD OS disk", "Virtual machines run unmanaged blob VHD OS disks")
+		entryID := "entry:cloud:azure-vm-unmanaged-disk"
+		vulnID := "vuln:cloud:az-vm-unmanaged-disk"
+		crownID := "crown:cloud:azure-vm-unmanaged-disk"
+		step := "One or more Azure virtual machines still store their OS disk as an unmanaged blob VHD."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Unmanaged blob VHD OS disks are attached to %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Unmanaged blob VHD OS disks are attached to %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-VM-UNMANAGED-DISK",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Virtual machine OS disk contents and local secrets",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Unmanaged storage blobs back the OS disks on %s.", names), svc),
+			BusinessRisk:    "Unmanaged VHDs bypass managed disk Azure RBAC, private export policies and Entra ID data-access checks.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Collection", "Initial Access"},
+			MITRETechniques: []string{"T1530", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "Storage account access", Sublabel: "Unmanaged VHD blob", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Unmanaged OS disk", Sublabel: cloudNames(f, 2, "VM", "VMs"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "VM OS disk images", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Access VHD through legacy storage keys", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Copy OS disk image and extract secrets", Evidence: fmt.Sprintf("Unmanaged OS disks on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"Because the disk lives as a page blob in a storage account, it lacks managed disk RBAC and Entra ID export checks.",
+				"An attacker with storage access downloads or copies the OS disk image offline.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Convert unmanaged virtual machine OS disks to Azure managed disks", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Compute/virtualMachines/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 
