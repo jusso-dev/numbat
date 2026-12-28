@@ -48,7 +48,7 @@ var azureAreas = []azureArea{
 	{"API Management services", "resources | where type =~ 'microsoft.apimanagement/service' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess), customProps = properties.customProperties"},
 	{"key vaults", "resources | where type =~ 'microsoft.keyvault/vaults' | project " + thisResource +
-		", purge = properties.enablePurgeProtection, softDelete = properties.enableSoftDelete, rbac = properties.enableRbacAuthorization, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+		", purge = properties.enablePurgeProtection, softDelete = properties.enableSoftDelete, softDeleteRetention = toint(properties.softDeleteRetentionInDays), rbac = properties.enableRbacAuthorization, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"Managed HSMs", "resources | where type =~ 'microsoft.keyvault/managedhsms' | project " + thisResource +
 		", purge = properties.enablePurgeProtection, network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"Recovery Services vaults", "resources | where type =~ 'microsoft.recoveryservices/vaults' | project " + thisResource +
@@ -84,7 +84,7 @@ var azureAreas = []azureArea{
 	{"Event Grid namespaces", "resources | where type =~ 'microsoft.eventgrid/namespaces' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess)"},
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
-		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess), exportPolicy = tostring(properties.policies.exportPolicy.status)"},
+		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess), exportPolicy = tostring(properties.policies.exportPolicy.status), softDeletePolicy = tostring(properties.policies.softDeletePolicy.status)"},
 	{"AKS clusters", "resources | where type =~ 'microsoft.containerservice/managedclusters' | project " + thisResource +
 		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges, disableRunCommand = properties.apiServerAccessProfile.disableRunCommand, agentPools = properties.agentPoolProfiles, hasAgentPools = isnotnull(properties.agentPoolProfiles), netPolicy = tostring(properties.networkProfile.networkPolicy), azurePolicy = properties.addonProfiles.azurepolicy.enabled, httpRouting = properties.addonProfiles.httpApplicationRouting.enabled, hasAddonProfiles = isnotnull(properties.addonProfiles), aadManaged = properties.aadProfile.managed, azureRBAC = properties.aadProfile.enableAzureRBAC, upgradeChannel = tostring(properties.autoUpgradeProfile.upgradeChannel), nodeOSUpgrade = tostring(properties.autoUpgradeProfile.nodeOSUpgradeChannel), imageCleaner = properties.securityProfile.imageCleaner.enabled, oidcEnabled = properties.oidcIssuerProfile.enabled, workloadIdentity = properties.securityProfile.workloadIdentity.enabled, defenderSensor = properties.securityProfile.defender.securityMonitoring.enabled"},
 	{"Container Apps", "resources | where type =~ 'microsoft.app/containerapps' | project " + thisResource +
@@ -93,6 +93,8 @@ var azureAreas = []azureArea{
 		", network = tostring(properties.publicNetworkAccess)"},
 	{"web apps", "resources | where type =~ 'microsoft.web/sites' | project " + thisResource +
 		", https = properties.httpsOnly, tls = tostring(properties.siteConfig.minTlsVersion), scmTls = tostring(properties.siteConfig.scmMinTlsVersion), ftps = tostring(properties.siteConfig.ftpsState), remoteDebug = properties.siteConfig.remoteDebuggingEnabled, hasSiteConfig = isnotnull(properties.siteConfig), corsOrigins = properties.siteConfig.cors.allowedOrigins, corsCreds = properties.siteConfig.cors.supportCredentials"},
+	{"web app basic auth", "resources | where type =~ 'microsoft.web/sites/basicpublishingcredentialspolicies' | project " + thisResource +
+		", allowBasicAuth = properties.allow"},
 	{"Static Web Apps", "resources | where type =~ 'microsoft.web/staticsites' | project " + thisResource +
 		", network = tostring(properties.publicNetworkAccess)"},
 	{"Automation accounts", "resources | where type =~ 'microsoft.automation/automationaccounts' | project " + thisResource +
@@ -179,8 +181,10 @@ type azureRow struct {
 	BackupRetentionDays  *int                         `json:"backupRetentionDays"`
 	GeoRedundantBackup   string                       `json:"geoRedundantBackup"`
 	ExportPolicy         string                       `json:"exportPolicy"`
+	SoftDeletePolicy     string                       `json:"softDeletePolicy"`
 	Purge                *bool                        `json:"purge"`
 	SoftDelete           *bool                        `json:"softDelete"`
+	SoftDeleteRetention  *int                         `json:"softDeleteRetention"`
 	RBAC                 *bool                        `json:"rbac"`
 	Entra                *bool                        `json:"entra"`
 	PublicDataEndpoint   *bool                        `json:"publicDataEndpoint"`
@@ -217,6 +221,7 @@ type azureRow struct {
 	Admin                *bool                        `json:"admin"`
 	HasIngress           *bool                        `json:"hasIngress"`
 	AllowInsecure        *bool                        `json:"allowInsecure"`
+	AllowBasicAuth       *bool                        `json:"allowBasicAuth"`
 	RemoteDebug          *bool                        `json:"remoteDebug"`
 	HasSiteConfig        *bool                        `json:"hasSiteConfig"`
 	CORSOrigins          []string                     `json:"corsOrigins"`
@@ -853,6 +858,21 @@ func (d *azureData) findings() []Finding {
 		look(vaultSoftDelete, "key vault", "key vaults", func(r azureRow) (verdict, Resource) {
 			return d.must(r.SoftDelete, true, unsure, r, "Soft delete is off")
 		}),
+		look(vaultRetention, "key vault", "key vaults", func(r azureRow) (verdict, Resource) {
+			if r.SoftDelete != nil && !*r.SoftDelete {
+				return wrong, d.at(r, "Soft delete is off")
+			}
+			if r.SoftDelete == nil {
+				return unsure, d.at(r, "Soft delete setting was not returned")
+			}
+			if r.SoftDeleteRetention == nil || *r.SoftDeleteRetention <= 0 {
+				return unsure, d.at(r, "Soft-delete retention days were not returned")
+			}
+			if *r.SoftDeleteRetention < 90 {
+				return wrong, d.at(r, fmt.Sprintf("Soft-delete retention is %s (minimum 90 days)", count(*r.SoftDeleteRetention, "day", "days")))
+			}
+			return good, Resource{}
+		}),
 		look(vaultRBAC, "key vault", "key vaults", func(r azureRow) (verdict, Resource) { return d.must(r.RBAC, true, unsure, r, "") }),
 		look(vaultNetwork, "key vault", "key vaults", func(r azureRow) (verdict, Resource) {
 			if r.Fallback == "" {
@@ -1073,6 +1093,18 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(webRemoteDebug, "web app", "web apps", func(r azureRow) (verdict, Resource) {
 			return d.must(r.RemoteDebug, false, unsure, r, "Remote debugging is turned on")
+		}),
+		look(webBasicAuth, "web app publishing policy", "web app basic auth", func(r azureRow) (verdict, Resource) {
+			at := d.at(r, "")
+			at.Name = webBasicAuthResourceName(r)
+			if r.AllowBasicAuth == nil {
+				return unsure, at
+			}
+			if *r.AllowBasicAuth {
+				at.Note = "Basic publishing credentials are allowed"
+				return wrong, at
+			}
+			return good, Resource{}
 		}),
 		look(webCORS, "web app", "web apps", func(r azureRow) (verdict, Resource) {
 			for _, origin := range r.CORSOrigins {
@@ -1433,6 +1465,9 @@ func (d *azureData) findings() []Finding {
 		look(registryExport, "container registry", "container registries", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.ExportPolicy, []string{"disabled"}, []string{"enabled"}, r)
 		}),
+		look(registrySoftDelete, "container registry", "container registries", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.SoftDeletePolicy, []string{"enabled"}, []string{"disabled"}, r)
+		}),
 		judge(sqlFirewall, "SQL firewall rule", "SQL firewall rules", activeSQLRules, d.failed["SQL firewall rules"], d.broadFirewallRule),
 		judge(ossDBFirewall, "PostgreSQL or MySQL firewall rule", "PostgreSQL and MySQL firewall rules", activeOSSDBRules, d.failed["PostgreSQL and MySQL firewall rules"], d.broadFirewallRule),
 		look(aciPublic, "Container Instances group", "Container Instances", func(r azureRow) (verdict, Resource) {
@@ -1510,6 +1545,30 @@ func (d *azureData) broadFirewallRule(r azureRow) (verdict, Resource) {
 	default:
 		return good, Resource{}
 	}
+}
+
+func webBasicAuthResourceName(r azureRow) string {
+	name := strings.TrimSpace(r.Name)
+	if strings.Contains(name, "/") {
+		return name
+	}
+	id := strings.TrimSpace(r.ID)
+	low := strings.ToLower(id)
+	const marker = "/sites/"
+	idx := strings.Index(low, marker)
+	if idx < 0 {
+		return name
+	}
+	rest := id[idx+len(marker):]
+	site, _, _ := strings.Cut(rest, "/")
+	site = strings.TrimSpace(site)
+	if site == "" {
+		return name
+	}
+	if name == "" {
+		return site
+	}
+	return site + "/" + name
 }
 
 func sqlRuleParentServerID(ruleID string) string {

@@ -90,6 +90,9 @@ var (
 	vaultSoftDelete = Check{ID: "AZ-VAULT-SOFTDELETE", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Key vaults have soft delete turned on", Problem: "Key vaults do not keep deleted secrets",
 		Why: "Without soft delete, a deleted key or secret is gone straight away and cannot be recovered.",
 		Fix: "Turn on soft delete for the key vault under Properties so deleted items are retained for recovery.", Learn: "https://learn.microsoft.com/azure/key-vault/general/soft-delete-overview"}
+	vaultRetention = Check{ID: "AZ-VAULT-RETENTION", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Key vaults retain soft-deleted items for at least 90 days", Problem: "Key vaults retain soft-deleted items for fewer than 90 days",
+		Why: "Short soft-delete retention windows leave too little time to detect accidental deletion or malicious key wiping before items purge permanently.",
+		Fix: "Set softDeleteRetentionInDays to 90 days on the key vault so deleted keys, secrets and certificates stay recoverable.", Learn: "https://learn.microsoft.com/azure/key-vault/general/soft-delete-overview"}
 	vaultRBAC = Check{ID: "AZ-VAULT-RBAC", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Key vaults use Azure RBAC for access", Problem: "Key vaults use legacy access policies instead of Azure RBAC",
 		Why: "Access policies cannot be scoped to individual secrets or managed cleanly with central role reviews and Privileged Identity Management.",
 		Fix: "In the key vault, under Access configuration, choose Azure role-based access control after assigning roles to the people and apps that need them.", Learn: "https://learn.microsoft.com/azure/key-vault/general/rbac-guide"}
@@ -227,6 +230,9 @@ var (
 	webRemoteDebug = Check{ID: "AZ-WEB-REMOTE-DEBUG", Service: Azure, Area: "Web apps", Severity: "high", Title: "Web apps turn off remote debugging", Problem: "Web apps have remote debugging turned on",
 		Why: "Remote debugging exposes extra debugging endpoints on a running app, which can let an attacker inspect memory, secrets or requests.",
 		Fix: "In the app, under Configuration, General settings, turn off Remote debugging.", Learn: "https://learn.microsoft.com/azure/app-service/troubleshoot-dotnet-visual-studio"}
+	webBasicAuth = Check{ID: "AZ-WEB-BASIC-AUTH", Service: Azure, Area: "Web apps", Severity: "high", Title: "Web apps disable FTP and SCM basic publishing credentials", Problem: "Web apps allow FTP or SCM basic publishing credentials",
+		Why: "Static FTP and Kudu publishing passwords bypass Microsoft Entra ID MFA, Conditional Access and central role reviews.",
+		Fix: "Disable basicPublishingCredentialsPolicies for both ftp and scm on the web app and deploy with Microsoft Entra ID or workload identity federation.", Learn: "https://learn.microsoft.com/azure/app-service/configure-basic-auth-disable"}
 	webCORS = Check{ID: "AZ-WEB-CORS", Service: Azure, Area: "Web apps", Severity: "high", Title: "Web apps do not allow wildcard CORS origins", Problem: "Web apps allow wildcard (*) CORS origins",
 		Why: "Allowing any origin to make cross-origin requests lets untrusted websites read API responses, and pairing wildcard CORS with credentials widens session theft risk.",
 		Fix: "Replace '*' in App Service CORS allowedOrigins with explicit trusted origins, and disable supportCredentials unless strictly required.", Learn: "https://learn.microsoft.com/azure/app-service/app-service-web-tutorial-rest-api"}
@@ -408,6 +414,9 @@ var (
 	registryExport = Check{ID: "AZ-REGISTRY-EXPORT", Service: Azure, Area: "Containers", Severity: "medium", Title: "Container registries disable image export policy", Problem: "Container registries allow image export",
 		Why: "Leaving exportPolicy enabled allows an attacker with registry access to export private images and embedded configuration outside your network boundary.",
 		Fix: "On Premium container registries, disable the export policy (exportPolicy.status = disabled) alongside disabling public network access.", Learn: "https://learn.microsoft.com/azure/container-registry/data-loss-prevention"}
+	registrySoftDelete = Check{ID: "AZ-REGISTRY-SOFTDELETE", Service: Azure, Area: "Containers", Severity: "medium", Title: "Container registries enable soft delete policy", Problem: "Container registries do not retain soft-deleted images and artefacts",
+		Why: "Without a soft delete policy, deleted container images and tags are lost immediately and cannot be recovered after accidental deletion or sabotage.",
+		Fix: "Enable the soft delete policy (policies.softDeletePolicy.status = enabled) on the container registry with an appropriate retention period.", Learn: "https://learn.microsoft.com/azure/container-registry/container-registry-soft-delete-policy"}
 	sqlFirewall = Check{ID: "AZ-SQL-FIREWALL", Service: Azure, Area: "Databases", Severity: "critical", Title: "Azure SQL firewall rules do not open servers to the internet or all Azure services", Problem: "Azure SQL firewall rules allow all internet addresses or all Azure services",
 		Why: "A 0.0.0.0 to 255.255.255.255 rule opens the SQL server to the whole internet, and 0.0.0.0 lets any Azure customer's tenant reach it.",
 		Fix: "Remove 0.0.0.0 and 0.0.0.0 to 255.255.255.255 firewall rules on Azure SQL servers, disable public network access, and connect through private endpoints.", Learn: "https://learn.microsoft.com/azure/azure-sql/database/firewall-configure"}

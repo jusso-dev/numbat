@@ -2427,3 +2427,61 @@ func TestAzureBastionLinkLinuxPatchAndManagedDisk(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureWebBasicAuthVaultRetentionAndRegistrySoftDelete(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.web/sites/basicpublishingcredentialspolicies"] = strings.Join([]string{
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Web/sites/app-open/basicPublishingCredentialsPolicies/ftp","name":"ftp","group":"rg1","subscription":"s1","allowBasicAuth":true}`,
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Web/sites/app-good/basicPublishingCredentialsPolicies/scm","name":"scm","group":"rg1","subscription":"s1","allowBasicAuth":false}`,
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Web/sites/app-null/basicPublishingCredentialsPolicies/ftp","name":"ftp","group":"rg1","subscription":"s1","allowBasicAuth":null}`,
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Web/sites/app-omit/basicPublishingCredentialsPolicies/scm","name":"scm","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.keyvault/vaults"] = strings.Join([]string{
+		`{"name":"kv-good","group":"rg1","subscription":"s1","softDelete":true,"softDeleteRetention":90}`,
+		`{"name":"kv-short","group":"rg1","subscription":"s1","softDelete":true,"softDeleteRetention":30}`,
+		`{"name":"kv-off","group":"rg1","subscription":"s1","softDelete":false,"softDeleteRetention":90}`,
+		`{"name":"kv-nosd","group":"rg1","subscription":"s1","softDeleteRetention":90}`,
+		`{"name":"kv-noret","group":"rg1","subscription":"s1","softDelete":true}`,
+	}, ",")
+	f.rows["microsoft.containerregistry/registries"] = strings.Join([]string{
+		`{"name":"acr-good","group":"rg1","subscription":"s1","softDeletePolicy":"enabled"}`,
+		`{"name":"acr-off","group":"rg1","subscription":"s1","softDeletePolicy":"disabled"}`,
+		`{"name":"acr-omit","group":"rg1","subscription":"s1"}`,
+		`{"name":"acr-weird","group":"rg1","subscription":"s1","softDeletePolicy":"paused"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, webBasicAuth.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "app-open/ftp" || got.UnsureTotal != 2 {
+		t.Errorf("%s: unexpected finding %+v", webBasicAuth.ID, got)
+	}
+	if got := result(t, snap, vaultRetention.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 2 {
+		t.Errorf("%s: unexpected finding %+v", vaultRetention.ID, got)
+	}
+	if got := result(t, snap, registrySoftDelete.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "acr-off" || got.UnsureTotal != 2 {
+		t.Errorf("%s: unexpected finding %+v", registrySoftDelete.ID, got)
+	}
+
+	if got := webBasicAuthResourceName(azureRow{Name: "site/scm", ID: "/subscriptions/s1/providers/Microsoft.Web/sites/other/basicPublishingCredentialsPolicies/scm"}); got != "site/scm" {
+		t.Errorf("webBasicAuthResourceName with slash = %q, want site/scm", got)
+	}
+	if got := webBasicAuthResourceName(azureRow{Name: "ftp", ID: "/subscriptions/s1/providers/Microsoft.Web/other"}); got != "ftp" {
+		t.Errorf("webBasicAuthResourceName without sites marker = %q, want ftp", got)
+	}
+
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.web/sites/basicpublishingcredentialspolicies"] = http.StatusForbidden
+	fFail.fails["microsoft.keyvault/vaults"] = http.StatusForbidden
+	fFail.fails["microsoft.containerregistry/registries"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{webBasicAuth.ID, vaultRetention.ID, registrySoftDelete.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}

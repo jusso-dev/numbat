@@ -504,17 +504,17 @@ func cloudEncryptionInTransit(f *facts) assessment {
 
 func azureBackupProtection(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-BACKUP-SOFTDELETE", "AZ-BACKUP-IMMUTABLE", "AZ-BACKUPVAULT-SOFTDELETE", "AZ-BACKUPVAULT-IMMUTABLE", "AZ-PGMYSQL-BACKUP", "AZ-OSSDB-GEO-BACKUP", "AZ-COSMOS-CONTINUOUS-BACKUP"},
+		[]string{"AZ-BACKUP-SOFTDELETE", "AZ-BACKUP-IMMUTABLE", "AZ-BACKUPVAULT-SOFTDELETE", "AZ-BACKUPVAULT-IMMUTABLE", "AZ-PGMYSQL-BACKUP", "AZ-OSSDB-GEO-BACKUP", "AZ-COSMOS-CONTINUOUS-BACKUP", "AZ-REGISTRY-SOFTDELETE"},
 		"Azure backup protection",
-		"Azure: Recovery Services vaults and Backup vaults keep soft delete turned on and enable backup immutability, PostgreSQL and MySQL flexible servers retain backups for at least 14 days with geo-redundant backups enabled, and Cosmos DB accounts enable continuous point-in-time backup.",
+		"Azure: Recovery Services vaults and Backup vaults keep soft delete turned on and enable backup immutability, PostgreSQL and MySQL flexible servers retain backups for at least 14 days with geo-redundant backups enabled, Cosmos DB accounts enable continuous point-in-time backup, and container registries enable soft delete protection.",
 	)
 }
 
 func azureKeyVaultSecurity(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-VAULT-SOFTDELETE", "AZ-VAULT-PURGE", "AZ-VAULT-RBAC", "AZ-VAULT-NETWORK"},
+		[]string{"AZ-VAULT-SOFTDELETE", "AZ-VAULT-RETENTION", "AZ-VAULT-PURGE", "AZ-VAULT-RBAC", "AZ-VAULT-NETWORK"},
 		"Azure Key Vault security",
-		"Azure: Key Vaults turn on soft delete and purge protection, use Azure RBAC for access and restrict network access.",
+		"Azure: Key Vaults turn on soft delete with at least 90-day retention and purge protection, use Azure RBAC for access and restrict network access.",
 	)
 }
 
@@ -557,7 +557,7 @@ func azureEntraOnlyAuth(f *facts) assessment {
 			"AZ-SQL-ENTRA", "AZ-SQLMI-ENTRA", "AZ-PG-ENTRA-ONLY",
 			"AZ-COSMOS-KEYS", "AZ-COSMOS-META-WRITE", "AZ-REDIS-AUTH",
 			"AZ-MESSAGING-AUTH", "AZ-EVENTGRID-AUTH", "AZ-SIGNALR-AUTH", "AZ-WEBPUBSUB-AUTH", "AZ-ACS-AUTH",
-			"AZ-REGISTRY-ADMIN", "AZ-APPCONFIG-AUTH", "AZ-AUTOMATION-AUTH",
+			"AZ-REGISTRY-ADMIN", "AZ-WEB-BASIC-AUTH", "AZ-APPCONFIG-AUTH", "AZ-AUTOMATION-AUTH",
 			"AZ-AI-AUTH", "AZ-BOT-AUTH", "AZ-SEARCH-AUTH", "AZ-SYNAPSE-ENTRA", "AZ-MAPS-AUTH",
 			"AZ-BATCH-AUTH", "AZ-APPINSIGHTS-AUTH", "AZ-GRAFANA-APIKEY", "AZ-IOTHUB-AUTH",
 		},

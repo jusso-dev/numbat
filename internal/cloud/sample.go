@@ -74,8 +74,8 @@ func sampleAzure(now time.Time) *Snapshot {
 				},
 			},
 			"key vaults": {
-				{Name: "kv-sccs-prod", Group: "rg-shared", Subscription: prod, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled", Fallback: "Deny"},
-				{Name: "kv-sccs-dev", Group: "rg-dev", Subscription: dev, Purge: yes(true), SoftDelete: yes(true), RBAC: yes(true), Network: "Enabled"},
+				{Name: "kv-sccs-prod", Group: "rg-shared", Subscription: prod, Purge: yes(true), SoftDelete: yes(true), SoftDeleteRetention: intPtr(90), RBAC: yes(true), Network: "Enabled", Fallback: "Deny"},
+				{Name: "kv-sccs-dev", Group: "rg-dev", Subscription: dev, Purge: yes(true), SoftDelete: yes(true), SoftDeleteRetention: intPtr(90), RBAC: yes(true), Network: "Enabled"},
 			},
 			"Managed HSMs": {
 				{Name: "mhsm-civic-keys", Group: "rg-shared", Subscription: prod, Purge: yes(true), Network: "Disabled", Fallback: "Deny"},
@@ -104,7 +104,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			"Service Bus and Event Hubs":          {{Name: "sb-civic-prod", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), TLS: "1.2", Network: "Disabled"}},
 			"Event Grid":                          {{Name: "egt-civic-events", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), Network: "Disabled"}},
 			"Event Grid namespaces":               {{Name: "egns-civic-events", Group: "rg-shared", Subscription: prod, Network: "Disabled"}},
-			"container registries":                {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false), Network: "Disabled", ExportPolicy: "disabled"}},
+			"container registries":                {{Name: "sccsregistry", Group: "rg-shared", Subscription: prod, Anonymous: yes(false), Admin: yes(false), Network: "Disabled", ExportPolicy: "disabled", SoftDeletePolicy: "enabled"}},
 			"AKS clusters":                        {{Name: "aks-civic-prod", Group: "rg-shared", Subscription: prod, RBAC: yes(true), DisableLocalAuth: yes(true), PrivateCluster: yes(true), DisableRunCommand: yes(true), HasAgentPools: yes(true), AgentPools: []azureAKSAgentPool{{Name: "system", EnableNodePublicIP: yes(false)}}, NetPolicy: "cilium", AzurePolicy: yes(true), HasAddonProfiles: yes(true), HTTPRouting: yes(false), AADManaged: yes(true), AzureRBAC: yes(true), UpgradeChannel: "stable", NodeOSUpgrade: "NodeImage", ImageCleaner: yes(true), OIDCEnabled: yes(true), WorkloadIdentity: yes(true), DefenderSensor: yes(true)}},
 			"Container Apps":                      {{Name: "ca-citizen-api", Group: "rg-web", Subscription: prod, HasIngress: yes(true), AllowInsecure: yes(false)}},
 			"Container Apps environments":         {{Name: "cae-civic-prod", Group: "rg-web", Subscription: prod, Network: "Disabled"}},
@@ -112,6 +112,12 @@ func sampleAzure(now time.Time) *Snapshot {
 			"web apps": {
 				{Name: "citizen-portal", Group: "rg-web", Subscription: prod, HTTPS: yes(true), TLS: "1.2", ScmTLS: "1.2", FTPS: "Disabled", RemoteDebug: yes(false), HasSiteConfig: yes(true), CORSOrigins: []string{"https://portal.southerncross.gov.au"}},
 				{Name: "forms-preview", Group: "rg-dev", Subscription: dev, HTTPS: yes(true), TLS: "1.2", ScmTLS: "1.2", FTPS: "FtpsOnly", RemoteDebug: yes(false), HasSiteConfig: yes(true), CORSOrigins: []string{"https://portal.southerncross.gov.au"}},
+			},
+			"web app basic auth": {
+				{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Web/sites/citizen-portal/basicPublishingCredentialsPolicies/ftp", Name: "ftp", Group: "rg-web", Subscription: prod, AllowBasicAuth: yes(false)},
+				{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Web/sites/citizen-portal/basicPublishingCredentialsPolicies/scm", Name: "scm", Group: "rg-web", Subscription: prod, AllowBasicAuth: yes(false)},
+				{ID: "/subscriptions/" + dev + "/resourceGroups/rg-dev/providers/Microsoft.Web/sites/forms-preview/basicPublishingCredentialsPolicies/ftp", Name: "ftp", Group: "rg-dev", Subscription: dev, AllowBasicAuth: yes(false)},
+				{ID: "/subscriptions/" + dev + "/resourceGroups/rg-dev/providers/Microsoft.Web/sites/forms-preview/basicPublishingCredentialsPolicies/scm", Name: "scm", Group: "rg-dev", Subscription: dev, AllowBasicAuth: yes(false)},
 			},
 			"Static Web Apps":     {{Name: "stapp-civic-intranet", Group: "rg-web", Subscription: prod, Network: "Disabled"}},
 			"Automation accounts": {{Name: "aa-civic-ops", Group: "rg-shared", Subscription: prod, DisableLocalAuth: yes(true), PublicAccess: yes(false)}},

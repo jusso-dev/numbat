@@ -5101,6 +5101,156 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-WEB-BASIC-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "publishing policy", "publishing policies")
+		score := 78
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure web app allows FTP or SCM basic publishing credentials", "Azure web apps allow FTP or SCM basic publishing credentials")
+		entryID := "entry:cloud:azure-web-basic-auth"
+		vulnID := "vuln:cloud:az-web-basic-auth"
+		crownID := "crown:cloud:azure-web-basic-auth"
+		step := "One or more Azure web apps allow FTP or SCM basic publishing credentials."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Basic publishing credentials are allowed on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Basic publishing credentials are allowed on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-WEB-BASIC-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Azure web app code, deployment slots and app settings",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Static FTP or SCM publishing credentials remain enabled on %s.", names), svc),
+			BusinessRisk:    "A guessed or leaked publishing password bypasses Microsoft Entra ID MFA and lets an attacker alter live application code or read secrets.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Initial Access"},
+			MITRETechniques: []string{"T1110", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An external deployment login", Sublabel: "FTP or Kudu SCM", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Basic publishing auth enabled", Sublabel: cloudNames(f, 2, "policy", "policies"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Web app code and secrets", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1110", Label: "Guess or replay static publishing credentials", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Upload code or read application settings", Evidence: fmt.Sprintf("Basic publishing credentials allowed on %s", names), Exploitability: 0.78},
+			},
+			Steps: []string{
+				step,
+				"An attacker obtains or brute-forces static FTP or SCM credentials outside Entra ID MFA.",
+				"They authenticate to Kudu or FTP to replace live code or extract connection strings and secrets.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable FTP and SCM basic publishing credentials on Azure web apps", "cloud_config", "CIS-AZURE-7 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(30d)\n| where OperationNameValue has_any (\"Microsoft.Web/sites/basicPublishingCredentialsPolicies/write\", \"Microsoft.Web/sites/config/publishingcredentials/list\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-VAULT-RETENTION"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "key vault", "key vaults")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Key Vault keeps soft-deleted items for under 90 days", "Azure Key Vaults keep soft-deleted items for under 90 days")
+		entryID := "entry:cloud:azure-vault-retention"
+		vulnID := "vuln:cloud:az-vault-retention"
+		crownID := "crown:cloud:azure-vault-retention"
+		step := "One or more Azure Key Vaults retain soft-deleted items for fewer than 90 days."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Soft-delete retention is under 90 days on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Soft-delete retention is under 90 days on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-VAULT-RETENTION",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Deleted cryptographic keys, secrets and certificates",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Short soft-delete retention reduces recovery time on %s.", names), svc),
+			BusinessRisk:    "If a vault key or secret is deleted silently, short retention increases the risk it purges permanently before incident response notices.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Impact", "Defense Evasion"},
+			MITRETechniques: []string{"T1486", "T1070"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised vault operator", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Short soft-delete retention", Sublabel: cloudNames(f, 2, "vault", "vaults"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Recoverable keys and secrets", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1486", Label: "Delete keys, secrets or certificates", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1070", Label: "Let deleted items expire past short retention", Evidence: fmt.Sprintf("Retention under 90 days on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker or mistaken change deletes critical keys, secrets or certificates.",
+				"Because retention is under 90 days, the items purge before recovery or forensic triage completes.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Set Azure Key Vault soft-delete retention to at least 90 days", "cloud_config", "CIS-AZURE-2 / ISM-1511"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.KeyVault/vaults/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-REGISTRY-SOFTDELETE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "container registry", "container registries")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure container registry disables soft delete protection", "Azure container registries disable soft delete protection")
+		entryID := "entry:cloud:azure-registry-softdelete"
+		vulnID := "vuln:cloud:az-registry-softdelete"
+		crownID := "crown:cloud:azure-registry-softdelete"
+		step := "One or more Azure container registries have soft delete protection disabled."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Soft delete protection is disabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Soft delete protection is disabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-REGISTRY-SOFTDELETE",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Container images and deployment artefacts",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Soft delete is disabled on %s.", names), svc),
+			BusinessRisk:    "Deleted images, manifests or signed tags disappear immediately, delaying rollback or recovery after tampering or ransomware.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Impact", "Defense Evasion"},
+			MITRETechniques: []string{"T1486", "T1070"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised registry identity", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Registry soft delete disabled", Sublabel: cloudNames(f, 2, "registry", "registries"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Production container images", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1486", Label: "Delete production images and manifests", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1070", Label: "Remove known-good rollback artefacts permanently", Evidence: fmt.Sprintf("Soft delete disabled on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker with registry delete permissions removes production tags or signed container manifests.",
+				"Without soft delete enabled, known-good images cannot be restored from the registry.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable soft delete policy on Azure container registries", "cloud_config", "CIS-AZURE-9 / ISO 27001 A.8.13"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.ContainerRegistry/registries/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 
