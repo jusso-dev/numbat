@@ -1234,10 +1234,10 @@ func TestCISAzureControlsThreeToSixFailClosed(t *testing.T) {
 		fn   func(*facts) assessment
 		ids  []string
 	}{
-		{"CIS-AZURE-3 defender", azureDefenderForCloud, []string{"AZ-DEFENDER-PLANS", "AZ-DEFENDER-ARM", "AZ-DEFENDER-CSPM", "AZ-DEFENDER-CONTACTS"}},
+		{"CIS-AZURE-3 defender", azureDefenderForCloud, []string{"AZ-DEFENDER-PLANS", "AZ-DEFENDER-ARM", "AZ-DEFENDER-CSPM", "AZ-DEFENDER-CONTACTS", "AZ-DEFENDER-MDE", "AZ-DEFENDER-MDA"}},
 		{"CIS-AZURE-4 access", azureSubscriptionAccess, []string{"AZ-ACCESS-OWNERS", "AZ-ACCESS-APPS"}},
 		{"CIS-AZURE-5 compute and AKS", azureComputeAndAKSHardening, []string{"AZ-VM-SSH-PASSWORD", "AZ-VMSS-SSH-PASSWORD", "AZ-DISK-ENTRA-AUTH", "AZ-AKS-RBAC", "AZ-AKS-AZURE-RBAC", "AZ-AKS-LOCAL-ACCOUNTS", "AZ-AKS-NET-POLICY", "AZ-AKS-AZURE-POLICY"}},
-		{"CIS-AZURE-6 logging", azureLoggingSecurity, []string{"AZ-LOGS-RETENTION", "AZ-LOGS-AUTH"}},
+		{"CIS-AZURE-6 logging", azureLoggingSecurity, []string{"AZ-LOGS-RETENTION", "AZ-LOGS-AUTH", "AZ-ACTIVITY-ALERTS"}},
 	}
 	makeAll := func(ids []string, status string) []cloud.Finding {
 		out := make([]cloud.Finding, 0, len(ids))

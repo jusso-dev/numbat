@@ -136,6 +136,8 @@ var azureAreas = []azureArea{
 		" | where role in ('" + ownerRole + "', '" + accessAdminRole + "') | project id, name, role, scope = tolower(tostring(properties.scope)), who = tostring(properties.principalId), kind = tostring(properties.principalType)"},
 	{"Defender plans", "securityresources | where type =~ 'microsoft.security/pricings' | project id, name, subscription = subscriptionId, tier = tostring(properties.pricingTier)"},
 	{"Defender security contacts", "securityresources | where type =~ 'microsoft.security/securitycontacts' | project id, name, subscription = subscriptionId, contactEnabled = properties.isEnabled, contactEmails = tostring(properties.emails), alertState = tostring(properties.alertNotifications.state), alertMinSev = tostring(properties.alertNotifications.minimalSeverity), notifySources = properties.notificationsSources, roleNotifyState = tostring(properties.notificationsByRole.state), notifyRoles = properties.notificationsByRole.roles"},
+	{"Defender settings", "securityresources | where type =~ 'microsoft.security/settings' | where name in~ ('WDATP', 'MCAS') | project id, name, subscription = subscriptionId, enabled = properties.enabled"},
+	{"Activity log alerts", "resources | where type =~ 'microsoft.insights/activitylogalerts' | project " + thisResource + ", enabled = properties.enabled, scopes = properties.scopes, alertCondition = properties.condition, actionGroups = properties.actions.actionGroups"},
 	{"recommendations", "securityresources | where type =~ 'microsoft.security/assessments' and tostring(properties.status.code) =~ 'Unhealthy'" +
 		" | summarize resources = dcount(tostring(properties.resourceDetails.Id)) by title = tostring(properties.displayName), severity = tolower(tostring(properties.metadata.severity))"},
 }
@@ -250,6 +252,10 @@ type azureRow struct {
 	NotifySources   *[]azureNotifySource `json:"notifySources"`
 	RoleNotifyState string               `json:"roleNotifyState"`
 	NotifyRoles     []string             `json:"notifyRoles"`
+	Enabled         *bool                `json:"enabled"`
+	Scopes          []string             `json:"scopes"`
+	AlertCondition  *azureAlertCondition `json:"alertCondition"`
+	ActionGroups    []azureActionGroup   `json:"actionGroups"`
 
 	Parents []struct {
 		Name string `json:"name"`
@@ -294,6 +300,21 @@ type azureLogicTrigger struct {
 type azureNotifySource struct {
 	SourceType      string `json:"sourceType"`
 	MinimalSeverity string `json:"minimalSeverity"`
+}
+
+type azureAlertCondition struct {
+	AllOf []azureAlertLeaf `json:"allOf"`
+}
+
+type azureAlertLeaf struct {
+	Field       string           `json:"field"`
+	Equals      string           `json:"equals"`
+	ContainsAny []string         `json:"containsAny"`
+	AnyOf       []azureAlertLeaf `json:"anyOf"`
+}
+
+type azureActionGroup struct {
+	ActionGroupID string `json:"actionGroupId"`
 }
 
 type azureRule struct {
@@ -1528,7 +1549,201 @@ func (d *azureData) access() []Finding {
 			at.Note = wrongNote
 			return wrong, at
 		}),
+		judge(defenderMDE, "subscription", "subscriptions", ids, d.failed["Defender settings"], func(id string) (verdict, Resource) {
+			return d.defenderIntegration(id, "WDATP", "Defender for Endpoint")
+		}),
+		judge(defenderMDA, "subscription", "subscriptions", ids, d.failed["Defender settings"], func(id string) (verdict, Resource) {
+			return d.defenderIntegration(id, "MCAS", "Defender for Cloud Apps")
+		}),
+		judge(activityLogAlerts, "subscription", "subscriptions", ids, d.failed["Activity log alerts"], func(id string) (verdict, Resource) {
+			at := Resource{ID: "/subscriptions/" + id, Name: d.subscriptions[id]}
+			required := []struct {
+				label string
+				op    string
+			}{
+				{"Policy assignments", "microsoft.authorization/policyassignments/write"},
+				{"NSG changes", "microsoft.network/networksecuritygroups/write"},
+				{"Security solutions", "microsoft.security/securitysolutions/write"},
+				{"SQL firewall rules", "microsoft.sql/servers/firewallrules/write"},
+			}
+			var missing []string
+			for _, req := range required {
+				covered := false
+				for _, r := range d.rows["Activity log alerts"] {
+					if alertMatchesOperation(r, id, req.op) {
+						covered = true
+						break
+					}
+				}
+				if !covered {
+					missing = append(missing, req.label)
+				}
+			}
+			if len(missing) > 0 {
+				at.Note = "Missing enabled subscription alerts for: " + strings.Join(missing, ", ")
+				return wrong, at
+			}
+			return good, at
+		}),
 	}
+}
+
+func (d *azureData) defenderIntegration(subID, settingName, label string) (verdict, Resource) {
+	at := Resource{ID: "/subscriptions/" + subID, Name: d.subscriptions[subID]}
+	for _, r := range d.rows["Defender settings"] {
+		if strings.EqualFold(r.Subscription, subID) && strings.EqualFold(r.Name, settingName) {
+			if r.Enabled == nil {
+				at.Note = label + " integration setting was not reported"
+				return unsure, at
+			}
+			if *r.Enabled {
+				return good, at
+			}
+			at.Note = fmt.Sprintf("%s (%s) integration is disabled", label, settingName)
+			return wrong, at
+		}
+	}
+	at.Note = label + " integration setting was not reported"
+	return unsure, at
+}
+
+func alertLeafMatches(leaf azureAlertLeaf, want string) bool {
+	if leaf.Equals != "" && strings.EqualFold(strings.TrimSpace(leaf.Equals), want) {
+		return true
+	}
+	for _, v := range leaf.ContainsAny {
+		if strings.EqualFold(strings.TrimSpace(v), want) {
+			return true
+		}
+	}
+	return false
+}
+
+func alertMatchesOperation(r azureRow, subID, targetOp string) bool {
+	if r.Enabled == nil || !*r.Enabled {
+		return false
+	}
+	hasActionGroup := false
+	for _, ag := range r.ActionGroups {
+		if strings.TrimSpace(ag.ActionGroupID) != "" {
+			hasActionGroup = true
+			break
+		}
+	}
+	if !hasActionGroup {
+		return false
+	}
+	wantScope := "/subscriptions/" + strings.ToLower(strings.TrimSpace(subID))
+	inScope := false
+	for _, sc := range r.Scopes {
+		if strings.EqualFold(strings.TrimRight(strings.TrimSpace(sc), "/"), wantScope) {
+			inScope = true
+			break
+		}
+	}
+	if !inScope || r.AlertCondition == nil || len(r.AlertCondition.AllOf) == 0 {
+		return false
+	}
+	targetType := targetOp
+	if idx := strings.LastIndex(targetOp, "/"); idx > 0 {
+		targetType = targetOp[:idx]
+	}
+	sawAdminCategory := false
+	sawOpConstraint := false
+	opMatched := false
+	sawResourceTypeConstraint := false
+	resourceTypeMatched := false
+
+	inspectLeaf := func(leaf azureAlertLeaf) (ok bool) {
+		field := strings.ToLower(strings.TrimSpace(leaf.Field))
+		switch field {
+		case "resourcegroup", "resourceid":
+			return false
+		case "category":
+			if !alertLeafMatches(leaf, "Administrative") {
+				return false
+			}
+			sawAdminCategory = true
+		case "operationname":
+			sawOpConstraint = true
+			if alertLeafMatches(leaf, targetOp) {
+				opMatched = true
+			} else {
+				return false
+			}
+		case "resourcetype":
+			sawResourceTypeConstraint = true
+			if alertLeafMatches(leaf, targetType) {
+				resourceTypeMatched = true
+			} else {
+				return false
+			}
+		}
+		return true
+	}
+
+	for _, leaf := range r.AlertCondition.AllOf {
+		if len(leaf.AnyOf) > 0 {
+			anyOp := false
+			anyOpMatched := false
+			anyType := false
+			anyTypeMatched := false
+			anyCat := false
+			anyCatMatched := false
+			for _, sub := range leaf.AnyOf {
+				f := strings.ToLower(strings.TrimSpace(sub.Field))
+				switch f {
+				case "resourcegroup", "resourceid":
+					return false
+				case "operationname":
+					anyOp = true
+					if alertLeafMatches(sub, targetOp) {
+						anyOpMatched = true
+					}
+				case "resourcetype":
+					anyType = true
+					if alertLeafMatches(sub, targetType) {
+						anyTypeMatched = true
+					}
+				case "category":
+					anyCat = true
+					if alertLeafMatches(sub, "Administrative") {
+						anyCatMatched = true
+					}
+				}
+			}
+			if anyCat {
+				if !anyCatMatched {
+					return false
+				}
+				sawAdminCategory = true
+			}
+			if anyOp {
+				sawOpConstraint = true
+				if anyOpMatched {
+					opMatched = true
+				} else {
+					return false
+				}
+			}
+			if anyType {
+				sawResourceTypeConstraint = true
+				if anyTypeMatched {
+					resourceTypeMatched = true
+				} else {
+					return false
+				}
+			}
+			continue
+		}
+		if !inspectLeaf(leaf) {
+			return false
+		}
+	}
+	if opMatched {
+		return true
+	}
+	return sawAdminCategory && !sawOpConstraint && (!sawResourceTypeConstraint || resourceTypeMatched)
 }
 
 func judgeSecurityContact(r azureRow) (verdict, string) {

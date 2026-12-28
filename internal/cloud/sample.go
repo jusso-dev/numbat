@@ -151,6 +151,42 @@ func sampleAzure(now time.Time) *Snapshot {
 				{Subscription: prod, Name: "default", ContactEnabled: yes(true), ContactEmails: "secops@southerncross.gov.au", NotifySources: &[]azureNotifySource{{SourceType: "Alert", MinimalSeverity: "High"}}},
 				{Subscription: dev, Name: "default", ContactEnabled: yes(true), ContactEmails: "secops@southerncross.gov.au", NotifySources: &[]azureNotifySource{{SourceType: "Alert", MinimalSeverity: "High"}}},
 			},
+			"Defender settings": {
+				{Subscription: prod, Name: "WDATP", Enabled: yes(true)},
+				{Subscription: prod, Name: "MCAS", Enabled: yes(true)},
+				{Subscription: dev, Name: "WDATP", Enabled: yes(true)},
+				{Subscription: dev, Name: "MCAS", Enabled: yes(true)},
+			},
+			"Activity log alerts": {
+				{
+					Name: "ala-critical-changes-prod", Group: "rg-ops", Subscription: prod, Enabled: yes(true),
+					Scopes:       []string{"/subscriptions/" + prod},
+					ActionGroups: []azureActionGroup{{ActionGroupID: "/subscriptions/" + prod + "/resourceGroups/rg-ops/providers/microsoft.insights/actionGroups/ag-secops"}},
+					AlertCondition: &azureAlertCondition{AllOf: []azureAlertLeaf{
+						{Field: "category", Equals: "Administrative"},
+						{AnyOf: []azureAlertLeaf{
+							{Field: "operationName", Equals: "Microsoft.Authorization/policyAssignments/write"},
+							{Field: "operationName", Equals: "Microsoft.Network/networkSecurityGroups/write"},
+							{Field: "operationName", Equals: "Microsoft.Security/securitySolutions/write"},
+							{Field: "operationName", Equals: "Microsoft.Sql/servers/firewallRules/write"},
+						}},
+					}},
+				},
+				{
+					Name: "ala-critical-changes-dev", Group: "rg-ops", Subscription: dev, Enabled: yes(true),
+					Scopes:       []string{"/subscriptions/" + dev},
+					ActionGroups: []azureActionGroup{{ActionGroupID: "/subscriptions/" + dev + "/resourceGroups/rg-ops/providers/microsoft.insights/actionGroups/ag-secops"}},
+					AlertCondition: &azureAlertCondition{AllOf: []azureAlertLeaf{
+						{Field: "category", Equals: "Administrative"},
+						{AnyOf: []azureAlertLeaf{
+							{Field: "operationName", Equals: "Microsoft.Authorization/policyAssignments/write"},
+							{Field: "operationName", Equals: "Microsoft.Network/networkSecurityGroups/write"},
+							{Field: "operationName", Equals: "Microsoft.Security/securitySolutions/write"},
+							{Field: "operationName", Equals: "Microsoft.Sql/servers/firewallRules/write"},
+						}},
+					}},
+				},
+			},
 			"recommendations": {
 				{Title: "Machines should have vulnerability findings resolved", Severity: "high", Resources: 2},
 				{Title: "Guest accounts with owner permissions on Azure resources should be removed", Severity: "high", Resources: 1},

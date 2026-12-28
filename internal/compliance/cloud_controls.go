@@ -431,9 +431,9 @@ func azureKeyVaultSecurity(f *facts) assessment {
 
 func azureDefenderForCloud(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-DEFENDER-PLANS", "AZ-DEFENDER-ARM", "AZ-DEFENDER-CSPM", "AZ-DEFENDER-CONTACTS"},
+		[]string{"AZ-DEFENDER-PLANS", "AZ-DEFENDER-ARM", "AZ-DEFENDER-CSPM", "AZ-DEFENDER-CONTACTS", "AZ-DEFENDER-MDE", "AZ-DEFENDER-MDA"},
 		"Microsoft Defender for Cloud",
-		"Azure: Microsoft Defender for Cloud workload plans, Defender for Resource Manager, Defender CSPM and security contact email notifications are enabled on every subscription.",
+		"Azure: Microsoft Defender for Cloud workload plans, Defender for Resource Manager, Defender CSPM, security contact email notifications, and Defender for Endpoint and Cloud Apps integrations are enabled on every subscription.",
 	)
 }
 
@@ -455,9 +455,9 @@ func azureComputeAndAKSHardening(f *facts) assessment {
 
 func azureLoggingSecurity(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-LOGS-RETENTION", "AZ-LOGS-AUTH"},
+		[]string{"AZ-LOGS-RETENTION", "AZ-LOGS-AUTH", "AZ-ACTIVITY-ALERTS"},
 		"Azure Log Analytics security",
-		"Azure: Log Analytics workspaces retain logs for at least 90 days and disable local key authentication.",
+		"Azure: Log Analytics workspaces retain logs for at least 90 days and disable local key authentication, and Activity Log alerts monitor critical policy, network, security and SQL firewall changes.",
 	)
 }
 

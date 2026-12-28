@@ -292,7 +292,7 @@ func otherFrameworks(f *facts) []FrameworkScore {
 				{"CIS-AZURE-3", "Enable Microsoft Defender for Cloud plans, Resource Manager, CSPM and security contacts", srcAzure, azureDefenderForCloud},
 				{"CIS-AZURE-4", "Limit subscription owners and block app principals from owning subscriptions", srcAzure, azureSubscriptionAccess},
 				{"CIS-AZURE-5", "Harden Linux compute SSH authentication, managed disks and AKS clusters", srcAzure, azureComputeAndAKSHardening},
-				{"CIS-AZURE-6", "Retain Log Analytics logs for at least 90 days and require Entra ID access", srcAzure, azureLoggingSecurity},
+				{"CIS-AZURE-6", "Retain Log Analytics logs for at least 90 days, require Entra ID access and alert on critical Activity Log changes", srcAzure, azureLoggingSecurity},
 				{"CIS-AZURE-7", "Disable static access keys and require Entra ID authentication across Azure services", srcAzure, azureEntraOnlyAuth},
 				{"CIS-AZURE-8", "Require HTTPS, FTPS and TLS 1.2 or newer across Azure services", srcAzure, cloudEncryptionInTransit},
 				{"CIS-AZURE-9", "Protect Azure backups with soft delete, immutability, retention and geo-redundancy", srcAzure, azureBackupProtection},

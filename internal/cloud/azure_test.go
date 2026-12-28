@@ -1851,3 +1851,109 @@ func TestAzureDefenderContactsAndOSSDBGeoBackupChecks(t *testing.T) {
 		}
 	})
 }
+
+func TestAzureDefenderSettingsAndActivityLogAlerts(t *testing.T) {
+	t.Run("defender integration settings pass, fail and unknown", func(t *testing.T) {
+		f := newFakeAzure(t)
+		f.rows["microsoft.security/settings"] = strings.Join([]string{
+			`{"name":"WDATP","subscription":"s1","enabled":true}`,
+			`{"name":"MCAS","subscription":"s1","enabled":false}`,
+		}, ",")
+		snap, err := f.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := result(t, snap, defenderMDE.ID); got.Status != Pass {
+			t.Errorf("MDE: got %s (%+v), want pass", got.Status, got)
+		}
+		if got := result(t, snap, defenderMDA.ID); got.Status != Fail {
+			t.Errorf("MDA: got %s (%+v), want fail", got.Status, got)
+		}
+
+		fEmpty := newFakeAzure(t)
+		snapEmpty, err := fEmpty.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{defenderMDE.ID, defenderMDA.ID} {
+			if got := result(t, snapEmpty, id); got.Status != NotKnown {
+				t.Errorf("%s omitted: got %s, want not_known", id, got.Status)
+			}
+		}
+
+		fFail := newFakeAzure(t)
+		fFail.fails["microsoft.security/settings"] = http.StatusForbidden
+		snapFail, err := fFail.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{defenderMDE.ID, defenderMDA.ID} {
+			if got := result(t, snapFail, id); got.Status != NotKnown {
+				t.Errorf("%s 403: got %s, want not_known", id, got.Status)
+			}
+		}
+	})
+
+	alertJSON := func(enabled bool, scope, ag, cond string) string {
+		return fmt.Sprintf(`{"name":"a","subscription":"s1","enabled":%v,"scopes":[%q],"actionGroups":[%s],"alertCondition":%s}`, enabled, scope, ag, cond)
+	}
+	const ag = `{"actionGroupId":"/subscriptions/s1/resourceGroups/rg/providers/microsoft.insights/actionGroups/ag1"}`
+	const subScope = "/subscriptions/s1"
+	const combinedCond = `{"allOf":[{"field":"category","equals":"Administrative"},{"anyOf":[` +
+		`{"field":"operationName","equals":"Microsoft.Authorization/policyAssignments/write"},` +
+		`{"field":"operationName","equals":"Microsoft.Network/networkSecurityGroups/write"},` +
+		`{"field":"operationName","equals":"Microsoft.Security/securitySolutions/write"},` +
+		`{"field":"operationName","equals":"Microsoft.Sql/servers/firewallRules/write"}]}]}`
+	const broadAdmin = `{"allOf":[{"field":"category","equals":"Administrative"}]}`
+
+	for _, tc := range []struct {
+		name string
+		rows string
+		want string
+	}{
+		{"no alerts fails", ``, Fail},
+		{"combined anyOf passes", alertJSON(true, subScope, ag, combinedCond), Pass},
+		{"broad Administrative alert passes", alertJSON(true, subScope, ag, broadAdmin), Pass},
+		{"disabled alert fails", alertJSON(false, subScope, ag, combinedCond), Fail},
+		{"missing action group fails", alertJSON(true, subScope, ``, combinedCond), Fail},
+		{"resource-group scope fails", alertJSON(true, subScope+"/resourceGroups/rg1", ag, combinedCond), Fail},
+		{"wrong category fails", alertJSON(true, subScope, ag, `{"allOf":[{"field":"category","equals":"ServiceHealth"}]}`), Fail},
+		{"partial coverage fails listing missing", alertJSON(true, subScope, ag, `{"allOf":[{"field":"category","equals":"Administrative"},{"field":"operationName","equals":"Microsoft.Authorization/policyAssignments/write"}]}`), Fail},
+		{"four separate single-op alerts pass", strings.Join([]string{
+			alertJSON(true, subScope, ag, `{"allOf":[{"field":"category","equals":"Administrative"},{"field":"operationName","equals":"Microsoft.Authorization/policyAssignments/write"}]}`),
+			alertJSON(true, subScope, ag, `{"allOf":[{"field":"category","equals":"Administrative"},{"field":"operationName","equals":"Microsoft.Network/networkSecurityGroups/write"}]}`),
+			alertJSON(true, subScope, ag, `{"allOf":[{"field":"category","equals":"Administrative"},{"field":"operationName","equals":"Microsoft.Security/securitySolutions/write"}]}`),
+			alertJSON(true, subScope, ag, `{"allOf":[{"field":"category","equals":"Administrative"},{"field":"operationName","equals":"Microsoft.Sql/servers/firewallRules/write"}]}`),
+		}, ","), Pass},
+	} {
+		t.Run("alerts/"+tc.name, func(t *testing.T) {
+			f := newFakeAzure(t)
+			if tc.rows != "" {
+				f.rows["microsoft.insights/activitylogalerts"] = tc.rows
+			}
+			snap, err := f.read(t, "right")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := result(t, snap, activityLogAlerts.ID)
+			if got.Status != tc.want {
+				t.Fatalf("%s: got %s (%+v), want %s", tc.name, got.Status, got, tc.want)
+			}
+			if tc.name == "partial coverage fails listing missing" && !strings.Contains(got.Wrong[0].Note, "NSG changes") {
+				t.Fatalf("expected missing NSG changes in note, got %q", got.Wrong[0].Note)
+			}
+		})
+	}
+
+	t.Run("alerts 403 returns NotKnown", func(t *testing.T) {
+		fFail := newFakeAzure(t)
+		fFail.fails["microsoft.insights/activitylogalerts"] = http.StatusForbidden
+		snapFail, err := fFail.read(t, "right")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := result(t, snapFail, activityLogAlerts.ID); got.Status != NotKnown {
+			t.Fatalf("expected not_known on 403, got %s", got.Status)
+		}
+	})
+}
