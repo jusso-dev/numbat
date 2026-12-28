@@ -49,6 +49,11 @@ type EntraPolicySummary struct {
 	GuestUserRoleID                           string   `json:"guest_user_role_id,omitempty"`
 }
 
+// SecurityDefaultsSummary holds the tenant-wide Entra ID Security Defaults enforcement policy.
+type SecurityDefaultsSummary struct {
+	IsEnabled *bool `json:"is_enabled,omitempty"`
+}
+
 // AdminConsentSummary holds the Entra ID admin consent request workflow policy.
 type AdminConsentSummary struct {
 	IsEnabled             *bool `json:"is_enabled,omitempty"`
@@ -310,6 +315,17 @@ func (g graph) adminConsentRequestPolicy(ctx context.Context, snap *Snapshot) er
 		}
 	}
 	snap.AdminConsent = sum
+	return nil
+}
+
+func (g graph) securityDefaultsPolicy(ctx context.Context, snap *Snapshot) error {
+	var resp struct {
+		IsEnabled *bool `json:"isEnabled"`
+	}
+	if err := g.get(ctx, "/v1.0/policies/identitySecurityDefaultsEnforcementPolicy", &resp); err != nil {
+		return err
+	}
+	snap.SecurityDefaults = SecurityDefaultsSummary{IsEnabled: resp.IsEnabled}
 	return nil
 }
 
@@ -2154,6 +2170,35 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		findings = append(findings, intuneJB)
 	default:
 		addWithState(AreaIntune, "pass", fmt.Sprintf("No jailbroken or rooted devices detected across %d Intune-managed devices.", s.Intune.TotalDevices), intuneJB)
+	}
+
+	secDefaults := M365Finding{
+		CheckID:     "M365-ENTRA-SECURITY-DEFAULTS",
+		Domain:      "Entra ID",
+		Severity:    "critical",
+		Title:       "Enforce Entra ID Security Defaults or Conditional Access",
+		Remediation: "Turn on Entra ID Security Defaults for baseline MFA and legacy authentication blocking, or enable Conditional Access policies if your tenant has Entra ID P1 or P2.",
+		Frameworks:  []string{"CIS Azure 5.1.1", "Essential Eight: multi-factor authentication"},
+	}
+	switch {
+	case s.Coverage[AreaSecurityDefaults].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaSecurityDefaults, secDefaults))
+	case s.SecurityDefaults.IsEnabled == nil:
+		secDefaults.Status = "not_assessed"
+		secDefaults.CurrentValue = "Microsoft did not report whether Security Defaults is enabled."
+		secDefaults.Remediation = "Grant Policy.Read.All and sync again."
+		findings = append(findings, secDefaults)
+	case *s.SecurityDefaults.IsEnabled:
+		addWithState(AreaSecurityDefaults, "pass", "Entra ID Security Defaults is enabled to enforce baseline MFA and block legacy authentication.", secDefaults)
+	case !s.Covers(AreaConditionalAccess):
+		secDefaults.Status = "not_assessed"
+		secDefaults.CurrentValue = "Security Defaults is disabled, and Conditional Access could not be read to confirm whether policies replace it."
+		secDefaults.Remediation = "Grant Policy.Read.All to read Conditional Access policies and sync again."
+		findings = append(findings, secDefaults)
+	case s.ConditionalAccess.EnabledCount > 0:
+		addWithState(AreaSecurityDefaults, "pass", fmt.Sprintf("Security Defaults is disabled because %s active.", countOf(s.ConditionalAccess.EnabledCount, "Conditional Access policy is", "Conditional Access policies are")), secDefaults)
+	default:
+		addWithState(AreaSecurityDefaults, "fail", "Security Defaults is disabled and no Conditional Access policy is enabled, leaving the tenant without baseline MFA or legacy authentication enforcement.", secDefaults)
 	}
 
 	return findings

@@ -1323,6 +1323,72 @@ describe('M365Page', () => {
     expect(within(screen.getByRole('row', { name: /Email one-time passcode/ })).getByText('Enabled for external ID (default)')).toHaveClass('text-critical')
   })
 
+  it('shows Security Defaults enabled', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, security_defaults: ok },
+      security_defaults: { is_enabled: true },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Security Defaults/ })).getByText('Enabled')).not.toHaveClass('text-critical')
+  })
+
+  it('shows Security Defaults disabled with active Conditional Access', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, security_defaults: ok, conditional_access: ok },
+      security_defaults: { is_enabled: false },
+      conditional_access: { ...snap.conditional_access, enabled_count: 2 },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Security Defaults/ })).getByText('Disabled (Conditional Access active)')).not.toHaveClass('text-critical')
+  })
+
+  it('flags Security Defaults disabled without active Conditional Access', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, security_defaults: ok, conditional_access: ok },
+      security_defaults: { is_enabled: false },
+      conditional_access: { ...snap.conditional_access, enabled_count: 0 },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Security Defaults/ })).getByText('Disabled without active Conditional Access')).toHaveClass('text-critical')
+  })
+
+  it('warns when Security Defaults is disabled and Conditional Access was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, security_defaults: ok, conditional_access: { status: 'no_permission', detail: 'Grant Policy.Read.All.' } },
+      security_defaults: { is_enabled: false },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Security Defaults/ })).getByText('Disabled (Conditional Access not read)')).toHaveClass('text-warning')
+  })
+
+  it('shows Not reported when Security Defaults is_enabled is omitted', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, security_defaults: ok },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Security Defaults/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
+
+  it('shows NotRead when security_defaults was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, security_defaults: { status: 'no_permission', detail: 'Grant Policy.Read.All for Security Defaults.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByText(/Grant Policy\.Read\.All for Security Defaults\./)).toBeInTheDocument()
+  })
+
   it('exports Microsoft 365 checks CSV from page actions', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:m365')
     URL.revokeObjectURL = vi.fn()

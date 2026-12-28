@@ -267,3 +267,48 @@ func TestM365PosturePathsIndividualAndCombined(t *testing.T) {
 		}
 	})
 }
+
+func TestSecurityDefaultsAttackPath(t *testing.T) {
+	off, on := false, true
+	makeSnap := func(areas []string, enabled *bool, caEnabled int) *m365.Snapshot {
+		snap := testM365PostureSnap(areas)
+		snap.SecurityDefaults = m365.SecurityDefaultsSummary{IsEnabled: enabled}
+		snap.ConditionalAccess.EnabledCount = caEnabled
+		return snap
+	}
+
+	// Fires when both areas are covered, Security Defaults is off, and 0 CA policies are enabled.
+	res := Analyze(Input{M365: makeSnap([]string{m365.AreaSecurityDefaults, m365.AreaConditionalAccess}, &off, 0)})
+	if !slices.Contains(res.Summary.LookedAt, "Microsoft 365") {
+		t.Errorf("expected LookedAt to contain Microsoft 365, got %v", res.Summary.LookedAt)
+	}
+	p := findPath(t, res, "AP-CLOUD-ENTRA-NO-BASELINE")
+	if p.Severity != "critical" || p.RiskScore != 92 || p.EntryVector != "internet" {
+		t.Fatalf("unexpected path properties: %+v", p)
+	}
+	if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+		t.Fatalf("expected 1 proved remediation, got %+v", p.BreakTheChain)
+	}
+	if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+		t.Fatalf("expected Simulate to drop paths to 0, got %d", sim.After.TotalPaths)
+	}
+	if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+		t.Fatalf("KQL problems: %v", probs)
+	}
+	assertCloudPathInvariants(t, res)
+
+	// Must not fire in safe or incomplete states.
+	for name, snap := range map[string]*m365.Snapshot{
+		"security defaults enabled": makeSnap([]string{m365.AreaSecurityDefaults, m365.AreaConditionalAccess}, &on, 0),
+		"active CA policy present":  makeSnap([]string{m365.AreaSecurityDefaults, m365.AreaConditionalAccess}, &off, 1),
+		"is_enabled unknown":        makeSnap([]string{m365.AreaSecurityDefaults, m365.AreaConditionalAccess}, nil, 0),
+		"security_defaults unread":  makeSnap([]string{m365.AreaConditionalAccess}, &off, 0),
+		"conditional_access unread": makeSnap([]string{m365.AreaSecurityDefaults}, &off, 0),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := Analyze(Input{M365: snap}); len(got.Paths) != 0 {
+				t.Fatalf("%s: expected 0 paths, got %+v", name, got.Paths)
+			}
+		})
+	}
+}

@@ -248,6 +248,22 @@ function renderAppManagementPolicy(am: M365Snapshot['app_management']): ReactNod
   return <span className={bad}>Enabled without secret restrictions</span>
 }
 
+function renderSecurityDefaults(sd: M365Snapshot['security_defaults'], caCovered: boolean, caEnabledCount: number | undefined): ReactNode {
+  if (sd?.is_enabled == null) {
+    return notReported
+  }
+  if (sd.is_enabled === true) {
+    return 'Enabled'
+  }
+  if (!caCovered) {
+    return <span className={warn}>Disabled (Conditional Access not read)</span>
+  }
+  if ((caEnabledCount ?? 0) > 0) {
+    return 'Disabled (Conditional Access active)'
+  }
+  return <span className={bad}>Disabled without active Conditional Access</span>
+}
+
 function renderAppCertificatePolicy(am: M365Snapshot['app_management']): ReactNode {
   if (am?.is_enabled === false) {
     return <span className={bad}>Disabled</span>
@@ -686,6 +702,20 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Guest invitations</td>
                   <td data-label="Current state">{renderAllowInvitesFrom(entraPolicy?.allow_invites_from)}</td>
+                </tr>
+              </Table>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Security Defaults</h4>
+            {!isCovered(snap.coverage, 'security_defaults') ? (
+              <NotRead coverage={snap.coverage} area="security_defaults" />
+            ) : (
+              <Table head={['Setting', 'Current state']}>
+                <tr>
+                  <td className="text-ink">Security Defaults</td>
+                  <td data-label="Current state">{renderSecurityDefaults(snap.security_defaults, isCovered(snap.coverage, 'conditional_access'), snap.conditional_access?.enabled_count)}</td>
                 </tr>
               </Table>
             )}

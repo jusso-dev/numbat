@@ -24,6 +24,7 @@ type Snapshot struct {
 	Defender           DefenderSummary           `json:"defender"`
 	EntraMFA           EntraMFASummary           `json:"entra_mfa"`
 	ConditionalAccess  ConditionalAccessSummary  `json:"conditional_access"`
+	SecurityDefaults   SecurityDefaultsSummary   `json:"security_defaults"`
 	PrivilegedIdentity PIMSummary                `json:"privileged_identity"`
 	EntraPolicy        EntraPolicySummary        `json:"entra_policy"`
 	AdminConsent       AdminConsentSummary       `json:"admin_consent"`
@@ -49,6 +50,7 @@ const (
 	AreaSecureScore        = "secure_score"
 	AreaIntune             = "intune"
 	AreaConditionalAccess  = "conditional_access"
+	AreaSecurityDefaults   = "security_defaults"
 	AreaMFA                = "mfa_registration"
 	AreaPrivilegedRoles    = "privileged_roles"
 	AreaEmailAuth          = "email_authentication"
@@ -68,7 +70,7 @@ const (
 
 // AllAreas lists every area in display order.
 var AllAreas = []string{
-	AreaSecureScore, AreaIntune, AreaConditionalAccess, AreaMFA, AreaPrivilegedRoles,
+	AreaSecureScore, AreaIntune, AreaConditionalAccess, AreaSecurityDefaults, AreaMFA, AreaPrivilegedRoles,
 	AreaEntraPolicies, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaSharePoint, AreaEmailAuth, AreaExchange,
 	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaAppCredentials,
 }

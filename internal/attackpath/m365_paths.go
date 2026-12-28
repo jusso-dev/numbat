@@ -605,5 +605,58 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if in.M365.Covers(m365.AreaSecurityDefaults) && in.M365.Covers(m365.AreaConditionalAccess) &&
+		in.M365.SecurityDefaults.IsEnabled != nil && !*in.M365.SecurityDefaults.IsEnabled &&
+		in.M365.ConditionalAccess.EnabledCount == 0 {
+		score := 92
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:no-baseline"
+		vulnID := "vuln:m365:no-baseline"
+		crownID := "crown:m365:no-baseline-tenant"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-ENTRA-NO-BASELINE",
+			Title:           "Entra ID has neither Security Defaults nor any active Conditional Access policy",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Microsoft 365 and Entra ID",
+			Likelihood:      fmt.Sprintf("Security Defaults is disabled and no Conditional Access policy is enabled in %s.", target),
+			BusinessRisk:    "Any attacker with a leaked or guessed password can sign in from the internet without baseline MFA or legacy authentication blocks.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Credential Access"},
+			MITRETechniques: []string{"T1078.004", "T1110"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "Password spraying or leaked credentials", Sublabel: "The internet", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "No Security Defaults or active Conditional Access", Sublabel: "Microsoft Entra ID", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Microsoft 365 and Entra ID", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1110", Label: "Try passwords against accounts without baseline MFA", Evidence: fmt.Sprintf("Security Defaults is disabled and 0 Conditional Access policies are enabled in %s", target), Exploitability: 0.94},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Sign in to Microsoft 365 without MFA challenges", Evidence: fmt.Sprintf("No active Conditional Access policies protect %s", target), Exploitability: 0.93},
+			},
+			Steps: []string{
+				fmt.Sprintf("Security Defaults is disabled in %s, and no Conditional Access policy is enabled.", target),
+				"An attacker uses a leaked password or password spraying from the internet against user or administrator accounts.",
+				"Because no baseline policy blocks legacy authentication or requires MFA, they sign straight in to Microsoft 365.",
+			},
+			BreakTheChain: []RemediationAction{
+				{
+					ID:            "entra-enable-security-defaults",
+					Title:         "Enable Entra ID Security Defaults or Conditional Access policies",
+					Kind:          "m365_ca",
+					AutoHealReady: false,
+					E8Control:     "E8-MFA / CIS Azure 5.1.1",
+					Summary:       "Turn on Entra ID Security Defaults for baseline MFA and legacy authentication blocking, or enable Conditional Access policies if your tenant has Entra ID P1 or P2.",
+					change: tenant(func(t *m365.Snapshot) {
+						on := true
+						t.SecurityDefaults.IsEnabled = &on
+					}),
+				},
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\" and ConditionalAccessStatus =~ \"notApplied\"\n| project TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, IPAddress, AuthenticationRequirement, ResultType",
+		})
+	}
+
 	return paths
 }

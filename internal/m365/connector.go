@@ -634,6 +634,7 @@ func buildDemoSnapshot() *Snapshot {
 	ctServiceDefault := false
 	ctAllUsers := true
 	ctTrustOff := false
+	secDefaultsOff := false
 	snap := &Snapshot{
 		TenantID:           "7a8c91d4-3f2b-4c6e-9a10-550e8400e29b",
 		TenantName:         "Southern Cross Civic Services",
@@ -740,6 +741,7 @@ func buildDemoSnapshot() *Snapshot {
 			AllowInvitesFrom:                          "adminsAndGuestInviters",
 			GuestUserRoleID:                           guestRoleRestrictedID,
 		},
+		SecurityDefaults: SecurityDefaultsSummary{IsEnabled: &secDefaultsOff},
 		AdminConsent: AdminConsentSummary{
 			IsEnabled:             &adminConsentEnabled,
 			ReviewersKnown:        true,

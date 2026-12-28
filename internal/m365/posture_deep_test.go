@@ -1042,6 +1042,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-INTUNE-STALE":              "pass",
 		"M365-INTUNE-JAILBROKEN":         "pass",
 		"M365-CA-TOKEN-PROTECTION":       "fail",
+		"M365-ENTRA-SECURITY-DEFAULTS":   "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -1052,8 +1053,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 62 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 62", failed, total)
+	if failed != 19 || total != 63 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 63", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1717,6 +1718,45 @@ func TestEntraJoinScopeAndDeviceQuotaChecks(t *testing.T) {
 			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Policy.Read.DeviceConfiguration") {
 				t.Errorf("%s on 403: got %+v", id, f)
 			}
+		}
+	})
+}
+
+func TestSecurityDefaultsPolicyChecks(t *testing.T) {
+	const sdPath = graph1 + "policies/identitySecurityDefaultsEnforcementPolicy"
+	const caPath = graph1 + "identity/conditionalAccess/policies"
+	reportOnly := policies(`{"id":"ca-ro","displayName":"Report Only","state":"enabledForReportingButNotEnforced"}`)
+	enabledCA := policies(`{"id":"ca-on","displayName":"Enabled","state":"enabled"}`)
+
+	for _, tc := range []struct {
+		name   string
+		routes map[string]string
+		want   string
+	}{
+		{"enabled passes with no CA policies", map[string]string{sdPath: `{"isEnabled":true}`, caPath: policies()}, "pass"},
+		{"disabled with enabled CA passes", map[string]string{sdPath: `{"isEnabled":false}`, caPath: enabledCA}, "pass"},
+		{"disabled with no CA fails", map[string]string{sdPath: `{"isEnabled":false}`, caPath: policies()}, "fail"},
+		{"disabled with report-only CA fails", map[string]string{sdPath: `{"isEnabled":false}`, caPath: reportOnly}, "fail"},
+		{"disabled with CA 403 is not_assessed", map[string]string{sdPath: `{"isEnabled":false}`, caPath: ""}, "not_assessed"},
+		{"empty object is not_assessed", map[string]string{sdPath: `{}`}, "not_assessed"},
+		{"array default mock is not_assessed", map[string]string{sdPath: `{"value":[]}`}, "not_assessed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, tc.routes, nil)
+			f := finding(snap, "M365-ENTRA-SECURITY-DEFAULTS")
+			if f.Status != tc.want {
+				t.Errorf("%s: got %s (%s), want %s", tc.name, f.Status, f.CurrentValue, tc.want)
+			}
+		})
+	}
+
+	t.Run("403 returns no_permission and not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{sdPath: ""}, nil)
+		if st := snap.Coverage[AreaSecurityDefaults]; st.Status != AreaNoPermission || !strings.Contains(st.Detail, "Policy.Read.All") {
+			t.Fatalf("unexpected coverage: %+v", st)
+		}
+		if f := finding(snap, "M365-ENTRA-SECURITY-DEFAULTS"); f.Status != "not_assessed" {
+			t.Fatalf("expected not_assessed on 403, got %+v", f)
 		}
 	})
 }

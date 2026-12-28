@@ -54,6 +54,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"alertSummary":              alertSummary,
 	"entraPolicySummary":        entraPolicySummary,
 	"adminConsentSummary":       adminConsentSummary,
+	"securityDefaultsSummary":   securityDefaultsSummary,
 	"appManagementSummary":      appManagementSummary,
 	"appCertificateSummary":     appCertificateSummary,
 	"deviceRegistrationSummary": deviceRegistrationSummary,
@@ -248,6 +249,22 @@ func adminConsentSummary(a m365.AdminConsentSummary) string {
 		return "enabled with no reviewers"
 	}
 	return fmt.Sprintf("enabled with %s", choose(a.ReviewerCount, "1 reviewer scope", fmt.Sprintf("%d reviewer scopes", a.ReviewerCount)))
+}
+
+func securityDefaultsSummary(s *m365.Snapshot) string {
+	if s.SecurityDefaults.IsEnabled == nil {
+		return notReported
+	}
+	if *s.SecurityDefaults.IsEnabled {
+		return "enabled"
+	}
+	if !s.Covers(m365.AreaConditionalAccess) {
+		return "disabled (Conditional Access not checked)"
+	}
+	if s.ConditionalAccess.EnabledCount > 0 {
+		return "disabled (Conditional Access active)"
+	}
+	return "disabled with no active Conditional Access policies"
 }
 
 func appManagementSummary(a m365.AppManagementSummary) string {

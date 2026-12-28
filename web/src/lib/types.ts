@@ -539,6 +539,7 @@ export type M365Area =
   | 'secure_score'
   | 'intune'
   | 'conditional_access'
+  | 'security_defaults'
   | 'mfa_registration'
   | 'privileged_roles'
   | 'entra_policies'
@@ -685,6 +686,9 @@ export interface M365Snapshot {
     permission_grant_policies_known?: boolean
     allow_invites_from?: string
     guest_user_role_id?: string
+  }
+  security_defaults?: {
+    is_enabled?: boolean
   }
   admin_consent?: {
     is_enabled?: boolean
