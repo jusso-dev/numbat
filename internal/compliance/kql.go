@@ -359,6 +359,23 @@ SigninLogs
 | summarize SignIns=count(), DistinctIPs=dcount(IPAddress), Apps=make_set(AppDisplayName, 10) by UserPrincipalName, Location, ResultType, ConditionalAccessStatus
 | order by SignIns desc`
 
+	q26 := `// Numbat: Successful sign-ins with no Conditional Access policy applied
+// Looks for successful sign-ins where Conditional Access was not applied over the last 14 days.
+SigninLogs
+| where TimeGenerated > ago(14d)
+| where ResultType == "0" and ConditionalAccessStatus =~ "notApplied"
+| summarize SignIns=count(), DistinctIPs=dcount(IPAddress), Apps=make_set(AppDisplayName, 10) by UserPrincipalName, ClientAppUsed, AuthenticationRequirement
+| order by SignIns desc`
+
+	q27 := `// Numbat: Successful sign-ins from unmanaged or non-compliant desktops
+// Looks for successful Windows and macOS sign-ins where the device did not report as compliant over the last 14 days.
+SigninLogs
+| where TimeGenerated > ago(14d)
+| where ResultType == "0" and tostring(DeviceDetail.operatingSystem) has_any ("Windows", "MacOs", "macOS")
+| where tostring(DeviceDetail.isCompliant) != "true"
+| summarize SignIns=count(), DistinctIPs=dcount(IPAddress), Apps=make_set(AppDisplayName, 10) by UserPrincipalName, Location, RiskLevelDuringSignIn
+| order by SignIns desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -534,6 +551,20 @@ SigninLogs
 			Target:      "Microsoft Sentinel",
 			Description: "Device code authentication attempts over the last 14 days to spot phishing or legacy device logins.",
 			KQL:         q25,
+		},
+		{
+			ID:          "KQL-ENTRA-NO-CA-SIGNINS",
+			Title:       "Successful sign-ins with no Conditional Access policy applied",
+			Target:      "Microsoft Sentinel",
+			Description: "Successful sign-ins over the last 14 days where no Conditional Access policy was applied.",
+			KQL:         q26,
+		},
+		{
+			ID:          "KQL-INTUNE-NONCOMPLIANT-DESKTOP",
+			Title:       "Successful sign-ins from unmanaged or non-compliant desktops",
+			Target:      "Microsoft Sentinel",
+			Description: "Successful Windows and macOS sign-ins where the device did not report as compliant over the last 14 days.",
+			KQL:         q27,
 		},
 	}, nil
 }

@@ -748,6 +748,11 @@ func buildDemoSnapshot() *Snapshot {
 			AllowInvitesFrom:                          "adminsAndGuestInviters",
 			GuestUserRoleID:                           guestRoleRestrictedID,
 		},
+		Domains: DomainPasswordSummary{
+			ManagedVerifiedDomains: 1,
+			ExpiringDomains:        []string{},
+			UnknownExpiryDomains:   []string{},
+		},
 		PIMPolicy: PIMRolePolicySummary{
 			PolicyFound:                   true,
 			ActivationMFARequired:         &pimOn,

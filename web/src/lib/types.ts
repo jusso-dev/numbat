@@ -545,6 +545,7 @@ export type M365Area =
   | 'privileged_roles'
   | 'pim_role_policy'
   | 'entra_policies'
+  | 'domains'
   | 'admin_consent_policy'
   | 'app_management_policy'
   | 'device_registration_policy'
@@ -692,6 +693,12 @@ export interface M365Snapshot {
     permission_grant_policies_known?: boolean
     allow_invites_from?: string
     guest_user_role_id?: string
+  }
+  domains?: {
+    managed_verified_domains?: number
+    federated_domains?: number
+    expiring_domains?: string[]
+    unknown_expiry_domains?: string[]
   }
   pim_role_policy?: {
     policy_found?: boolean

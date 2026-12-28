@@ -1049,6 +1049,7 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-PIM-GA-NO-PERM":      "pass",
 		"M365-INTUNE-SECURE-BY-DEFAULT":  "pass",
 		"M365-INTUNE-CHECKIN-THRESHOLD":  "pass",
+		"M365-ENTRA-PASSWORD-EXPIRY":     "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -1059,8 +1060,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 69 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 69", failed, total)
+	if failed != 19 || total != 70 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 70", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -1890,6 +1891,39 @@ func TestIntuneSettingsChecks(t *testing.T) {
 			if f := finding(snap, id); f.Status != "not_assessed" {
 				t.Errorf("%s on 403: got %+v", id, f)
 			}
+		}
+	})
+}
+
+func TestDomainPasswordExpiryChecks(t *testing.T) {
+	const domainsPath = graph1 + "domains"
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{"explicit never expire passes", `{"value":[{"id":"agency.gov.au","isVerified":true,"authenticationType":"Managed","passwordValidityPeriodInDays":2147483647}]}`, "pass"},
+		{"90 day expiration fails", `{"value":[{"id":"agency.gov.au","isVerified":true,"authenticationType":"Managed","passwordValidityPeriodInDays":90}]}`, "fail"},
+		{"null expiration is not_assessed", `{"value":[{"id":"agency.gov.au","isVerified":true,"authenticationType":"Managed","passwordValidityPeriodInDays":null}]}`, "not_assessed"},
+		{"fail overrides null on another domain", `{"value":[{"id":"a.gov.au","isVerified":true,"authenticationType":"Managed","passwordValidityPeriodInDays":null},{"id":"b.gov.au","isVerified":true,"authenticationType":"Managed","passwordValidityPeriodInDays":60}]}`, "fail"},
+		{"federated only is not_assessed", `{"value":[{"id":"fed.gov.au","isVerified":true,"authenticationType":"Federated","passwordValidityPeriodInDays":90}]}`, "not_assessed"},
+		{"unverified domain is ignored", `{"value":[{"id":"unverified.gov.au","isVerified":false,"authenticationType":"Managed","passwordValidityPeriodInDays":30},{"id":"ok.gov.au","isVerified":true,"authenticationType":"Managed","passwordValidityPeriodInDays":2147483647}]}`, "pass"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, map[string]string{domainsPath: tc.body}, nil)
+			if got := finding(snap, "M365-ENTRA-PASSWORD-EXPIRY"); got.Status != tc.want {
+				t.Errorf("%s: got %s (%s), want %s", tc.name, got.Status, got.CurrentValue, tc.want)
+			}
+		})
+	}
+
+	t.Run("403 returns no_permission and not_assessed", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{domainsPath: ""}, nil)
+		if st := snap.Coverage[AreaDomains]; st.Status != AreaNoPermission || !strings.Contains(st.Detail, "Domain.Read.All") {
+			t.Fatalf("unexpected coverage: %+v", st)
+		}
+		if f := finding(snap, "M365-ENTRA-PASSWORD-EXPIRY"); f.Status != "not_assessed" {
+			t.Fatalf("expected not_assessed on 403, got %+v", f)
 		}
 	})
 }

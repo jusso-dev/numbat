@@ -33,6 +33,7 @@ const (
 	spoIdleSignOutMaxSeconds         = 10800
 	intuneStaleMaxAge                = 30 * 24 * time.Hour
 	intuneMaxComplianceThresholdDays = 30
+	domainPasswordNeverExpires       = 2147483647
 )
 
 // EntraPolicySummary holds tenant-wide Entra ID authorisation policy settings.
@@ -73,6 +74,14 @@ type SecurityDefaultsSummary struct {
 type IntuneSettingsSummary struct {
 	SecureByDefault                *bool `json:"secure_by_default,omitempty"`
 	ComplianceCheckinThresholdDays *int  `json:"compliance_checkin_threshold_days,omitempty"`
+}
+
+// DomainPasswordSummary holds password expiration settings across verified cloud-managed Entra ID domains.
+type DomainPasswordSummary struct {
+	ManagedVerifiedDomains int      `json:"managed_verified_domains,omitempty"`
+	FederatedDomains       int      `json:"federated_domains,omitempty"`
+	ExpiringDomains        []string `json:"expiring_domains"`
+	UnknownExpiryDomains   []string `json:"unknown_expiry_domains"`
 }
 
 // AdminConsentSummary holds the Entra ID admin consent request workflow policy.
@@ -440,6 +449,49 @@ func (g graph) intuneSettings(ctx context.Context, snap *Snapshot) error {
 		SecureByDefault:                resp.SecureByDefault,
 		ComplianceCheckinThresholdDays: resp.DeviceComplianceCheckinThresholdDays,
 	}
+	return nil
+}
+
+type graphDomain struct {
+	ID                           string `json:"id"`
+	IsVerified                   bool   `json:"isVerified"`
+	AuthenticationType           string `json:"authenticationType"`
+	PasswordValidityPeriodInDays *int   `json:"passwordValidityPeriodInDays"`
+}
+
+func (g graph) domainsPolicy(ctx context.Context, snap *Snapshot) error {
+	domains, err := getAll[graphDomain](ctx, g, "/v1.0/domains?$select=id,isVerified,authenticationType,passwordValidityPeriodInDays")
+	if err != nil {
+		return err
+	}
+	sum := DomainPasswordSummary{
+		ExpiringDomains:      []string{},
+		UnknownExpiryDomains: []string{},
+	}
+	for _, d := range domains {
+		if !d.IsVerified {
+			continue
+		}
+		authType := strings.TrimSpace(d.AuthenticationType)
+		switch {
+		case strings.EqualFold(authType, "Federated"):
+			sum.FederatedDomains++
+		case strings.EqualFold(authType, "Managed"):
+			sum.ManagedVerifiedDomains++
+			if d.PasswordValidityPeriodInDays == nil {
+				sum.UnknownExpiryDomains = append(sum.UnknownExpiryDomains, d.ID)
+			} else if *d.PasswordValidityPeriodInDays == domainPasswordNeverExpires {
+				// Explicit never-expire setting.
+			} else if *d.PasswordValidityPeriodInDays > 0 && *d.PasswordValidityPeriodInDays < domainPasswordNeverExpires {
+				sum.ExpiringDomains = append(sum.ExpiringDomains, fmt.Sprintf("%s (%s)", d.ID, countOf(*d.PasswordValidityPeriodInDays, "day", "days")))
+			} else {
+				sum.UnknownExpiryDomains = append(sum.UnknownExpiryDomains, d.ID)
+			}
+		}
+	}
+	slices.Sort(sum.ExpiringDomains)
+	slices.Sort(sum.UnknownExpiryDomains)
+	snap.Domains = sum
 	return nil
 }
 
@@ -2456,6 +2508,42 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaIntuneSettings, "pass", fmt.Sprintf("Intune marks devices non-compliant if they have not checked in within %s.", countOf(*s.IntuneSettings.ComplianceCheckinThresholdDays, "day", "days")), intuneThreshold)
 	default:
 		addWithState(AreaIntuneSettings, "fail", fmt.Sprintf("Intune compliance status validity period is %s, above the %d-day limit.", countOf(*s.IntuneSettings.ComplianceCheckinThresholdDays, "day", "days"), intuneMaxComplianceThresholdDays), intuneThreshold)
+	}
+
+	pwdExpiry := M365Finding{
+		CheckID:     "M365-ENTRA-PASSWORD-EXPIRY",
+		Domain:      "Entra ID",
+		Severity:    "medium",
+		Title:       "Set cloud-managed Entra ID passwords not to expire",
+		Remediation: "Set passwords to never expire (passwordValidityPeriodInDays = 2147483647) for verified cloud-managed domains in the Microsoft 365 admin center, and rely on MFA and banned-password protection instead of periodic forced resets.",
+		Frameworks:  []string{"CIS M365 1.3.2", "ISM-1557"},
+	}
+	switch {
+	case s.Coverage[AreaDomains].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaDomains, pwdExpiry))
+	case len(s.Domains.ExpiringDomains) > 0:
+		msg := fmt.Sprintf("Periodic password expiration is enforced on %s: %s.", countOf(len(s.Domains.ExpiringDomains), "verified cloud-managed domain", "verified cloud-managed domains"), someOf(s.Domains.ExpiringDomains, len(s.Domains.ExpiringDomains)))
+		if len(s.Domains.UnknownExpiryDomains) > 0 {
+			msg += fmt.Sprintf(" %s did not return an explicit passwordValidityPeriodInDays value.", countOf(len(s.Domains.UnknownExpiryDomains), "additional domain", "additional domains"))
+		}
+		addWithState(AreaDomains, "fail", msg, pwdExpiry)
+	case s.Domains.ManagedVerifiedDomains == 0:
+		pwdExpiry.Status = "not_assessed"
+		if s.Domains.FederatedDomains > 0 {
+			pwdExpiry.CurrentValue = "All verified domains are federated, so password expiration is managed by the external identity provider."
+			pwdExpiry.Remediation = "Verify password expiration policy in your federated identity provider."
+		} else {
+			pwdExpiry.CurrentValue = "Microsoft Graph did not return any verified cloud-managed domains."
+			pwdExpiry.Remediation = "Grant Domain.Read.All and verify domain settings in Microsoft Entra ID, then sync again."
+		}
+		findings = append(findings, pwdExpiry)
+	case len(s.Domains.UnknownExpiryDomains) > 0:
+		pwdExpiry.Status = "not_assessed"
+		pwdExpiry.CurrentValue = fmt.Sprintf("Microsoft Graph did not explicitly return passwordValidityPeriodInDays for %s (%s), so Numbat cannot tell whether the tenant default expires passwords.", countOf(len(s.Domains.UnknownExpiryDomains), "verified cloud-managed domain", "verified cloud-managed domains"), someOf(s.Domains.UnknownExpiryDomains, len(s.Domains.UnknownExpiryDomains)))
+		pwdExpiry.Remediation = "Confirm password expiration is set to never expire in the Microsoft 365 admin center, then sync again."
+		findings = append(findings, pwdExpiry)
+	default:
+		addWithState(AreaDomains, "pass", fmt.Sprintf("All %s are configured so passwords do not expire periodically.", countOf(s.Domains.ManagedVerifiedDomains, "verified cloud-managed domain", "verified cloud-managed domains")), pwdExpiry)
 	}
 
 	return findings

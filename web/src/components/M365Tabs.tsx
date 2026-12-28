@@ -274,6 +274,30 @@ function renderPIMActiveExpiry(p: M365Snapshot['pim_role_policy']): ReactNode {
   return p.active_admin_expiration_required ? 'Required' : <span className={bad}>Permanent allowed</span>
 }
 
+function renderDomainPasswordPolicy(d: M365Snapshot['domains']): ReactNode {
+  const expiring = d?.expiring_domains ?? []
+  const unknown = d?.unknown_expiry_domains ?? []
+  const managed = d?.managed_verified_domains ?? 0
+  const federated = d?.federated_domains ?? 0
+  if (expiring.length > 0) {
+    return (
+      <span className={bad}>
+        Passwords expire ({expiring.join(', ')})
+      </span>
+    )
+  }
+  if (managed === 0 && federated > 0) {
+    return <span className={warn}>Federated domains only (managed by identity provider)</span>
+  }
+  if (unknown.length > 0) {
+    return <span className={warn}>Not reported ({unknown.join(', ')})</span>
+  }
+  if (managed > 0) {
+    return `Never expire (${plural(managed, 'verified cloud-managed domain')})`
+  }
+  return notReported
+}
+
 function renderIntuneSecureByDefault(value: boolean | undefined): ReactNode {
   if (value === true) return 'Marked non-compliant (secure by default)'
   if (value === false) return <span className={bad}>Marked compliant (bypasses Conditional Access)</span>
@@ -780,6 +804,20 @@ export function Identity({ snap, templates }: { snap: M365Snapshot; templates: C
                 <tr>
                   <td className="text-ink">Security Defaults</td>
                   <td data-label="Current state">{renderSecurityDefaults(snap.security_defaults, isCovered(snap.coverage, 'conditional_access'), snap.conditional_access?.enabled_count)}</td>
+                </tr>
+              </Table>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-ink">Domain password expiration</h4>
+            {!isCovered(snap.coverage, 'domains') ? (
+              <NotRead coverage={snap.coverage} area="domains" />
+            ) : (
+              <Table head={['Setting', 'Current state']}>
+                <tr>
+                  <td className="text-ink">Cloud-managed password expiration</td>
+                  <td data-label="Current state">{renderDomainPasswordPolicy(snap.domains)}</td>
                 </tr>
               </Table>
             )}

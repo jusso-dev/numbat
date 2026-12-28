@@ -29,6 +29,7 @@ type Snapshot struct {
 	PrivilegedIdentity PIMSummary                `json:"privileged_identity"`
 	PIMPolicy          PIMRolePolicySummary      `json:"pim_role_policy"`
 	EntraPolicy        EntraPolicySummary        `json:"entra_policy"`
+	Domains            DomainPasswordSummary     `json:"domains"`
 	AdminConsent       AdminConsentSummary       `json:"admin_consent"`
 	AppManagement      AppManagementSummary      `json:"app_management"`
 	DeviceRegistration DeviceRegistrationSummary `json:"device_registration"`
@@ -63,6 +64,7 @@ const (
 	AreaDefenderSensors    = "defender_sensors"
 	AreaDefenderAlerts     = "defender_alerts"
 	AreaEntraPolicies      = "entra_policies"
+	AreaDomains            = "domains"
 	AreaAdminConsent       = "admin_consent_policy"
 	AreaAppManagement      = "app_management_policy"
 	AreaDeviceRegistration = "device_registration_policy"
@@ -75,7 +77,7 @@ const (
 // AllAreas lists every area in display order.
 var AllAreas = []string{
 	AreaSecureScore, AreaIntune, AreaIntuneSettings, AreaConditionalAccess, AreaSecurityDefaults, AreaMFA, AreaPrivilegedRoles, AreaPIMPolicy,
-	AreaEntraPolicies, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaSharePoint, AreaEmailAuth, AreaExchange,
+	AreaEntraPolicies, AreaDomains, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaSharePoint, AreaEmailAuth, AreaExchange,
 	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaAppCredentials,
 }
 
@@ -222,6 +224,8 @@ func (s *Snapshot) withoutNils() *Snapshot {
 	fill(&s.ConditionalAccess.Policies)
 	fill(&s.PrivilegedIdentity.Assignments)
 	fill(&s.EntraPolicy.PermissionGrantPoliciesAssigned)
+	fill(&s.Domains.ExpiringDomains)
+	fill(&s.Domains.UnknownExpiryDomains)
 	fill(&s.AuthMethods.WeakMethodsAllUsers)
 	fill(&s.ExchangeEmail.Domains)
 	fill(&s.ServicePrincipals)

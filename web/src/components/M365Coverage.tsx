@@ -10,6 +10,7 @@ const AREA_LABEL: Record<M365Area, string> = {
   privileged_roles: 'Administrator roles',
   pim_role_policy: 'Global Administrator PIM policy',
   entra_policies: 'Entra ID authorisation policy',
+  domains: 'Domain password expiration',
   admin_consent_policy: 'Admin consent workflow',
   app_management_policy: 'App credential policy',
   device_registration_policy: 'Device registration and LAPS',

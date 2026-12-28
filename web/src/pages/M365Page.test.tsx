@@ -1517,6 +1517,60 @@ describe('M365Page', () => {
     expect(screen.getByText(/Grant DeviceManagementServiceConfig\.Read\.All\./)).toBeInTheDocument()
   })
 
+  it('shows never expire for verified cloud-managed domains on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, domains: ok },
+      domains: { managed_verified_domains: 2, expiring_domains: [], unknown_expiry_domains: [] },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Cloud-managed password expiration/ })).getByText('Never expire (2 verified cloud-managed domains)')).not.toHaveClass('text-critical')
+  })
+
+  it('flags expiring cloud-managed domains on Identity tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, domains: ok },
+      domains: { managed_verified_domains: 1, expiring_domains: ['agency.gov.au (90 days)'], unknown_expiry_domains: [] },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Cloud-managed password expiration/ })).getByText('Passwords expire (agency.gov.au (90 days))')).toHaveClass('text-critical')
+  })
+
+  it('warns when domain password expiration is federated only or omitted', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, domains: ok },
+      domains: { managed_verified_domains: 0, federated_domains: 1, expiring_domains: [], unknown_expiry_domains: [] },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Cloud-managed password expiration/ })).getByText('Federated domains only (managed by identity provider)')).toHaveClass('text-warning')
+  })
+
+  it('warns when cloud-managed domain password expiration is not reported', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, domains: ok },
+      domains: { managed_verified_domains: 1, expiring_domains: [], unknown_expiry_domains: ['agency.gov.au'] },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(within(screen.getByRole('row', { name: /Cloud-managed password expiration/ })).getByText('Not reported (agency.gov.au)')).toHaveClass('text-warning')
+  })
+
+  it('shows NotRead when domains was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, domains: { status: 'no_permission', detail: 'Grant Domain.Read.All.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Identity' }))
+    expect(screen.getByText(/Grant Domain\.Read\.All\./)).toBeInTheDocument()
+  })
+
   it('exports Microsoft 365 checks CSV from page actions', async () => {
     URL.createObjectURL = vi.fn(() => 'blob:m365')
     URL.revokeObjectURL = vi.fn()

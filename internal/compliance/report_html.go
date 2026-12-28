@@ -54,6 +54,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"sensorSummary":             sensorSummary,
 	"alertSummary":              alertSummary,
 	"entraPolicySummary":        entraPolicySummary,
+	"domainPasswordSummary":     domainPasswordSummary,
 	"adminConsentSummary":       adminConsentSummary,
 	"securityDefaultsSummary":   securityDefaultsSummary,
 	"pimPolicySummary":          pimPolicySummary,
@@ -235,6 +236,19 @@ func userConsentWording(policies []string) string {
 		return "limited to low-impact permissions"
 	}
 	return "custom policy, not assessed"
+}
+
+func domainPasswordSummary(d m365.DomainPasswordSummary) string {
+	if len(d.ExpiringDomains) > 0 {
+		return fmt.Sprintf("passwords expire on %s", strings.Join(d.ExpiringDomains, ", "))
+	}
+	if d.ManagedVerifiedDomains == 0 && d.FederatedDomains > 0 {
+		return "federated domains only"
+	}
+	if d.ManagedVerifiedDomains == 0 || len(d.UnknownExpiryDomains) > 0 {
+		return notReported
+	}
+	return fmt.Sprintf("never expire (%s)", choose(d.ManagedVerifiedDomains, "1 verified cloud-managed domain", fmt.Sprintf("%d verified cloud-managed domains", d.ManagedVerifiedDomains)))
 }
 
 func adminConsentSummary(a m365.AdminConsentSummary) string {

@@ -200,6 +200,7 @@
     {{end}}<tr><td>Defender sensors</td><td>{{if .Covers "defender_sensors"}}{{sensorSummary .Defender}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Active High and Critical Defender alerts</td><td>{{if .Covers "defender_alerts"}}{{alertSummary .Defender}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Entra ID tenant policies</td><td>{{if .Covers "entra_policies"}}{{entraPolicySummary .EntraPolicy}}{{else}}Not checked{{end}}</td></tr>
+    <tr><td>Domain password expiration</td><td>{{if .Covers "domains"}}{{domainPasswordSummary .Domains}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Security Defaults</td><td>{{if .Covers "security_defaults"}}{{securityDefaultsSummary .}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Global Administrator PIM policy</td><td>{{if .Covers "pim_role_policy"}}{{pimPolicySummary .PIMPolicy}}{{else}}Not checked{{end}}</td></tr>
     <tr><td>Admin consent workflow</td><td>{{if .Covers "admin_consent_policy"}}{{adminConsentSummary .AdminConsent}}{{else}}Not checked{{end}}</td></tr>
