@@ -21,7 +21,7 @@ func TestHuntingQueriesOnlyUseColumnsThatExist(t *testing.T) {
 	defer st.Close()
 	e := NewEngine(st, vuln.NewEngine(st), m365.NewDemoConnector(st), audit.NewLogger(st.DB()))
 	queries, err := e.BuildKQLHuntingPack(t.Context())
-	if err != nil || len(queries) != 34 {
+	if err != nil || len(queries) != 36 {
 		t.Fatalf("%d queries, %v", len(queries), err)
 	}
 	seen := map[string]bool{}

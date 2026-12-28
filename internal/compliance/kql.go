@@ -443,6 +443,22 @@ AzureActivity
 | project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId
 | order by TimeGenerated desc`
 
+	q35 := `// Numbat: Entra ID custom token lifetime policy changes
+// Looks for additions or updates to custom Entra ID token lifetime policies over the last 30 days.
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName has_any ("Add policy", "Update policy", "Set policy") or tostring(TargetResources) has "TokenLifetimePolicy"
+| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result
+| order by TimeGenerated desc`
+
+	q36 := `// Numbat: Entra ID cross-tenant access partner override changes
+// Looks for additions or edits to partner-specific cross-tenant access settings over the last 30 days.
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName has_any ("Add cross-tenant access policy partner", "Update cross-tenant access policy partner", "Update partner-specific cross-tenant access setting") or tostring(TargetResources) has "CrossTenantAccessPolicy"
+| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result
+| order by TimeGenerated desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -681,6 +697,20 @@ AzureActivity
 			Target:      "Microsoft Sentinel",
 			Description: "Recovery Services vault or Backup vault configuration updates and backup item deletions over the last 30 days.",
 			KQL:         q34,
+		},
+		{
+			ID:          "KQL-ENTRA-TOKEN-LIFETIME-CHANGE",
+			Title:       "Entra ID custom token lifetime policy changes",
+			Target:      "Microsoft Sentinel",
+			Description: "Additions or updates to custom Entra ID token lifetime policies over the last 30 days.",
+			KQL:         q35,
+		},
+		{
+			ID:          "KQL-ENTRA-CROSS-TENANT-PARTNER-CHANGE",
+			Title:       "Entra ID cross-tenant access partner override changes",
+			Target:      "Microsoft Sentinel",
+			Description: "Additions or updates to partner-specific cross-tenant access settings over the last 30 days.",
+			KQL:         q36,
 		},
 	}, nil
 }

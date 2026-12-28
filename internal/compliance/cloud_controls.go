@@ -315,6 +315,13 @@ func entraExtSelfServiceSignUp(f *facts) assessment {
 	}, "Microsoft Entra ID: External Identities self-service guest sign-up via user flows is disabled.")
 }
 
+func entraCrossTenantPartners(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaCrossTenantPartners, checkID: "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST", label: "Cross-tenant partner inbound MFA and device claim trust"},
+		{area: m365.AreaCrossTenantPartners, checkID: "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT", label: "Cross-tenant partner automatic inbound user consent"},
+	}, "Microsoft Entra ID: no cross-tenant partner overrides trust external MFA or device claims or allow automatic inbound user consent.")
+}
+
 func sharePointSharingAndLegacyAuth(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaSharePoint, checkID: "M365-SPO-ANONYMOUS-LINKS", label: "SharePoint and OneDrive anonymous links"},

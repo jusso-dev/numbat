@@ -1686,10 +1686,20 @@ func TestEntraTokenLifetimeAndExtSelfServiceFailClosed(t *testing.T) {
 			t.Errorf("CIS-M365-5.2.2.8 without AreaTokenPolicies = %q, want not_assessed", st)
 		}
 
-		fullAreas := append(append([]string(nil), baseAreas...), m365.AreaAuthFlows, m365.AreaTokenPolicies)
+		fullAreas := append(append([]string(nil), baseAreas...), m365.AreaAuthFlows, m365.AreaTokenPolicies, m365.AreaCrossTenantPartners)
+		snapNoPartners := testM365Snap(append(append([]string(nil), baseAreas...), m365.AreaAuthFlows, m365.AreaTokenPolicies), append(append([]m365.M365Finding(nil), baseFindings...),
+			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "pass"},
+		)...)
+		if st := getCtrl(snapNoPartners, "CIS-M365-5.1.6"); st != StatusNotAssessed {
+			t.Errorf("CIS-M365-5.1.6 without AreaCrossTenantPartners = %q, want not_assessed", st)
+		}
+
 		snapFail := testM365Snap(fullAreas, append(append([]m365.M365Finding(nil), baseFindings...),
 			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "fail", CurrentValue: "enabled"},
 			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "fail", CurrentValue: "long"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT", Status: "pass"},
 		)...)
 		if st := getCtrl(snapFail, "CIS-M365-5.1.6"); st != StatusFail {
 			t.Errorf("CIS-M365-5.1.6 with failing ext self-service = %q, want fail", st)
@@ -1701,6 +1711,8 @@ func TestEntraTokenLifetimeAndExtSelfServiceFailClosed(t *testing.T) {
 		snapPass := testM365Snap(fullAreas, append(append([]m365.M365Finding(nil), baseFindings...),
 			m365.M365Finding{CheckID: "M365-ENTRA-EXT-SELFSERVICE", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-ENTRA-TOKEN-LIFETIME", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT", Status: "pass"},
 		)...)
 		if st := getCtrl(snapPass, "CIS-M365-5.1.6"); st != StatusPass {
 			t.Errorf("CIS-M365-5.1.6 all pass = %q, want pass", st)
@@ -1709,6 +1721,35 @@ func TestEntraTokenLifetimeAndExtSelfServiceFailClosed(t *testing.T) {
 			t.Errorf("CIS-M365-5.2.2.8 all pass = %q, want pass", st)
 		}
 	})
+}
+
+func TestEntraCrossTenantPartnersFailClosed(t *testing.T) {
+	build := func(cov string, findings ...m365.M365Finding) *m365.Snapshot {
+		return &m365.Snapshot{
+			Coverage: map[string]m365.AreaStatus{m365.AreaCrossTenantPartners: {Status: cov}},
+			Findings: findings,
+		}
+	}
+	trustPass := m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST", Status: "pass"}
+	autoPass := m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT", Status: "pass"}
+	if got := entraCrossTenantPartners(&facts{}); got.Status != StatusNotAssessed {
+		t.Fatalf("disconnected: got %q", got.Status)
+	}
+	if got := entraCrossTenantPartners(&facts{m365: build(m365.AreaNoPermission, trustPass, autoPass)}); got.Status != StatusNotAssessed {
+		t.Fatalf("unread: got %q", got.Status)
+	}
+	if got := entraCrossTenantPartners(&facts{m365: build(m365.AreaOK, trustPass)}); got.Status != StatusNotAssessed {
+		t.Fatalf("missing finding: got %q", got.Status)
+	}
+	if got := entraCrossTenantPartners(&facts{m365: build(m365.AreaOK, trustPass, m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT", Status: "not_assessed"})}); got.Status != StatusNotAssessed {
+		t.Fatalf("partial not_assessed: got %q", got.Status)
+	}
+	if got := entraCrossTenantPartners(&facts{m365: build(m365.AreaOK, m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-TRUST", Status: "fail", CurrentValue: "trusts MFA"}, m365.M365Finding{CheckID: "M365-ENTRA-CROSS-TENANT-PARTNER-AUTO-CONSENT", Status: "not_assessed"})}); got.Status != StatusFail {
+		t.Fatalf("fail overrides not_assessed: got %q", got.Status)
+	}
+	if got := entraCrossTenantPartners(&facts{m365: build(m365.AreaOK, trustPass, autoPass)}); got.Status != StatusPass {
+		t.Fatalf("both pass: got %q", got.Status)
+	}
 }
 
 func TestCISSecurityDefaultsAndPIMPolicyFailClosed(t *testing.T) {

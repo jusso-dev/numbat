@@ -3981,6 +3981,256 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-AKS-AZURE-POLICY"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An AKS cluster disables the Azure Policy admission add-on", "AKS clusters disable the Azure Policy admission add-on")
+		entryID := "entry:cloud:azure-aks-policy"
+		vulnID := "vuln:cloud:az-aks-policy"
+		crownID := "crown:cloud:azure-aks-policy"
+		step := "The Azure Policy add-on is disabled on one or more AKS clusters."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("The Azure Policy add-on is disabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("The Azure Policy add-on is disabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-AZURE-POLICY",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "AKS worker nodes and cluster workloads",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Admission policy guardrails are disabled on %s.", names), svc),
+			BusinessRisk:    "Without Azure Policy enforcing admission guardrails, privileged containers and host-path mounts can be deployed without restriction.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Persistence"},
+			MITRETechniques: []string{"T1078.004", "T1098"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised deployment identity", Sublabel: "Cluster workload rights", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Azure Policy add-on off", Sublabel: cloudNames(f, 2, "cluster", "clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "AKS nodes and workloads", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Deploy an unguarded pod specification", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Run privileged containers across nodes", Evidence: fmt.Sprintf("Azure Policy add-on disabled on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"An attacker with deployment rights submits a privileged or host-networked container specification.",
+				"Because Azure Policy admission checks are disabled, the cluster admits the risky workload.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable the Azure Policy add-on on AKS clusters", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.ContainerService/managedClusters/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-APPINSIGHTS-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Application Insights component", "Application Insights components")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Application Insights resource allows local key ingestion", "Application Insights resources allow local key ingestion")
+		entryID := "entry:cloud:azure-appinsights-auth"
+		vulnID := "vuln:cloud:az-appinsights-auth"
+		crownID := "crown:cloud:azure-appinsights-auth"
+		step := "Local key authentication is enabled on one or more Application Insights components."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local key authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local key authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-APPINSIGHTS-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Application telemetry, alerts and operational integrity",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Static instrumentation keys bypass Entra ID on %s.", names), svc),
+			BusinessRisk:    "A leaked instrumentation key or connection string lets attackers flood or poison telemetry logs and trigger false alerts or hide real attacks.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Defense Evasion"},
+			MITRETechniques: []string{"T1552", "T1070"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked instrumentation key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local telemetry auth enabled", Sublabel: cloudNames(f, 2, "component", "components"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Monitoring telemetry and alerts", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a leaked connection string", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1070", Label: "Inject misleading telemetry or obscure events", Evidence: fmt.Sprintf("Local key authentication enabled on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker extracts an instrumentation key or connection string from browser bundles, code or logs.",
+				"They send forged telemetry without Entra ID authentication, obscuring investigations.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local authentication on Application Insights components", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Insights/components/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-MAPS-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Azure Maps account", "Azure Maps accounts")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Maps account allows shared key authentication", "Azure Maps accounts allow shared key authentication")
+		entryID := "entry:cloud:azure-maps-auth"
+		vulnID := "vuln:cloud:az-maps-auth"
+		crownID := "crown:cloud:azure-maps-auth"
+		step := "Local shared key authentication is enabled on one or more Azure Maps accounts."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local shared key authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local shared key authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-MAPS-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Geospatial datasets and Azure Maps usage quota",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Static subscription keys bypass Entra ID on %s.", names), svc),
+			BusinessRisk:    "A leaked Azure Maps shared key lets external callers query private geospatial datasets and exhaust billed quotas outside Entra ID controls.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked Maps key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local Maps keys enabled", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Geospatial APIs and datasets", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a shared Maps key", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Query private geospatial data without Entra ID", Evidence: fmt.Sprintf("Local key authentication enabled on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker recovers a static Azure Maps key from client code, scripts or build logs.",
+				"They call Azure Maps APIs directly without Entra ID authentication or per-user audit trails.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local key authentication on Azure Maps accounts", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Maps/accounts/listKeys\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-VAULT-SOFTDELETE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Key Vault", "Key Vaults")
+		score := 82
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Key Vault disables soft delete protection", "Azure Key Vaults disable soft delete protection")
+		entryID := "entry:cloud:azure-vault-softdelete"
+		vulnID := "vuln:cloud:az-vault-softdelete"
+		crownID := "crown:cloud:azure-vault-softdelete"
+		step := "Soft delete is disabled on one or more Azure Key Vaults."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Soft delete is disabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Soft delete is disabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-VAULT-SOFTDELETE",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Production encryption keys, certificates and secrets",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Deleted secrets and keys cannot be recovered on %s.", names), svc),
+			BusinessRisk:    "A compromised caller can permanently destroy encryption keys, certificates and application secrets with no retention window for recovery.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Defense Evasion"},
+			MITRETechniques: []string{"T1078.004", "T1070"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised vault identity", Sublabel: "Key Vault delete rights", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Soft delete disabled", Sublabel: cloudNames(f, 2, "vault", "vaults"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Keys, certificates and secrets", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Issue delete calls against a Key Vault", Evidence: f.Found, Exploitability: 0.84},
+				{From: vulnID, To: crownID, TechniqueID: "T1070", Label: "Permanently destroy keys and secrets", Evidence: fmt.Sprintf("Soft delete disabled on %s", names), Exploitability: 0.82},
+			},
+			Steps: []string{
+				step,
+				"An attacker takes over an identity with Key Vault delete permissions.",
+				"Because soft delete is disabled, deleted keys and secrets are lost immediately without a recovery window.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable soft delete and purge protection on Azure Key Vaults", "cloud_config", "E8-BK / ISM-1511"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.KeyVault/vaults/delete\", \"Microsoft.KeyVault/vaults/write\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-ACTIVITY-ALERTS"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "subscription", "subscriptions")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure subscription lacks critical Activity Log alerts", "Azure subscriptions lack critical Activity Log alerts")
+		entryID := "entry:cloud:azure-activity-alerts"
+		vulnID := "vuln:cloud:az-activity-alerts"
+		crownID := "crown:cloud:azure-activity-alerts"
+		step := "Enabled subscription Activity Log alerts for critical policy, NSG, security solution or SQL firewall changes are missing."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Critical Activity Log alerts are missing on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Critical Activity Log alerts are missing on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-ACTIVITY-ALERTS",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Azure control-plane visibility and incident response",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Critical control-plane changes are not alerted on %s.", names), svc),
+			BusinessRisk:    "An attacker can weaken Azure Policy, open NSG or SQL firewall rules, or disable Defender solutions without notifying security responders.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Defense Evasion", "Initial Access"},
+			MITRETechniques: []string{"T1070", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised admin account", Sublabel: "Unmonitored control plane", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Activity Log alerts missing", Sublabel: cloudNames(f, 2, "subscription", "subscriptions"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Security guardrails and alerting", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1070", Label: "Alter policy, firewall or security rules silently", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Maintain unmonitored control-plane access", Evidence: fmt.Sprintf("Activity Log alerts missing on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"An attacker with Azure permissions weakens network security groups, SQL firewall rules or Defender settings.",
+				"Without enabled Activity Log alerts wired to an action group, security teams do not receive timely warnings.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Create enabled subscription Activity Log alerts for critical Azure changes", "cloud_config", "ISM-1405"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.Insights/activityLogAlerts/delete\", \"Microsoft.Insights/activityLogAlerts/write\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 
