@@ -330,6 +330,30 @@ function renderIntuneCheckinThreshold(days: number | undefined): ReactNode {
   return <span className={bad}>{plural(days, 'day')} (above 30)</span>
 }
 
+function renderIntunePersonalEnrol(ie: M365Snapshot['intune_enrollment']): ReactNode {
+  if (!ie?.default_platform_policy_found) return notReported
+  const allowed = ie.personal_allowed_platforms ?? []
+  const unknown = ie.unknown_personal_platforms ?? []
+  if (allowed.length > 0) {
+    const suffix = unknown.length > 0 ? ` (not reported: ${unknown.join(', ')})` : ''
+    return <span className={bad}>Allowed on {allowed.join(', ')}{suffix}</span>
+  }
+  if (unknown.length > 0) {
+    return <span className={warn}>Not reported ({unknown.join(', ')})</span>
+  }
+  return 'Blocked across Windows, macOS, iOS/iPadOS and Android Enterprise'
+}
+
+function renderIntuneAndroidDA(ie: M365Snapshot['intune_enrollment']): ReactNode {
+  if (!ie?.default_platform_policy_found || ie.android_da_blocked == null) return notReported
+  return ie.android_da_blocked ? 'Blocked' : <span className={bad}>Allowed</span>
+}
+
+function renderIntuneDeviceLimit(ie: M365Snapshot['intune_enrollment']): ReactNode {
+  if (ie?.default_device_limit && ie.default_device_limit > 0) return plural(ie.default_device_limit, 'device')
+  return notReported
+}
+
 function renderSecurityDefaults(sd: M365Snapshot['security_defaults'], caCovered: boolean, caEnabledCount: number | undefined): ReactNode {
   if (sd?.is_enabled == null) {
     return notReported
@@ -1210,6 +1234,27 @@ export function Devices({ snap, comparison, vulnerabilities }: { snap: M365Snaps
             <tr>
               <td className="text-ink">Compliance validity period</td>
               <td data-label="Current state">{renderIntuneCheckinThreshold(snap.intune_settings?.compliance_checkin_threshold_days)}</td>
+            </tr>
+          </Table>
+        )}
+      </Section>
+
+      <Section title="Intune enrolment restrictions">
+        {!isCovered(snap.coverage, 'intune_enrollment') ? (
+          <NotRead coverage={snap.coverage} area="intune_enrollment" />
+        ) : (
+          <Table head={['Setting', 'Current state']}>
+            <tr>
+              <td className="text-ink">Personal (BYOD) device enrolment</td>
+              <td data-label="Current state">{renderIntunePersonalEnrol(snap.intune_enrollment)}</td>
+            </tr>
+            <tr>
+              <td className="text-ink">Legacy Android Device Administrator</td>
+              <td data-label="Current state">{renderIntuneAndroidDA(snap.intune_enrollment)}</td>
+            </tr>
+            <tr>
+              <td className="text-ink">Default enrolled devices per user</td>
+              <td data-label="Current state">{renderIntuneDeviceLimit(snap.intune_enrollment)}</td>
             </tr>
           </Table>
         )}

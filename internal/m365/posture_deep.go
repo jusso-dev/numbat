@@ -77,6 +77,15 @@ type IntuneSettingsSummary struct {
 	ComplianceCheckinThresholdDays *int  `json:"compliance_checkin_threshold_days,omitempty"`
 }
 
+// IntuneEnrollmentSummary holds tenant-wide Intune default (priority 0) enrolment restrictions.
+type IntuneEnrollmentSummary struct {
+	DefaultPlatformPolicyFound bool     `json:"default_platform_policy_found,omitempty"`
+	PersonalAllowedPlatforms   []string `json:"personal_allowed_platforms"`
+	UnknownPersonalPlatforms   []string `json:"unknown_personal_platforms"`
+	AndroidDABlocked           *bool    `json:"android_da_blocked,omitempty"`
+	DefaultDeviceLimit         *int     `json:"default_device_limit,omitempty"`
+}
+
 // DomainPasswordSummary holds password expiration settings across verified cloud-managed Entra ID domains.
 type DomainPasswordSummary struct {
 	ManagedVerifiedDomains int      `json:"managed_verified_domains,omitempty"`
@@ -473,6 +482,80 @@ func (g graph) intuneSettings(ctx context.Context, snap *Snapshot) error {
 		SecureByDefault:                resp.SecureByDefault,
 		ComplianceCheckinThresholdDays: resp.DeviceComplianceCheckinThresholdDays,
 	}
+	return nil
+}
+
+type graphEnrollmentPlatformRestriction struct {
+	PlatformBlocked                 *bool `json:"platformBlocked"`
+	PersonalDeviceEnrollmentBlocked *bool `json:"personalDeviceEnrollmentBlocked"`
+}
+
+type graphEnrollmentConfig struct {
+	ODataType                 string                              `json:"@odata.type"`
+	ID                        string                              `json:"id"`
+	DisplayName               string                              `json:"displayName"`
+	Priority                  *int                                `json:"priority"`
+	Limit                     *int                                `json:"limit"`
+	WindowsRestriction        *graphEnrollmentPlatformRestriction `json:"windowsRestriction"`
+	MacOSRestriction          *graphEnrollmentPlatformRestriction `json:"macOSRestriction"`
+	IOSRestriction            *graphEnrollmentPlatformRestriction `json:"iosRestriction"`
+	AndroidForWorkRestriction *graphEnrollmentPlatformRestriction `json:"androidForWorkRestriction"`
+	AndroidRestriction        *graphEnrollmentPlatformRestriction `json:"androidRestriction"`
+}
+
+func (g graph) intuneEnrollment(ctx context.Context, snap *Snapshot) error {
+	configs, err := getAll[graphEnrollmentConfig](ctx, g, "/v1.0/deviceManagement/deviceEnrollmentConfigurations")
+	if err != nil {
+		return err
+	}
+	sum := IntuneEnrollmentSummary{
+		PersonalAllowedPlatforms: []string{},
+		UnknownPersonalPlatforms: []string{},
+	}
+	for _, c := range configs {
+		if c.Priority == nil || *c.Priority != 0 {
+			continue
+		}
+		typ := strings.TrimPrefix(strings.TrimSpace(c.ODataType), "#")
+		switch {
+		case strings.EqualFold(typ, "microsoft.graph.deviceEnrollmentPlatformRestrictionsConfiguration"):
+			sum.DefaultPlatformPolicyFound = true
+			platforms := []struct {
+				label string
+				res   *graphEnrollmentPlatformRestriction
+			}{
+				{"Windows", c.WindowsRestriction},
+				{"macOS", c.MacOSRestriction},
+				{"iOS/iPadOS", c.IOSRestriction},
+				{"Android Enterprise", c.AndroidForWorkRestriction},
+			}
+			for _, p := range platforms {
+				r := p.res
+				switch {
+				case r == nil:
+					sum.UnknownPersonalPlatforms = append(sum.UnknownPersonalPlatforms, p.label)
+				case r.PlatformBlocked != nil && *r.PlatformBlocked:
+					// Entire platform is blocked, so personal enrolment is also blocked.
+				case r.PersonalDeviceEnrollmentBlocked != nil && *r.PersonalDeviceEnrollmentBlocked:
+					// Personal (BYOD) enrolment is explicitly blocked.
+				case r.PlatformBlocked != nil && !*r.PlatformBlocked && r.PersonalDeviceEnrollmentBlocked != nil && !*r.PersonalDeviceEnrollmentBlocked:
+					sum.PersonalAllowedPlatforms = append(sum.PersonalAllowedPlatforms, p.label)
+				default:
+					sum.UnknownPersonalPlatforms = append(sum.UnknownPersonalPlatforms, p.label)
+				}
+			}
+			if c.AndroidRestriction != nil && c.AndroidRestriction.PlatformBlocked != nil {
+				v := *c.AndroidRestriction.PlatformBlocked
+				sum.AndroidDABlocked = &v
+			}
+		case strings.EqualFold(typ, "microsoft.graph.deviceEnrollmentLimitConfiguration"):
+			if c.Limit != nil && *c.Limit > 0 {
+				v := *c.Limit
+				sum.DefaultDeviceLimit = &v
+			}
+		}
+	}
+	snap.IntuneEnrollment = sum
 	return nil
 }
 
@@ -2810,6 +2893,59 @@ func evaluateDeepFindings(s *Snapshot) []M365Finding {
 		addWithState(AreaOAuthGrants, "fail", fmt.Sprintf("%s hold tenant-wide high-risk OAuth delegated grants: %s.", countOf(len(s.OAuthGrants.RiskyGrants), "non-Microsoft app", "non-Microsoft apps"), someOf(labels, len(labels))), oauthRisky)
 	default:
 		addWithState(AreaOAuthGrants, "pass", fmt.Sprintf("No non-Microsoft tenant-wide OAuth delegated grants hold high-risk mail, file or directory scopes (%s checked).", countOf(s.OAuthGrants.TotalAllPrincipalsGrants, "tenant-wide grant", "tenant-wide grants")), oauthRisky)
+	}
+
+	personalEnrol := M365Finding{
+		CheckID:     "M365-INTUNE-PERSONAL-ENROL",
+		Domain:      "Intune",
+		Severity:    "high",
+		Title:       "Block personal (BYOD) device enrolment in Intune default restrictions",
+		Remediation: "In Microsoft Intune admin centre, under Devices > Enrolment > Device platform restrictions, edit the default (priority 0) restriction and block personally owned devices for Windows, macOS, iOS/iPadOS and Android Enterprise (or block the platform entirely).",
+		Frameworks:  []string{"ISO 27001 A.8.1", "CIS M365"},
+	}
+	switch {
+	case s.Coverage[AreaIntuneEnrollment].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaIntuneEnrollment, personalEnrol))
+	case !s.IntuneEnrollment.DefaultPlatformPolicyFound:
+		personalEnrol.Status = "not_assessed"
+		personalEnrol.CurrentValue = "Microsoft Graph did not return a default (priority 0) Intune platform enrolment restriction configuration."
+		personalEnrol.Remediation = "Verify the app has DeviceManagementServiceConfig.Read.All with admin consent, then sync again."
+		findings = append(findings, personalEnrol)
+	case len(s.IntuneEnrollment.PersonalAllowedPlatforms) > 0:
+		msg := fmt.Sprintf("Default Intune enrolment restriction allows personal (BYOD) enrolment on: %s.", strings.Join(s.IntuneEnrollment.PersonalAllowedPlatforms, ", "))
+		if len(s.IntuneEnrollment.UnknownPersonalPlatforms) > 0 {
+			msg += fmt.Sprintf(" Missing restriction settings for: %s.", strings.Join(s.IntuneEnrollment.UnknownPersonalPlatforms, ", "))
+		}
+		addWithState(AreaIntuneEnrollment, "fail", msg, personalEnrol)
+	case len(s.IntuneEnrollment.UnknownPersonalPlatforms) > 0:
+		personalEnrol.Status = "not_assessed"
+		personalEnrol.CurrentValue = fmt.Sprintf("Default Intune enrolment restriction is missing platform restriction fields for: %s.", strings.Join(s.IntuneEnrollment.UnknownPersonalPlatforms, ", "))
+		personalEnrol.Remediation = "Review the default platform enrolment restriction in Microsoft Intune admin centre, then sync again."
+		findings = append(findings, personalEnrol)
+	default:
+		addWithState(AreaIntuneEnrollment, "pass", "Default Intune enrolment restriction blocks personal (BYOD) device enrolment across Windows, macOS, iOS/iPadOS and Android Enterprise.", personalEnrol)
+	}
+
+	androidDA := M365Finding{
+		CheckID:     "M365-INTUNE-ANDROID-DA",
+		Domain:      "Intune",
+		Severity:    "medium",
+		Title:       "Block legacy Android Device Administrator enrolment in Intune",
+		Remediation: "In Microsoft Intune admin centre, under Devices > Enrolment > Device platform restrictions, edit the default (priority 0) restriction and block Android device administrator enrolment.",
+		Frameworks:  []string{"ISO 27001 A.8.1", "CIS M365"},
+	}
+	switch {
+	case s.Coverage[AreaIntuneEnrollment].Status != AreaOK:
+		findings = append(findings, notAssessed(AreaIntuneEnrollment, androidDA))
+	case !s.IntuneEnrollment.DefaultPlatformPolicyFound || s.IntuneEnrollment.AndroidDABlocked == nil:
+		androidDA.Status = "not_assessed"
+		androidDA.CurrentValue = "Microsoft Graph did not return the default (priority 0) Android Device Administrator restriction setting."
+		androidDA.Remediation = "Review the default platform enrolment restriction in Microsoft Intune admin centre, then sync again."
+		findings = append(findings, androidDA)
+	case !*s.IntuneEnrollment.AndroidDABlocked:
+		addWithState(AreaIntuneEnrollment, "fail", "Default Intune enrolment restriction still allows legacy Android Device Administrator enrolment.", androidDA)
+	default:
+		addWithState(AreaIntuneEnrollment, "pass", "Default Intune enrolment restriction blocks legacy Android Device Administrator enrolment.", androidDA)
 	}
 
 	return findings

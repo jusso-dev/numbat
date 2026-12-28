@@ -1517,6 +1517,68 @@ describe('M365Page', () => {
     expect(screen.getByText(/Grant DeviceManagementServiceConfig\.Read\.All\./)).toBeInTheDocument()
   })
 
+  it('shows hardened Intune enrolment restrictions on the Devices tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, intune_enrollment: ok },
+      intune_enrollment: {
+        default_platform_policy_found: true,
+        personal_allowed_platforms: [],
+        unknown_personal_platforms: [],
+        android_da_blocked: true,
+        default_device_limit: 5,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+    expect(screen.getByRole('heading', { name: 'Intune enrolment restrictions' })).toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /Personal \(BYOD\) device enrolment/ })).getByText('Blocked across Windows, macOS, iOS/iPadOS and Android Enterprise')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Legacy Android Device Administrator/ })).getByText('Blocked')).not.toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Default enrolled devices per user/ })).getByText('5 devices')).toBeInTheDocument()
+  })
+
+  it('flags allowed personal enrolment and legacy Android Device Administrator on the Devices tab', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, intune_enrollment: ok },
+      intune_enrollment: {
+        default_platform_policy_found: true,
+        personal_allowed_platforms: ['Windows', 'macOS'],
+        unknown_personal_platforms: ['iOS/iPadOS'],
+        android_da_blocked: false,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+    expect(within(screen.getByRole('row', { name: /Personal \(BYOD\) device enrolment/ })).getByText('Allowed on Windows, macOS (not reported: iOS/iPadOS)')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Legacy Android Device Administrator/ })).getByText('Allowed')).toHaveClass('text-critical')
+    expect(within(screen.getByRole('row', { name: /Default enrolled devices per user/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
+
+  it('shows warning Not reported when Intune default enrolment policy is missing or incomplete', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, intune_enrollment: ok },
+      intune_enrollment: {
+        default_platform_policy_found: false,
+      },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+    expect(within(screen.getByRole('row', { name: /Personal \(BYOD\) device enrolment/ })).getByText('Not reported')).toHaveClass('text-warning')
+    expect(within(screen.getByRole('row', { name: /Legacy Android Device Administrator/ })).getByText('Not reported')).toHaveClass('text-warning')
+  })
+
+  it('shows NotRead when intune_enrollment was not read', async () => {
+    const snap = snapshot()
+    show({
+      ...snap,
+      coverage: { ...snap.coverage, intune_enrollment: { status: 'no_permission', detail: 'Grant DeviceManagementServiceConfig.Read.All.' } },
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Devices' }))
+    expect(screen.getByText(/Grant DeviceManagementServiceConfig\.Read\.All\./)).toBeInTheDocument()
+  })
+
   it('shows never expire for verified cloud-managed domains on Identity tab', async () => {
     const snap = snapshot()
     show({

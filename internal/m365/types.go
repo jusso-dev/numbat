@@ -23,6 +23,7 @@ type Snapshot struct {
 	SecureScoreActions []SecureScoreAction       `json:"secure_score_actions"`
 	Intune             IntuneComplianceSummary   `json:"intune"`
 	IntuneSettings     IntuneSettingsSummary     `json:"intune_settings"`
+	IntuneEnrollment   IntuneEnrollmentSummary   `json:"intune_enrollment"`
 	Defender           DefenderSummary           `json:"defender"`
 	EntraMFA           EntraMFASummary           `json:"entra_mfa"`
 	ConditionalAccess  ConditionalAccessSummary  `json:"conditional_access"`
@@ -56,6 +57,7 @@ const (
 	AreaSecureScore        = "secure_score"
 	AreaIntune             = "intune"
 	AreaIntuneSettings     = "intune_settings"
+	AreaIntuneEnrollment   = "intune_enrollment"
 	AreaConditionalAccess  = "conditional_access"
 	AreaNamedLocations     = "named_locations"
 	AreaSecurityDefaults   = "security_defaults"
@@ -81,7 +83,7 @@ const (
 
 // AllAreas lists every area in display order.
 var AllAreas = []string{
-	AreaSecureScore, AreaIntune, AreaIntuneSettings, AreaConditionalAccess, AreaNamedLocations, AreaSecurityDefaults, AreaMFA, AreaPrivilegedRoles, AreaPIMPolicy,
+	AreaSecureScore, AreaIntune, AreaIntuneSettings, AreaIntuneEnrollment, AreaConditionalAccess, AreaNamedLocations, AreaSecurityDefaults, AreaMFA, AreaPrivilegedRoles, AreaPIMPolicy,
 	AreaEntraPolicies, AreaDomains, AreaAdminConsent, AreaAppManagement, AreaDeviceRegistration, AreaAuthMethods, AreaCrossTenant, AreaSharePoint, AreaEmailAuth, AreaExchange,
 	AreaDefender, AreaDefenderSensors, AreaDefenderAlerts, AreaAppCredentials, AreaOAuthGrants,
 }
@@ -225,6 +227,8 @@ func (s *Snapshot) EmergencyAccounts() int {
 func (s *Snapshot) withoutNils() *Snapshot {
 	fill(&s.SecureScoreActions)
 	fill(&s.Intune.Devices)
+	fill(&s.IntuneEnrollment.PersonalAllowedPlatforms)
+	fill(&s.IntuneEnrollment.UnknownPersonalPlatforms)
 	fill(&s.Defender.Vulnerabilities)
 	fill(&s.EntraMFA.Users)
 	fill(&s.ConditionalAccess.Policies)

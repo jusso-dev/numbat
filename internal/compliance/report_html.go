@@ -51,6 +51,7 @@ var reportHTML = template.Must(template.New("report").Funcs(template.FuncMap{
 	"m365Status":                m365Status,
 	"intuneHealthSummary":       intuneHealthSummary,
 	"intuneSettingsSummary":     intuneSettingsSummary,
+	"intuneEnrollmentSummary":   intuneEnrollmentSummary,
 	"sensorSummary":             sensorSummary,
 	"alertSummary":              alertSummary,
 	"entraPolicySummary":        entraPolicySummary,
@@ -356,6 +357,36 @@ func intuneSettingsSummary(s m365.IntuneSettingsSummary) string {
 		period = choose(*s.ComplianceCheckinThresholdDays, "1 day", fmt.Sprintf("%d days", *s.ComplianceCheckinThresholdDays))
 	}
 	return fmt.Sprintf("Unassigned devices: %s. Validity period: %s.", unassigned, period)
+}
+
+func intuneEnrollmentSummary(s m365.IntuneEnrollmentSummary) string {
+	personal := notReported
+	if s.DefaultPlatformPolicyFound {
+		switch {
+		case len(s.PersonalAllowedPlatforms) > 0:
+			personal = fmt.Sprintf("allowed on %s", strings.Join(s.PersonalAllowedPlatforms, ", "))
+			if len(s.UnknownPersonalPlatforms) > 0 {
+				personal += fmt.Sprintf(" (not reported: %s)", strings.Join(s.UnknownPersonalPlatforms, ", "))
+			}
+		case len(s.UnknownPersonalPlatforms) > 0:
+			personal = fmt.Sprintf("not reported (%s)", strings.Join(s.UnknownPersonalPlatforms, ", "))
+		default:
+			personal = "blocked across Windows, macOS, iOS/iPadOS and Android Enterprise"
+		}
+	}
+	androidDA := notReported
+	if s.DefaultPlatformPolicyFound && s.AndroidDABlocked != nil {
+		if *s.AndroidDABlocked {
+			androidDA = "blocked"
+		} else {
+			androidDA = "allowed"
+		}
+	}
+	out := fmt.Sprintf("Personal (BYOD): %s. Legacy Android Device Administrator: %s.", personal, androidDA)
+	if s.DefaultDeviceLimit != nil && *s.DefaultDeviceLimit > 0 {
+		out += fmt.Sprintf(" Default limit: %s.", choose(*s.DefaultDeviceLimit, "1 device", fmt.Sprintf("%d devices", *s.DefaultDeviceLimit)))
+	}
+	return out
 }
 
 func appManagementSummary(a m365.AppManagementSummary) string {

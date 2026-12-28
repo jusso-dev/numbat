@@ -852,5 +852,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fEnrol, ok := failingM365Finding(in.M365, m365.AreaIntuneEnrollment, "M365-INTUNE-PERSONAL-ENROL"); ok {
+		score := 78
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:intune-personal-enrol"
+		vulnID := "vuln:m365:intune-personal-enrol"
+		crownID := "crown:m365:intune-personal-data"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-INTUNE-PERSONAL-ENROL",
+			Title:           "Personal devices can enrol into Intune without corporate ownership checks",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Corporate Microsoft 365 data and Intune device compliance trust",
+			Likelihood:      fmt.Sprintf("Default Intune enrolment restrictions in %s allow personally owned devices to enrol.", target),
+			BusinessRisk:    "An attacker with stolen credentials can enrol an unmanaged personal device to satisfy device-based access policies and reach corporate email and files.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Intune"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A stolen user credential", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Personal device enrolment allowed", Sublabel: "Default Intune policy", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Corporate Microsoft 365 data and Intune device compliance trust", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Enrol an unmanaged personal device", Evidence: cloudSentence(fEnrol.CurrentValue), Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Access email, files and corporate apps", Evidence: fmt.Sprintf("Personal BYOD enrolment permitted in %s", target), Exploitability: 0.78},
+			},
+			Steps: []string{
+				fmt.Sprintf("Default Intune enrolment restrictions in %s permit personally owned devices to enrol.", target),
+				"An attacker with valid user credentials enrols their own device instead of a corporate-owned handset or laptop.",
+				"The attacker accesses corporate Microsoft 365 apps and data on hardware your team does not own or control.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fEnrol, "Block personal device enrolment in Intune default enrolment restrictions", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AuditLogs\n| where TimeGenerated > ago(14d)\n| where OperationName has_any (\"Add device\", \"Add registered owner to device\", \"Add registered users to device\")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources, Result",
+		})
+	}
+
 	return paths
 }

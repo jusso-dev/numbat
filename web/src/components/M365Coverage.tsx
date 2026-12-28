@@ -4,6 +4,7 @@ const AREA_LABEL: Record<M365Area, string> = {
   secure_score: 'Microsoft Secure Score',
   intune: 'Intune devices',
   intune_settings: 'Intune compliance settings',
+  intune_enrollment: 'Intune enrolment restrictions',
   conditional_access: 'Conditional Access',
   named_locations: 'Conditional Access named locations',
   security_defaults: 'Security Defaults',

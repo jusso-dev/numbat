@@ -97,6 +97,7 @@ func (c *Connector) syncLiveGraph(ctx context.Context) (*Snapshot, error) {
 		AreaSecureScore:        {"SecurityEvents.Read.All", func() error { return g.secureScore(ctx, snap) }},
 		AreaIntune:             {"DeviceManagementManagedDevices.Read.All", func() error { return g.intune(ctx, snap) }},
 		AreaIntuneSettings:     {"DeviceManagementServiceConfig.Read.All", func() error { return g.intuneSettings(ctx, snap) }},
+		AreaIntuneEnrollment:   {"DeviceManagementServiceConfig.Read.All", func() error { return g.intuneEnrollment(ctx, snap) }},
 		AreaMFA:                {"AuditLog.Read.All", func() error { return g.mfaRegistration(ctx, snap) }},
 		AreaPrivilegedRoles:    {"RoleManagement.Read.Directory", func() error { return g.privilegedRoles(ctx, snap, policies) }},
 		AreaPIMPolicy:          {"RoleManagement.Read.Directory (or RoleManagementPolicy.Read.Directory)", func() error { return g.pimRolePolicy(ctx, snap) }},

@@ -1052,6 +1052,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-ENTRA-PASSWORD-EXPIRY":     "pass",
 		"M365-CA-NAMED-LOCATIONS-BROAD":  "pass",
 		"M365-ENTRA-OAUTH-RISKY-GRANTS":  "pass",
+		"M365-INTUNE-PERSONAL-ENROL":     "pass",
+		"M365-INTUNE-ANDROID-DA":         "pass",
 	}
 	failed, total := 0, 0
 	for _, f := range demo.Findings {
@@ -1062,8 +1064,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 72 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 72", failed, total)
+	if failed != 19 || total != 74 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 74", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
@@ -2080,6 +2082,124 @@ func TestOAuthGrantsChecks(t *testing.T) {
 		}
 		if f := finding(snap, "M365-ENTRA-OAUTH-RISKY-GRANTS"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Directory.Read.All") {
 			t.Fatalf("expected not_assessed mentioning Directory.Read.All, got %+v", f)
+		}
+	})
+}
+
+func TestIntuneEnrollmentChecks(t *testing.T) {
+	const enrolPath = graph1 + "deviceManagement/deviceEnrollmentConfigurations"
+	const settingsPath = graph1 + "deviceManagement/settings"
+	const platType = "#microsoft.graph.deviceEnrollmentPlatformRestrictionsConfiguration"
+	const limitType = "#microsoft.graph.deviceEnrollmentLimitConfiguration"
+
+	t.Run("hardened default passes both checks and parses device limit", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			enrolPath: `{"value":[
+				{"@odata.type":"` + platType + `","id":"def-p","priority":0,
+				 "windowsRestriction":{"platformBlocked":false,"personalDeviceEnrollmentBlocked":true},
+				 "macOSRestriction":{"platformBlocked":false,"personalDeviceEnrollmentBlocked":true},
+				 "iosRestriction":{"platformBlocked":false,"personalDeviceEnrollmentBlocked":true},
+				 "androidForWorkRestriction":{"platformBlocked":false,"personalDeviceEnrollmentBlocked":true},
+				 "androidRestriction":{"platformBlocked":true}},
+				{"@odata.type":"` + limitType + `","id":"def-l","priority":0,"limit":5}
+			]}`,
+		}, nil)
+		if f := finding(snap, "M365-INTUNE-PERSONAL-ENROL"); f.Status != "pass" {
+			t.Errorf("personal enrol: got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+		if f := finding(snap, "M365-INTUNE-ANDROID-DA"); f.Status != "pass" {
+			t.Errorf("android DA: got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+		if snap.IntuneEnrollment.DefaultDeviceLimit == nil || *snap.IntuneEnrollment.DefaultDeviceLimit != 5 {
+			t.Fatalf("expected default limit 5, got %+v", snap.IntuneEnrollment.DefaultDeviceLimit)
+		}
+	})
+
+	t.Run("platformBlocked true passes personal check even if BYOD false", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			enrolPath: `{"value":[{"@odata.type":"` + platType + `","id":"def-p","priority":0,
+				"windowsRestriction":{"platformBlocked":true,"personalDeviceEnrollmentBlocked":false},
+				"macOSRestriction":{"platformBlocked":true,"personalDeviceEnrollmentBlocked":false},
+				"iosRestriction":{"platformBlocked":true,"personalDeviceEnrollmentBlocked":false},
+				"androidForWorkRestriction":{"platformBlocked":true,"personalDeviceEnrollmentBlocked":false},
+				"androidRestriction":{"platformBlocked":true}}]}`,
+		}, nil)
+		if f := finding(snap, "M365-INTUNE-PERSONAL-ENROL"); f.Status != "pass" {
+			t.Errorf("got %s (%s), want pass", f.Status, f.CurrentValue)
+		}
+	})
+
+	t.Run("personal allowed on Windows and macOS fails naming both, Android DA allowed fails", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			enrolPath: `{"value":[{"@odata.type":"` + platType + `","id":"def-p","priority":0,
+				"windowsRestriction":{"platformBlocked":false,"personalDeviceEnrollmentBlocked":false},
+				"macOSRestriction":{"platformBlocked":false,"personalDeviceEnrollmentBlocked":false},
+				"iosRestriction":{"platformBlocked":false,"personalDeviceEnrollmentBlocked":true},
+				"androidForWorkRestriction":{"platformBlocked":false,"personalDeviceEnrollmentBlocked":true},
+				"androidRestriction":{"platformBlocked":false}}]}`,
+		}, nil)
+		fp := finding(snap, "M365-INTUNE-PERSONAL-ENROL")
+		if fp.Status != "fail" || !strings.Contains(fp.CurrentValue, "Windows") || !strings.Contains(fp.CurrentValue, "macOS") {
+			t.Errorf("personal enrol: got %+v", fp)
+		}
+		if fa := finding(snap, "M365-INTUNE-ANDROID-DA"); fa.Status != "fail" {
+			t.Errorf("android DA: got %+v", fa)
+		}
+	})
+
+	t.Run("non-zero priority or omitted priority is not_assessed", func(t *testing.T) {
+		for name, body := range map[string]string{
+			"priority 1 only":  `{"value":[{"@odata.type":"` + platType + `","id":"p1","priority":1,"windowsRestriction":{"platformBlocked":false,"personalDeviceEnrollmentBlocked":false},"androidRestriction":{"platformBlocked":false}}]}`,
+			"omitted priority": `{"value":[{"@odata.type":"` + platType + `","id":"pn","windowsRestriction":{"platformBlocked":false,"personalDeviceEnrollmentBlocked":true},"androidRestriction":{"platformBlocked":true}}]}`,
+		} {
+			snap := syncTenant(t, map[string]string{enrolPath: body}, nil)
+			for _, id := range []string{"M365-INTUNE-PERSONAL-ENROL", "M365-INTUNE-ANDROID-DA"} {
+				if f := finding(snap, id); f.Status != "not_assessed" {
+					t.Errorf("%s / %s: got %s (%s), want not_assessed", name, id, f.Status, f.CurrentValue)
+				}
+			}
+		}
+	})
+
+	t.Run("missing platform restriction or nil bool is not_assessed, and fail overrides unknown", func(t *testing.T) {
+		missing := syncTenant(t, map[string]string{
+			enrolPath: `{"value":[{"@odata.type":"` + platType + `","id":"def-p","priority":0,
+				"windowsRestriction":{"platformBlocked":false},
+				"macOSRestriction":{"platformBlocked":false,"personalDeviceEnrollmentBlocked":true},
+				"iosRestriction":{"platformBlocked":false,"personalDeviceEnrollmentBlocked":true}}]}`,
+		}, nil)
+		if f := finding(missing, "M365-INTUNE-PERSONAL-ENROL"); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "Windows") || !strings.Contains(f.CurrentValue, "Android Enterprise") {
+			t.Errorf("missing fields: got %+v", f)
+		}
+		if f := finding(missing, "M365-INTUNE-ANDROID-DA"); f.Status != "not_assessed" {
+			t.Errorf("missing androidRestriction: got %+v", f)
+		}
+
+		failAndUnknown := syncTenant(t, map[string]string{
+			enrolPath: `{"value":[{"@odata.type":"` + platType + `","id":"def-p","priority":0,
+				"windowsRestriction":{"platformBlocked":false,"personalDeviceEnrollmentBlocked":false},
+				"macOSRestriction":{"platformBlocked":false}}]}`,
+		}, nil)
+		if f := finding(failAndUnknown, "M365-INTUNE-PERSONAL-ENROL"); f.Status != "fail" || !strings.Contains(f.CurrentValue, "Windows") || !strings.Contains(f.CurrentValue, "macOS") {
+			t.Errorf("fail overrides unknown: got %+v", f)
+		}
+	})
+
+	t.Run("403 returns no_permission and keeps intune_settings independent", func(t *testing.T) {
+		snap := syncTenant(t, map[string]string{
+			enrolPath:    "",
+			settingsPath: `{"secureByDefault":true,"deviceComplianceCheckinThresholdDays":30}`,
+		}, nil)
+		if st := snap.Coverage[AreaIntuneEnrollment]; st.Status != AreaNoPermission || !strings.Contains(st.Detail, "DeviceManagementServiceConfig.Read.All") {
+			t.Fatalf("unexpected coverage: %+v", st)
+		}
+		for _, id := range []string{"M365-INTUNE-PERSONAL-ENROL", "M365-INTUNE-ANDROID-DA"} {
+			if f := finding(snap, id); f.Status != "not_assessed" || !strings.Contains(f.CurrentValue, "DeviceManagementServiceConfig.Read.All") {
+				t.Errorf("%s on 403: got %+v", id, f)
+			}
+		}
+		if !snap.Covers(AreaIntuneSettings) || finding(snap, "M365-INTUNE-SECURE-BY-DEFAULT").Status != "pass" {
+			t.Errorf("intune_settings should stay independent: %+v", snap.Coverage[AreaIntuneSettings])
 		}
 	})
 }

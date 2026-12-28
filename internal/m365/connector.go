@@ -638,6 +638,8 @@ func buildDemoSnapshot() *Snapshot {
 	pimOn := true
 	intuneSecureDefault := true
 	intuneCheckinDays := 30
+	intuneAndroidDABlocked := true
+	intuneDeviceLimit := 5
 	snap := &Snapshot{
 		TenantID:           "7a8c91d4-3f2b-4c6e-9a10-550e8400e29b",
 		TenantName:         "Southern Cross Civic Services",
@@ -720,6 +722,13 @@ func buildDemoSnapshot() *Snapshot {
 		IntuneSettings: IntuneSettingsSummary{
 			SecureByDefault:                &intuneSecureDefault,
 			ComplianceCheckinThresholdDays: &intuneCheckinDays,
+		},
+		IntuneEnrollment: IntuneEnrollmentSummary{
+			DefaultPlatformPolicyFound: true,
+			PersonalAllowedPlatforms:   []string{},
+			UnknownPersonalPlatforms:   []string{},
+			AndroidDABlocked:           &intuneAndroidDABlocked,
+			DefaultDeviceLimit:         &intuneDeviceLimit,
 		},
 		Defender: DefenderSummary{
 			ExposureScore:     44,

@@ -539,6 +539,7 @@ export type M365Area =
   | 'secure_score'
   | 'intune'
   | 'intune_settings'
+  | 'intune_enrollment'
   | 'conditional_access'
   | 'named_locations'
   | 'security_defaults'
@@ -629,6 +630,13 @@ export interface M365Snapshot {
   intune_settings?: {
     secure_by_default?: boolean
     compliance_checkin_threshold_days?: number
+  }
+  intune_enrollment?: {
+    default_platform_policy_found?: boolean
+    personal_allowed_platforms?: string[]
+    unknown_personal_platforms?: string[]
+    android_da_blocked?: boolean
+    default_device_limit?: number
   }
   defender: {
     exposure_score: number
