@@ -483,7 +483,7 @@ func TestDefenderSensorsAndAlertsFailClosed(t *testing.T) {
 }
 
 func TestDefenderXDRIncidentsFailClosed(t *testing.T) {
-	allAreas := []string{m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaSecurityIncidents}
+	allAreas := []string{m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaSecurityIncidents, m365.AreaRiskyUsers}
 	cases := []struct {
 		name string
 		snap *m365.Snapshot
@@ -531,12 +531,73 @@ func TestDefenderXDRIncidentsFailClosed(t *testing.T) {
 			m365.M365Finding{CheckID: "M365-DEFENDER-SENSORS", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-DEFENDER-ALERTS", Status: "pass"},
 			m365.M365Finding{CheckID: "M365-DEFENDER-XDR-INCIDENTS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-RISKY-USERS", Status: "pass"},
 		), want: StatusPass},
 	} {
 		fws := otherFrameworks(&facts{m365: scenario.snap})
 		for _, fw := range fws {
 			for _, c := range fw.Controls {
 				if (fw.FrameworkID == "iso-27001" && c.ControlID == "A.8.16") || (fw.FrameworkID == "nist-csf" && c.ControlID == "DE.CM-09") {
+					if c.Status != scenario.want {
+						t.Errorf("%s %s/%s: got %q, want %q (%s)", scenario.name, fw.FrameworkID, c.ControlID, c.Status, scenario.want, c.Evidence)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestEntraRiskyUsersFailClosed(t *testing.T) {
+	allAreas := []string{m365.AreaConditionalAccess, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaSecurityIncidents, m365.AreaRiskyUsers}
+	for _, tc := range []struct {
+		name string
+		snap *m365.Snapshot
+		want Status
+	}{
+		{name: "nil snapshot", snap: nil, want: StatusNotAssessed},
+		{name: "area unread", snap: testM365Snap([]string{}, m365.M365Finding{CheckID: "M365-ENTRA-RISKY-USERS", Status: "pass"}), want: StatusNotAssessed},
+		{name: "finding missing", snap: testM365Snap([]string{m365.AreaRiskyUsers}), want: StatusNotAssessed},
+		{name: "not_assessed", snap: testM365Snap([]string{m365.AreaRiskyUsers}, m365.M365Finding{CheckID: "M365-ENTRA-RISKY-USERS", Status: "not_assessed", CurrentValue: "Hidden risk level."}), want: StatusNotAssessed},
+		{name: "fail", snap: testM365Snap([]string{m365.AreaRiskyUsers}, m365.M365Finding{CheckID: "M365-ENTRA-RISKY-USERS", Status: "fail", CurrentValue: "1 confirmed compromised user."}), want: StatusFail},
+		{name: "pass", snap: testM365Snap([]string{m365.AreaRiskyUsers}, m365.M365Finding{CheckID: "M365-ENTRA-RISKY-USERS", Status: "pass"}), want: StatusPass},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := entraRiskyUsers(&facts{m365: tc.snap}); got.Status != tc.want {
+				t.Fatalf("status = %q, want %q (%s)", got.Status, tc.want, got.Evidence)
+			}
+		})
+	}
+
+	for _, scenario := range []struct {
+		name string
+		snap *m365.Snapshot
+		want Status
+	}{
+		{name: "risky users fail", snap: testM365Snap(allAreas,
+			m365.M365Finding{CheckID: "M365-CA-USER-RISK", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-SENSORS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-ALERTS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-XDR-INCIDENTS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-RISKY-USERS", Status: "fail", CurrentValue: "1 confirmed compromised user."},
+		), want: StatusFail},
+		{name: "risky users unread", snap: testM365Snap([]string{m365.AreaConditionalAccess, m365.AreaDefenderSensors, m365.AreaDefenderAlerts, m365.AreaSecurityIncidents},
+			m365.M365Finding{CheckID: "M365-CA-USER-RISK", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-SENSORS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-ALERTS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-XDR-INCIDENTS", Status: "pass"},
+		), want: StatusNotAssessed},
+		{name: "all pass", snap: testM365Snap(allAreas,
+			m365.M365Finding{CheckID: "M365-CA-USER-RISK", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-SENSORS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-ALERTS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-DEFENDER-XDR-INCIDENTS", Status: "pass"},
+			m365.M365Finding{CheckID: "M365-ENTRA-RISKY-USERS", Status: "pass"},
+		), want: StatusPass},
+	} {
+		fws := otherFrameworks(&facts{m365: scenario.snap})
+		for _, fw := range fws {
+			for _, c := range fw.Controls {
+				if (fw.FrameworkID == "cis-benchmarks" && c.ControlID == "CIS-M365-5.2.2.7") || (fw.FrameworkID == "iso-27001" && c.ControlID == "A.8.16") || (fw.FrameworkID == "nist-csf" && c.ControlID == "DE.CM-09") {
 					if c.Status != scenario.want {
 						t.Errorf("%s %s/%s: got %q, want %q (%s)", scenario.name, fw.FrameworkID, c.ControlID, c.Status, scenario.want, c.Evidence)
 					}

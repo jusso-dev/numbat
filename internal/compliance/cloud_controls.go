@@ -291,6 +291,12 @@ func defenderXDRIncidents(f *facts) assessment {
 	}, "Microsoft Defender XDR: no active High or Critical incidents are open.")
 }
 
+func entraRiskyUsers(f *facts) assessment {
+	return checkM365Findings(f, []m365CheckSpec{
+		{area: m365.AreaRiskyUsers, checkID: "M365-ENTRA-RISKY-USERS", label: "Confirmed compromised and high-risk Entra ID users"},
+	}, "Microsoft Entra ID Protection: no confirmed compromised or high-risk users are currently flagged.")
+}
+
 func sharePointSharingAndLegacyAuth(f *facts) assessment {
 	return checkM365Findings(f, []m365CheckSpec{
 		{area: m365.AreaSharePoint, checkID: "M365-SPO-ANONYMOUS-LINKS", label: "SharePoint and OneDrive anonymous links"},

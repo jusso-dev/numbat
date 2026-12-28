@@ -2898,6 +2898,267 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	fRsvImm, hasRsvImm := failed["AZ-BACKUP-IMMUTABLE"]
+	fBvImm, hasBvImm := failed["AZ-BACKUPVAULT-IMMUTABLE"]
+	if hasRsvImm || hasBvImm {
+		var actions []RemediationAction
+		var active []cloud.Finding
+		var steps []string
+		var gaps []string
+		blast := 0
+		if hasRsvImm {
+			active = append(active, fRsvImm)
+			blast += maxInt(cloudCount(fRsvImm), 1)
+			names := cloudNames(fRsvImm, 3, "Recovery Services vault", "Recovery Services vaults")
+			steps = append(steps, fmt.Sprintf("Immutability is not enabled or locked on %s.", names))
+			gaps = append(gaps, cloudGapPhrase(fRsvImm.Problem))
+			actions = append(actions, cloudAction(cloud.Azure, fRsvImm, "Enable and lock immutability on Azure Recovery Services vaults", "cloud_config", "E8-BK / ISM-1511"))
+		}
+		if hasBvImm {
+			active = append(active, fBvImm)
+			blast += maxInt(cloudCount(fBvImm), 1)
+			names := cloudNames(fBvImm, 3, "Backup vault", "Backup vaults")
+			steps = append(steps, fmt.Sprintf("Immutability is not enabled or locked on %s.", names))
+			gaps = append(gaps, cloudGapPhrase(fBvImm.Problem))
+			actions = append(actions, cloudAction(cloud.Azure, fBvImm, "Enable and lock immutability on Azure Backup vaults", "cloud_config", "E8-BK / ISM-1511"))
+		}
+		score := 86
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:cloud:azure-backup-immutable"
+		vulnID := "vuln:cloud:az-backup-immutable"
+		crownID := "crown:cloud:azure-backups"
+		steps = append(steps,
+			"An attacker who takes over a backup administrator account or compromised automation deletes or shortens recovery point retention.",
+			"Without locked immutability, backups are lost before ransomware recovery can begin.",
+		)
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-BACKUP-IMMUTABLE",
+			Title:           "Azure backups are not protected by locked immutability",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Cloud backups and ransomware recovery points in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("In Azure, %s.", andList(gaps)), svc),
+			BusinessRisk:    "An attacker with compromised backup privileges can delete or alter recovery points, blocking restoration after ransomware or insider tampering.",
+			BlastRadius:     blast,
+			MITRETactics:    []string{"Initial Access", "Defense Evasion"},
+			MITRETechniques: []string{"T1078.004", "T1070"},
+			AffectedHosts:   cloudAffectedHosts(svc, active, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised backup admin", Sublabel: "Control-plane access", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Backup immutability missing", Sublabel: countOf(len(active), "vault type", "vault types"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Cloud backups and recovery points", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Modify vault retention or protection settings", Evidence: andList(gaps), Exploitability: 0.86},
+				{From: vulnID, To: crownID, TechniqueID: "T1070", Label: "Delete or expire mutable recovery points", Evidence: fmt.Sprintf("Immutability missing across %s", countOf(len(active), "vault type", "vault types")), Exploitability: 0.84},
+			},
+			Steps:         steps,
+			BreakTheChain: actions,
+			DefenderKQL:   "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete\", \"Microsoft.DataProtection/backupVaults/backupInstances/delete\", \"Microsoft.RecoveryServices/vaults/backupconfig/write\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-SQLMI-ENTRA"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "SQL Managed Instance", "SQL Managed Instances")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure SQL Managed Instance allows SQL password sign-in", "Azure SQL Managed Instances allow SQL password sign-in")
+		entryID := "entry:cloud:azure-sqlmi-entra"
+		vulnID := "vuln:cloud:az-sqlmi-entra"
+		crownID := "crown:cloud:azure-sqlmi-entra"
+		step := "SQL password authentication is enabled on one or more Azure SQL Managed Instances."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("SQL password authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("SQL password authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SQLMI-ENTRA",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Databases and enterprise records on SQL Managed Instances",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Local SQL passwords bypass Entra ID MFA on %s.", names), svc),
+			BusinessRisk:    "A leaked or guessed SQL login password gives direct database access without Entra ID MFA or Conditional Access.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked SQL login password", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "SQL password auth allowed", Sublabel: cloudNames(f, 2, "instance", "instances"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Databases on SQL Managed Instances", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in with a local SQL login", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Query or export database records", Evidence: fmt.Sprintf("SQL password authentication enabled on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"An attacker obtains a local SQL administrator password from configuration files, logs or backups.",
+				"They sign in without Entra ID MFA and extract records from hosted databases.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Require Microsoft Entra ID-only authentication on Azure SQL Managed Instances", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Sql/managedInstances/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-VM-TRUSTED-LAUNCH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "virtual machine", "virtual machines")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure virtual machine does not use Trusted Launch", "Azure virtual machines do not use Trusted Launch")
+		entryID := "entry:cloud:azure-vm-untrusted"
+		vulnID := "vuln:cloud:az-vm-untrusted"
+		crownID := "crown:cloud:azure-vm-untrusted"
+		step := "Trusted Launch with Secure Boot and vTPM is disabled on one or more Azure virtual machines."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Trusted Launch is disabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Trusted Launch is disabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-VM-UNTRUSTED",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Virtual machine boot integrity and managed identities",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Secure Boot and vTPM are not enforced on %s.", names), svc),
+			BusinessRisk:    "Without Trusted Launch, bootkits or tampered firmware are harder to prevent and detect on compromised virtual machines.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Persistence", "Credential Access"},
+			MITRETechniques: []string{"T1542.003", "T1552"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "OS-level compromise", Sublabel: "No Secure Boot/vTPM", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Trusted Launch disabled", Sublabel: cloudNames(f, 2, "VM", "VMs"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "VM boot integrity and identities", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1542.003", Label: "Tamper with boot chain without Secure Boot", Evidence: f.Found, Exploitability: 0.72},
+				{From: vulnID, To: crownID, TechniqueID: "T1552", Label: "Persist below agents and steal identity tokens", Evidence: fmt.Sprintf("Trusted Launch missing on %s", names), Exploitability: 0.70},
+			},
+			Steps: []string{
+				step,
+				"An attacker with administrative access inside the guest OS modifies the boot chain without Secure Boot attestation blocking it.",
+				"Persistent code survives restarts beneath endpoint agents and steals managed identity tokens.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable Trusted Launch with Secure Boot and vTPM on Azure virtual machines", "cloud_config", "ISM-1490"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Compute/virtualMachines/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-LOGS-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Log Analytics workspace", "Log Analytics workspaces")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Log Analytics workspace allows local key authentication", "Azure Log Analytics workspaces allow local key authentication")
+		entryID := "entry:cloud:azure-logs-auth"
+		vulnID := "vuln:cloud:az-logs-auth"
+		crownID := "crown:cloud:azure-logs-auth"
+		step := "Local key authentication is enabled on one or more Azure Log Analytics workspaces."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local key authentication is enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local key authentication is enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-LOGS-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Security audit logs and Sentinel telemetry",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Shared workspace keys bypass Entra ID on %s.", names), svc),
+			BusinessRisk:    "A leaked Log Analytics shared key lets an attacker inject misleading events or query sensitive security telemetry outside Entra ID RBAC.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Defense Evasion"},
+			MITRETechniques: []string{"T1552", "T1070"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked workspace key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local log auth enabled", Sublabel: cloudNames(f, 2, "workspace", "workspaces"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Security audit logs and telemetry", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a shared workspace key", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1070", Label: "Flood or obscure security monitoring logs", Evidence: fmt.Sprintf("Local key authentication enabled on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker steals a Log Analytics workspace primary or secondary key from agent scripts or deployment templates.",
+				"They bypass Entra ID RBAC to ingest forged events or disrupt detection accuracy.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local key authentication on Azure Log Analytics workspaces", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.OperationalInsights/workspaces/sharedKeys/action\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-EVENTGRID-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Event Grid topic or domain", "Event Grid topics or domains")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure Event Grid resource allows shared access keys", "Azure Event Grid resources allow shared access keys")
+		entryID := "entry:cloud:azure-eventgrid-auth"
+		vulnID := "vuln:cloud:az-eventgrid-auth"
+		crownID := "crown:cloud:azure-eventgrid-auth"
+		step := "Local access key authentication is enabled on one or more Azure Event Grid topics or domains."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Local access keys are enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Local access keys are enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-EVENTGRID-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Event-driven automation and downstream cloud workflows",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Static access keys bypass Entra ID on %s.", names), svc),
+			BusinessRisk:    "Anyone holding a leaked Event Grid access key can publish spoofed events that trigger downstream functions, webhooks or automation.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked Event Grid key", Sublabel: "Bypasses Entra ID", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Local access keys enabled", Sublabel: cloudNames(f, 2, "topic", "topics"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Event-driven automation workflows", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Authenticate with a static Event Grid key", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Inject events or harvest workflow triggers", Evidence: fmt.Sprintf("Local access keys enabled on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker extracts an Event Grid SAS key from application configuration or CI logs.",
+				"They publish forged events without Entra ID sign-in to trigger automated downstream actions.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable local key authentication on Azure Event Grid topics and domains", "cloud_config", "E8-MFA / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.EventGrid/topics/listKeys\", \"Microsoft.EventGrid/domains/listKeys\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 

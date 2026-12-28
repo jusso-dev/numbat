@@ -1114,6 +1114,66 @@ func TestAzureSQLFirewallAndDevOpsSecureFileAttackPaths(t *testing.T) {
 	}
 }
 
+func TestAzureBackupImmutableSQLMIVMLogsAndEventGridAttackPaths(t *testing.T) {
+	checkIDs := []string{"AZ-BACKUP-IMMUTABLE", "AZ-BACKUPVAULT-IMMUTABLE", "AZ-SQLMI-ENTRA", "AZ-VM-TRUSTED-LAUNCH", "AZ-LOGS-AUTH", "AZ-EVENTGRID-AUTH"}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, id := range checkIDs {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: id}, Status: st})
+		}
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	for _, tc := range []struct {
+		id, problem, fix, target, wantID, wantSev string
+	}{
+		{"AZ-BACKUP-IMMUTABLE", "Recovery Services vaults do not lock backup immutability", "Lock immutability.", "rsv-01", "AP-CLOUD-AZURE-BACKUP-IMMUTABLE", "critical"},
+		{"AZ-BACKUPVAULT-IMMUTABLE", "Backup vaults do not lock backup immutability", "Lock immutability.", "bv-01", "AP-CLOUD-AZURE-BACKUP-IMMUTABLE", "critical"},
+		{"AZ-SQLMI-ENTRA", "SQL Managed Instances allow SQL password authentication", "Enable Entra-only auth.", "sqlmi-01", "AP-CLOUD-AZURE-SQLMI-ENTRA", "high"},
+		{"AZ-VM-TRUSTED-LAUNCH", "Virtual machines do not use Trusted Launch", "Enable Trusted Launch.", "vm-01", "AP-CLOUD-AZURE-VM-UNTRUSTED", "high"},
+		{"AZ-LOGS-AUTH", "Log Analytics workspaces allow local key authentication", "Disable local auth.", "law-01", "AP-CLOUD-AZURE-LOGS-AUTH", "high"},
+		{"AZ-EVENTGRID-AUTH", "Event Grid resources allow shared access keys", "Disable local keys.", "egt-01", "AP-CLOUD-AZURE-EVENTGRID-AUTH", "high"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != tc.wantSev || p.EntryVector != "cloud_identity" {
+				t.Fatalf("%s: got sev=%s entry=%s, want %s/cloud_identity", tc.id, p.Severity, p.EntryVector, tc.wantSev)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", tc.id, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", tc.id, sim.After.TotalPaths)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+
+	// Combined Recovery Services + Backup vault immutability requires both fixes in NeedsAll.
+	combined := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure",
+		failFinding("AZ-BACKUP-IMMUTABLE", "Recovery Services vaults do not lock backup immutability", "Lock immutability on RSV.", "rsv-01"),
+		failFinding("AZ-BACKUPVAULT-IMMUTABLE", "Backup vaults do not lock backup immutability", "Lock immutability on BV.", "bv-01"),
+	)}})
+	cp := findPath(t, combined, "AP-CLOUD-AZURE-BACKUP-IMMUTABLE")
+	if len(cp.BreakTheChain) != 2 || cp.BreakTheChain[0].Breaks || cp.BreakTheChain[1].Breaks {
+		t.Fatalf("expected neither single fix to close combined backup immutability path, got %+v", cp.BreakTheChain)
+	}
+	id0, id1 := cp.BreakTheChain[0].ID, cp.BreakTheChain[1].ID
+	if !slices.Contains(cp.NeedsAll, id0) || !slices.Contains(cp.NeedsAll, id1) {
+		t.Fatalf("expected NeedsAll to contain %q and %q, got %v", id0, id1, cp.NeedsAll)
+	}
+	if simOne := Simulate(combined, []string{id0}); simOne.After.TotalPaths != 1 {
+		t.Fatalf("fixing one should leave path open, got %d", simOne.After.TotalPaths)
+	}
+	if simBoth := Simulate(combined, []string{id0, id1}); simBoth.After.TotalPaths != 0 {
+		t.Fatalf("fixing both should close path, got %d", simBoth.After.TotalPaths)
+	}
+	assertCloudPathInvariants(t, combined)
+}
+
 func TestAzureWebCORSAndAIOutboundAttackPaths(t *testing.T) {
 	checkIDs := []string{"AZ-WEB-CORS", "AZ-AI-OUTBOUND"}
 	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
