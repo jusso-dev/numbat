@@ -1957,3 +1957,47 @@ func TestAzureDefenderSettingsAndActivityLogAlerts(t *testing.T) {
 		}
 	})
 }
+
+func TestAzureStorageKeyRotationInfraEncryptionAndSQLOutbound(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.storage/storageaccounts"] = strings.Join([]string{
+		`{"name":"st-nokeys","group":"rg1","subscription":"s1","keys":false,"infraEncryption":true}`,
+		`{"name":"st-90d","group":"rg1","subscription":"s1","keys":true,"keyExpirationDays":90,"infraEncryption":false}`,
+		`{"name":"st-91d","group":"rg1","subscription":"s1","keys":true,"keyExpirationDays":91}`,
+		`{"name":"st-unset","group":"rg1","subscription":"s1","keys":true}`,
+		`{"name":"st-zero","group":"rg1","subscription":"s1","keys":true,"keyExpirationDays":0}`,
+	}, ",")
+	f.rows["microsoft.sql/servers"] = strings.Join([]string{
+		`{"name":"sql-on","group":"rg1","subscription":"s1","restrictOutbound":"Enabled"}`,
+		`{"name":"sql-off","group":"rg1","subscription":"s1","restrictOutbound":"Disabled"}`,
+		`{"name":"sql-empty","group":"rg1","subscription":"s1"}`,
+		`{"name":"sql-weird","group":"rg1","subscription":"s1","restrictOutbound":"Custom"}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, storageKeyRotation.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", storageKeyRotation.ID, got)
+	}
+	if got := result(t, snap, storageInfraEncryption.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "st-90d" || got.UnsureTotal != 3 {
+		t.Errorf("%s: unexpected finding %+v", storageInfraEncryption.ID, got)
+	}
+	if got := result(t, snap, sqlOutbound.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "sql-off" || got.UnsureTotal != 2 {
+		t.Errorf("%s: unexpected finding %+v", sqlOutbound.ID, got)
+	}
+
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.storage/storageaccounts"] = http.StatusForbidden
+	fFail.fails["microsoft.sql/servers"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{storageKeyRotation.ID, storageInfraEncryption.ID, sqlOutbound.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}

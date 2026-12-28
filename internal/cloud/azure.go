@@ -22,7 +22,7 @@ const thisResource = "id, name, group = resourceGroup, subscription = subscripti
 
 var azureAreas = []azureArea{
 	{"storage accounts", "resources | where type =~ 'microsoft.storage/storageaccounts' | project " + thisResource +
-		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, crossTenant = properties.allowCrossTenantReplication, oauthDefault = properties.defaultToOAuthAuthentication, hnsEnabled = properties.isHnsEnabled, sftpEnabled = properties.isSftpEnabled, localUserEnabled = properties.isLocalUserEnabled, sasPeriod = tostring(properties.sasPolicy.sasExpirationPeriod), sasAction = tostring(properties.sasPolicy.expirationAction), tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, crossTenant = properties.allowCrossTenantReplication, oauthDefault = properties.defaultToOAuthAuthentication, hnsEnabled = properties.isHnsEnabled, sftpEnabled = properties.isSftpEnabled, localUserEnabled = properties.isLocalUserEnabled, sasPeriod = tostring(properties.sasPolicy.sasExpirationPeriod), sasAction = tostring(properties.sasPolicy.expirationAction), keyExpirationDays = toint(properties.keyPolicy.keyExpirationPeriodInDays), infraEncryption = properties.encryption.requireInfrastructureEncryption, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"virtual machines", "resources | where type =~ 'microsoft.compute/virtualmachines' | project " + thisResource +
 		", hostEncryption = properties.securityProfile.encryptionAtHost, securityType = tostring(properties.securityProfile.securityType), secureBoot = properties.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.securityProfile.uefiSettings.vTpmEnabled, osType = tostring(properties.storageProfile.osDisk.osType), hasLinuxConfig = isnotnull(properties.osProfile.linuxConfiguration), disablePasswordAuth = properties.osProfile.linuxConfiguration.disablePasswordAuthentication"},
 	{"virtual machine scale sets", "resources | where type =~ 'microsoft.compute/virtualmachinescalesets' | project " + thisResource +
@@ -53,7 +53,7 @@ var azureAreas = []azureArea{
 	{"Backup vaults", "resources | where type =~ 'microsoft.dataprotection/backupvaults' | project " + thisResource +
 		", softDeleteState = tostring(properties.securitySettings.softDeleteSettings.state), immutabilityState = tostring(properties.securitySettings.immutabilitySettings.state)"},
 	{"SQL servers", "resources | where type =~ 'microsoft.sql/servers' | project " + thisResource +
-		", network = tostring(properties.publicNetworkAccess), entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
+		", network = tostring(properties.publicNetworkAccess), entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion), restrictOutbound = tostring(properties.restrictOutboundNetworkAccess)"},
 	{"SQL firewall rules", "resources | where type =~ 'microsoft.sql/servers/firewallrules' | project " + thisResource +
 		", startIp = tostring(properties.startIpAddress), endIp = tostring(properties.endIpAddress)"},
 	{"SQL Managed Instances", "resources | where type =~ 'microsoft.sql/managedinstances' | project " + thisResource +
@@ -165,6 +165,9 @@ type azureRow struct {
 	LocalUserEnabled    *bool                        `json:"localUserEnabled"`
 	SASPeriod           string                       `json:"sasPeriod"`
 	SASAction           string                       `json:"sasAction"`
+	KeyExpirationDays   *int                         `json:"keyExpirationDays"`
+	InfraEncryption     *bool                        `json:"infraEncryption"`
+	RestrictOutbound    string                       `json:"restrictOutbound"`
 	BackupRetentionDays *int                         `json:"backupRetentionDays"`
 	GeoRedundantBackup  string                       `json:"geoRedundantBackup"`
 	ExportPolicy        string                       `json:"exportPolicy"`
@@ -715,6 +718,24 @@ func (d *azureData) findings() []Finding {
 			}
 			return unsure, d.at(r, "Unrecognised SAS expiration action: "+action)
 		}),
+		storage(storageKeyRotation, func(r azureRow) (verdict, Resource) {
+			if r.Keys != nil && !*r.Keys {
+				return good, Resource{}
+			}
+			if r.KeyExpirationDays == nil {
+				return wrong, d.at(r, "No key rotation reminder configured")
+			}
+			if *r.KeyExpirationDays <= 0 {
+				return unsure, d.at(r, "Unrecognised key expiration period")
+			}
+			if *r.KeyExpirationDays > 90 {
+				return wrong, d.at(r, fmt.Sprintf("Key rotation reminder is %s (maximum 90 days)", count(*r.KeyExpirationDays, "day", "days")))
+			}
+			return good, Resource{}
+		}),
+		storage(storageInfraEncryption, func(r azureRow) (verdict, Resource) {
+			return d.must(r.InfraEncryption, true, unsure, r, "Infrastructure encryption is off")
+		}),
 		look(diskPublic, "managed disk", "managed disks", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.NetPolicy, []string{"DenyAll", "AllowPrivate"}, []string{"AllowAll"}, r)
 		}),
@@ -756,6 +777,9 @@ func (d *azureData) findings() []Finding {
 		look(sqlEntra, "SQL server", "SQL servers", func(r azureRow) (verdict, Resource) { return d.must(r.Entra, true, wrong, r, "") }),
 		look(sqlTLS, "SQL server", "SQL servers", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.TLS, []string{"1.2", "1.3"}, []string{"1.0", "1.1", "None"}, r)
+		}),
+		look(sqlOutbound, "SQL server", "SQL servers", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.RestrictOutbound, []string{"Enabled"}, []string{"Disabled"}, r)
 		}),
 		look(sqlMINetwork, "SQL Managed Instance", "SQL Managed Instances", func(r azureRow) (verdict, Resource) {
 			return d.must(r.PublicDataEndpoint, false, unsure, r, "Public data endpoint is enabled")

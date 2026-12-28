@@ -376,6 +376,25 @@ SigninLogs
 | summarize SignIns=count(), DistinctIPs=dcount(IPAddress), Apps=make_set(AppDisplayName, 10) by UserPrincipalName, Location, RiskLevelDuringSignIn
 | order by SignIns desc`
 
+	q28 := `// Numbat: Azure security policy, NSG, Defender and SQL firewall changes
+// Looks for control-plane write or delete actions on Azure policy assignments, network security groups, Defender settings and SQL firewall rules over the last 14 days.
+let CriticalOps = dynamic([
+  "Microsoft.Authorization/policyAssignments/write",
+  "Microsoft.Authorization/policyAssignments/delete",
+  "Microsoft.Network/networkSecurityGroups/write",
+  "Microsoft.Network/networkSecurityGroups/delete",
+  "Microsoft.Security/securitySolutions/write",
+  "Microsoft.Security/securitySolutions/delete",
+  "Microsoft.Security/settings/write",
+  "Microsoft.Sql/servers/firewallRules/write",
+  "Microsoft.Sql/servers/firewallRules/delete"
+]);
+AzureActivity
+| where TimeGenerated > ago(14d)
+| where CategoryValue =~ "Administrative" and OperationNameValue in~ (CriticalOps)
+| summarize Events=count(), DistinctIPs=dcount(CallerIpAddress), Statuses=make_set(ActivityStatusValue, 5) by Caller, OperationNameValue, SubscriptionId, ResourceGroup
+| order by Events desc`
+
 	return []KQLHuntingQuery{
 		{
 			ID:          "KQL-DEFENDER-KEV",
@@ -565,6 +584,13 @@ SigninLogs
 			Target:      "Microsoft Sentinel",
 			Description: "Successful Windows and macOS sign-ins where the device did not report as compliant over the last 14 days.",
 			KQL:         q27,
+		},
+		{
+			ID:          "KQL-AZURE-ACTIVITY-TAMPER",
+			Title:       "Azure security policy, NSG, Defender and SQL firewall changes",
+			Target:      "Microsoft Sentinel",
+			Description: "Control-plane write or delete actions on Azure policy assignments, network security groups, Defender settings and SQL firewall rules over the last 14 days.",
+			KQL:         q28,
 		},
 	}, nil
 }

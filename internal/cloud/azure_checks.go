@@ -24,6 +24,12 @@ var (
 	storageSASPolicy = Check{ID: "AZ-STORAGE-SAS-POLICY", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts with shared keys enforce a SAS expiration policy", Problem: "Storage accounts allow long-lived or unrestricted SAS tokens",
 		Why: "Without a SAS expiration policy, leaked shared access signatures can grant access to storage data for months or years.",
 		Fix: "Disable shared key access, or configure a SAS expiration policy of 7 days or less under Configuration on the storage account.", Learn: "https://learn.microsoft.com/azure/storage/common/sas-expiration-policy"}
+	storageKeyRotation = Check{ID: "AZ-STORAGE-KEY-ROTATION", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts with shared keys set a key rotation reminder of 90 days or less", Problem: "Storage accounts with shared keys have no key rotation reminder or exceed 90 days",
+		Why: "Long-lived storage access keys widen the impact of a leaked key if shared key access remains enabled.",
+		Fix: "Disable shared key access, or configure a key rotation reminder period of 90 days or less under Configuration on the storage account.", Learn: "https://learn.microsoft.com/azure/storage/common/storage-account-keys-manage"}
+	storageInfraEncryption = Check{ID: "AZ-STORAGE-INFRA-ENCRYPTION", Service: Azure, Area: "Storage", Severity: "low", Title: "Storage accounts enable infrastructure double encryption", Problem: "Storage accounts do not enable infrastructure encryption",
+		Why: "Infrastructure encryption adds a second independent layer of encryption at the storage service infrastructure level for defence in depth.",
+		Fix: "Enable infrastructure encryption when creating new storage accounts (properties.encryption.requireInfrastructureEncryption = true).", Learn: "https://learn.microsoft.com/azure/storage/common/infrastructure-encryption-enable"}
 
 	diskPublic = Check{ID: "AZ-DISK-PUBLIC", Service: Azure, Area: "Compute", Severity: "high", Title: "Managed disks do not allow public network access", Problem: "Managed disks allow public network access",
 		Why: "Anyone who obtains a shared access link or sufficient disk permission can export a copy of the disk from anywhere on the internet.",
@@ -110,6 +116,9 @@ var (
 	sqlTLS = Check{ID: "AZ-SQL-TLS", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL servers require TLS 1.2 or newer", Problem: "SQL servers allow older TLS versions or no minimum",
 		Why: "Older versions of TLS have known weaknesses, and without a minimum version a client can downgrade the connection.",
 		Fix: "On the SQL server, under Networking, set Minimum TLS version to TLS 1.2 or TLS 1.3.", Learn: "https://learn.microsoft.com/azure/azure-sql/database/connectivity-settings"}
+	sqlOutbound = Check{ID: "AZ-SQL-OUTBOUND", Service: Azure, Area: "Databases", Severity: "medium", Title: "SQL servers restrict outbound network access", Problem: "SQL servers allow unrestricted outbound network access",
+		Why: "Unrestricted outbound network access lets a compromised database query or exfiltrate data to arbitrary external destinations.",
+		Fix: "On the SQL server, under Networking, enable outbound network restrictions and explicitly allow only approved FQDNs.", Learn: "https://learn.microsoft.com/azure/azure-sql/database/outbound-firewall-rule-overview"}
 	sqlMINetwork = Check{ID: "AZ-SQLMI-NETWORK", Service: Azure, Area: "Databases", Severity: "high", Title: "SQL Managed Instances disable public data endpoints", Problem: "SQL Managed Instances expose a public data endpoint",
 		Why: "A public data endpoint exposes managed database traffic directly to callers on the internet.",
 		Fix: "Disable publicDataEndpointEnabled on the SQL Managed Instance and connect clients through your virtual network or private endpoint.", Learn: "https://learn.microsoft.com/azure/azure-sql/managed-instance/public-endpoint-overview"}

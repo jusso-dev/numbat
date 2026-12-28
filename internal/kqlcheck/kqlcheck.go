@@ -15,6 +15,7 @@ var columns = map[string]string{
 	"AADServicePrincipalSignInLogs":            "TimeGenerated ServicePrincipalName AppId IPAddress ResourceDisplayName ResultType",
 	"AppServiceHTTPLogs":                       "TimeGenerated CIp CsMethod CsUriStem ScStatus CsHost",
 	"AuditLogs":                                "TimeGenerated OperationName InitiatedBy TargetResources Result",
+	"AzureActivity":                            "TimeGenerated OperationNameValue ActivityStatusValue Caller CallerIpAddress ResourceGroup SubscriptionId CategoryValue",
 	"AzureDiagnostics":                         "TimeGenerated Category ResourceType",
 	"DeviceEvents":                             "Timestamp DeviceId DeviceName ActionType FileName ProcessCommandLine AccountName RemoteUrl RemoteIP InitiatingProcessAccountName InitiatingProcessFileName InitiatingProcessCommandLine",
 	"DeviceInfo":                               "Timestamp DeviceId DeviceName OSPlatform OSVersion SensorHealthState",
