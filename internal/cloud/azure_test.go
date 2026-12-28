@@ -2048,3 +2048,58 @@ func TestAzureOSSDBFirewallAndACIPublic(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureDiskSnapshots(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.compute/snapshots"] = strings.Join([]string{
+		`{"name":"snap-good-deny","group":"rg1","subscription":"s1","netPolicy":"DenyAll","dataAccessAuthMode":"AzureActiveDirectory"}`,
+		`{"name":"snap-good-priv","group":"rg1","subscription":"s1","netPolicy":"AllowPrivate","dataAccessAuthMode":"AzureActiveDirectory"}`,
+		`{"name":"snap-bad","group":"rg1","subscription":"s1","netPolicy":"AllowAll","dataAccessAuthMode":"None"}`,
+		`{"name":"snap-unknown","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, snapshotPublic.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "snap-bad" || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", snapshotPublic.ID, got)
+	}
+	if got := result(t, snap, snapshotEntraAuth.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "snap-bad" || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", snapshotEntraAuth.ID, got)
+	}
+
+	fPass := newFakeAzure(t)
+	fPass.rows["microsoft.compute/snapshots"] = `{"name":"snap-hardened","group":"rg1","subscription":"s1","netPolicy":"DenyAll","dataAccessAuthMode":"AzureActiveDirectory"}`
+	snapPass, err := fPass.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{snapshotPublic.ID, snapshotEntraAuth.ID} {
+		if got := result(t, snapPass, id); got.Status != Pass {
+			t.Errorf("%s hardened: got %s, want pass", id, got.Status)
+		}
+	}
+
+	fEmpty := newFakeAzure(t)
+	snapEmpty, err := fEmpty.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{snapshotPublic.ID, snapshotEntraAuth.ID} {
+		if got := result(t, snapEmpty, id); got.Status != Nothing {
+			t.Errorf("%s empty: got %s, want nothing", id, got.Status)
+		}
+	}
+
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.compute/snapshots"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{snapshotPublic.ID, snapshotEntraAuth.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}

@@ -28,6 +28,7 @@ var azureAreas = []azureArea{
 	{"virtual machine scale sets", "resources | where type =~ 'microsoft.compute/virtualmachinescalesets' | project " + thisResource +
 		", hostEncryption = properties.virtualMachineProfile.securityProfile.encryptionAtHost, securityType = tostring(properties.virtualMachineProfile.securityProfile.securityType), secureBoot = properties.virtualMachineProfile.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.virtualMachineProfile.securityProfile.uefiSettings.vTpmEnabled, osType = tostring(properties.virtualMachineProfile.storageProfile.osDisk.osType), hasLinuxConfig = isnotnull(properties.virtualMachineProfile.osProfile.linuxConfiguration), disablePasswordAuth = properties.virtualMachineProfile.osProfile.linuxConfiguration.disablePasswordAuthentication"},
 	{"managed disks", "resources | where type =~ 'microsoft.compute/disks' | project " + thisResource + ", netPolicy = tostring(properties.networkAccessPolicy), dataAccessAuthMode = tostring(properties.dataAccessAuthMode)"},
+	{"disk snapshots", "resources | where type =~ 'microsoft.compute/snapshots' | project " + thisResource + ", netPolicy = tostring(properties.networkAccessPolicy), dataAccessAuthMode = tostring(properties.dataAccessAuthMode)"},
 	{"network security groups", "resources | where type =~ 'microsoft.network/networksecuritygroups' | project " + thisResource +
 		", rules = properties.securityRules, used = coalesce(array_length(properties.networkInterfaces), 0) + coalesce(array_length(properties.subnets), 0) > 0"},
 	{"network interfaces", "resources | where type =~ 'microsoft.network/networkinterfaces' | project " + thisResource +
@@ -758,6 +759,12 @@ func (d *azureData) findings() []Finding {
 			return d.oneOf(r.NetPolicy, []string{"DenyAll", "AllowPrivate"}, []string{"AllowAll"}, r)
 		}),
 		look(diskEntraAuth, "managed disk", "managed disks", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.DataAccessAuthMode, []string{"AzureActiveDirectory"}, []string{"None"}, r)
+		}),
+		look(snapshotPublic, "disk snapshot", "disk snapshots", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.NetPolicy, []string{"DenyAll", "AllowPrivate"}, []string{"AllowAll"}, r)
+		}),
+		look(snapshotEntraAuth, "disk snapshot", "disk snapshots", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.DataAccessAuthMode, []string{"AzureActiveDirectory"}, []string{"None"}, r)
 		}),
 		look(vmEncryptionAtHost, "virtual machine", "virtual machines", func(r azureRow) (verdict, Resource) {

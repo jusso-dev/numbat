@@ -891,6 +891,106 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-SNAPSHOT-PUBLIC"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "disk snapshot", "disk snapshots")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure disk snapshot allows public network access", "Azure disk snapshots allow public network access")
+		entryID := "entry:cloud:azure-snapshot-public"
+		vulnID := "vuln:cloud:az-snapshot-public"
+		crownID := "crown:cloud:azure-snapshots"
+		step := "Public network access is turned on for one or more Azure disk snapshots."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Public network access is turned on for %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Public network access is turned on for %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SNAPSHOT-PUBLIC",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Virtual machine snapshots in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Public network access is allowed on %s.", names), svc),
+			BusinessRisk:    "Anyone with a shared access link or snapshot export permission can download a full disk copy from anywhere on the internet.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Collection"},
+			MITRETechniques: []string{"T1595", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Public snapshot access", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Public network access on snapshot", Sublabel: cloudNames(f, 2, "snapshot", "snapshots"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Virtual machine snapshots in Azure", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Reach snapshot export endpoint over the internet", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Export disk snapshot offline", Evidence: fmt.Sprintf("Public access enabled on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"Anyone who obtains a shared access link or export permission can reach the snapshot directly from the internet.",
+				"They download a full copy of the snapshot to inspect files, credentials and internal configuration offline.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Turn off public network access on Azure disk snapshots", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.Compute/snapshots/beginGetAccess\", \"Microsoft.Compute/snapshots/write\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-SNAPSHOT-ENTRA-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "disk snapshot", "disk snapshots")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure disk snapshot does not require Entra ID sign-in for downloads", "Azure disk snapshots do not require Entra ID sign-in for downloads")
+		entryID := "entry:cloud:azure-snapshot-auth"
+		vulnID := "vuln:cloud:az-snapshot-auth"
+		crownID := "crown:cloud:azure-snapshots-auth"
+		step := "One or more Azure disk snapshots allow shared access signature exports and downloads without Entra ID authorisation."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Entra ID authorisation is not required for exports and downloads on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Entra ID authorisation is not required for exports and downloads on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SNAPSHOT-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Virtual machine snapshots and stored files in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Exports and downloads on %s do not require Entra ID authorisation.", names), svc),
+			BusinessRisk:    "Anyone holding a leaked snapshot shared access link can download a full disk image without signing in to Entra ID.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked snapshot access link", Sublabel: "No Entra ID check", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Entra ID snapshot auth disabled", Sublabel: cloudNames(f, 2, "snapshot", "snapshots"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Virtual machine snapshots and stored files in Azure", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Use a shared access link without Entra ID", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Download a copy of the snapshot", Evidence: fmt.Sprintf("Entra ID authorisation not required on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"An attacker obtains a shared access link for the snapshot from logs, scripts or a compromised operator session.",
+				"Because Entra ID sign-in is not enforced, they download a full snapshot copy to read stored files and credentials offline.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Require Entra ID authorisation on Azure disk snapshots", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Compute/snapshots/beginGetAccess\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	if f, ok := failed["AZ-DISK-ENTRA-AUTH"]; ok {
 		n := cloudCount(f)
 		names := cloudNames(f, 3, "managed disk", "managed disks")
@@ -938,6 +1038,106 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 				cloudAction(cloud.Azure, f, "Require Entra ID authorisation on Azure managed disks", "cloud_config", "E8-P5 / ISM-1508"),
 			},
 			DefenderKQL: "AzureDiagnostics\n| where TimeGenerated > ago(7d)\n| where ResourceType =~ \"DISKS\"\n| extend Disk = tostring(column_ifexists(\"Resource\", \"\")), Action = tostring(column_ifexists(\"OperationName\", \"\")), Result = tostring(column_ifexists(\"ResultType\", \"\")), Caller = tostring(column_ifexists(\"callerIpAddress_s\", \"\"))\n| summarize Calls=count(), Callers=dcount(Caller) by Disk, Action, Result",
+		})
+	}
+
+	if f, ok := failed["AZ-SNAPSHOT-PUBLIC"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "disk snapshot", "disk snapshots")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure disk snapshot allows public network access", "Azure disk snapshots allow public network access")
+		entryID := "entry:cloud:azure-snapshot-public"
+		vulnID := "vuln:cloud:az-snapshot-public"
+		crownID := "crown:cloud:azure-snapshots"
+		step := "Public network access is turned on for one or more Azure disk snapshots."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Public network access is turned on for %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Public network access is turned on for %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SNAPSHOT-PUBLIC",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "internet",
+			CrownJewel:      "Virtual machine snapshots in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Public network access is allowed on %s.", names), svc),
+			BusinessRisk:    "Anyone with a shared access link or snapshot export permission can download a full disk copy from anywhere on the internet.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Reconnaissance", "Collection"},
+			MITRETechniques: []string{"T1595", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "The internet", Sublabel: "Public snapshot access", Severity: sev},
+				{ID: vulnID, Type: NodeNetwork, Label: "Public network access on snapshot", Sublabel: cloudNames(f, 2, "snapshot", "snapshots"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Virtual machine snapshots in Azure", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1595", Label: "Reach snapshot export endpoint over the internet", Evidence: f.Found, Exploitability: 0.80},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Export disk snapshot offline", Evidence: fmt.Sprintf("Public access enabled on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"Anyone who obtains a shared access link or export permission can reach the snapshot directly from the internet.",
+				"They download a full copy of the snapshot to inspect files, credentials and internal configuration offline.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Turn off public network access on Azure disk snapshots", "cloud_config", "ISM-1420"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.Compute/snapshots/beginGetAccess\", \"Microsoft.Compute/snapshots/write\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-SNAPSHOT-ENTRA-AUTH"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "disk snapshot", "disk snapshots")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure disk snapshot does not require Entra ID sign-in for downloads", "Azure disk snapshots do not require Entra ID sign-in for downloads")
+		entryID := "entry:cloud:azure-snapshot-auth"
+		vulnID := "vuln:cloud:az-snapshot-auth"
+		crownID := "crown:cloud:azure-snapshots-auth"
+		step := "One or more Azure disk snapshots allow shared access signature exports and downloads without Entra ID authorisation."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Entra ID authorisation is not required for exports and downloads on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Entra ID authorisation is not required for exports and downloads on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SNAPSHOT-AUTH",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Virtual machine snapshots and stored files in Azure",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Exports and downloads on %s do not require Entra ID authorisation.", names), svc),
+			BusinessRisk:    "Anyone holding a leaked snapshot shared access link can download a full disk image without signing in to Entra ID.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1552", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A leaked snapshot access link", Sublabel: "No Entra ID check", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Entra ID snapshot auth disabled", Sublabel: cloudNames(f, 2, "snapshot", "snapshots"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Virtual machine snapshots and stored files in Azure", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1552", Label: "Use a shared access link without Entra ID", Evidence: f.Found, Exploitability: 0.78},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Download a copy of the snapshot", Evidence: fmt.Sprintf("Entra ID authorisation not required on %s", names), Exploitability: 0.76},
+			},
+			Steps: []string{
+				step,
+				"An attacker obtains a shared access link for the snapshot from logs, scripts or a compromised operator session.",
+				"Because Entra ID sign-in is not enforced, they download a full snapshot copy to read stored files and credentials offline.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Require Entra ID authorisation on Azure disk snapshots", "cloud_config", "E8-P5 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.Compute/snapshots/beginGetAccess\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
 		})
 	}
 

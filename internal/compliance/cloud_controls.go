@@ -430,9 +430,9 @@ func checkCloudServiceFindings(f *facts, serviceID, serviceLabel string, ids []s
 
 func azurePerimeterAndPublicData(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-APPGW-WAF", "AZ-FRONTDOOR-WAF", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC", "AZ-WEB-REMOTE-DEBUG", "AZ-SQL-FIREWALL", "AZ-SQL-OUTBOUND", "AZ-LOGICAPP-TRIGGERS", "AZ-OSSDB-FIREWALL", "AZ-ACI-PUBLIC"},
+		[]string{"AZ-NETWORK-REMOTE", "AZ-NETWORK-DATABASE", "AZ-NETWORK-NO-NSG", "AZ-APPGW-WAF", "AZ-FRONTDOOR-WAF", "AZ-STORAGE-PUBLIC", "AZ-REGISTRY-ANONYMOUS", "AZ-AKS-API-ACCESS", "AZ-DISK-PUBLIC", "AZ-SNAPSHOT-PUBLIC", "AZ-WEB-REMOTE-DEBUG", "AZ-SQL-FIREWALL", "AZ-SQL-OUTBOUND", "AZ-LOGICAPP-TRIGGERS", "AZ-OSSDB-FIREWALL", "AZ-ACI-PUBLIC"},
 		"Azure perimeter and public data",
-		"Azure: no open remote access or database rules, broad SQL, PostgreSQL or MySQL firewall rules, unrestricted SQL outbound access, unrestricted Logic App HTTP triggers, unprotected public interfaces, Application Gateways or Front Door WAF policies without blocking WAF rules, anonymous storage access, anonymous container registry pulls, open AKS API servers, public Container Instances, public managed disks or web apps with remote debugging were found.",
+		"Azure: no open remote access or database rules, broad SQL, PostgreSQL or MySQL firewall rules, unrestricted SQL outbound access, unrestricted Logic App HTTP triggers, unprotected public interfaces, Application Gateways or Front Door WAF policies without blocking WAF rules, anonymous storage access, anonymous container registry pulls, open AKS API servers, public Container Instances, public managed disks, public disk snapshots or web apps with remote debugging were found.",
 	)
 }
 
@@ -478,9 +478,9 @@ func azureSubscriptionAccess(f *facts) assessment {
 
 func azureComputeAndAKSHardening(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-VM-SSH-PASSWORD", "AZ-VMSS-SSH-PASSWORD", "AZ-DISK-ENTRA-AUTH", "AZ-AKS-RBAC", "AZ-AKS-AZURE-RBAC", "AZ-AKS-LOCAL-ACCOUNTS", "AZ-AKS-NET-POLICY", "AZ-AKS-AZURE-POLICY"},
+		[]string{"AZ-VM-SSH-PASSWORD", "AZ-VMSS-SSH-PASSWORD", "AZ-DISK-ENTRA-AUTH", "AZ-SNAPSHOT-ENTRA-AUTH", "AZ-AKS-RBAC", "AZ-AKS-AZURE-RBAC", "AZ-AKS-LOCAL-ACCOUNTS", "AZ-AKS-NET-POLICY", "AZ-AKS-AZURE-POLICY"},
 		"Azure compute and AKS hardening",
-		"Azure: Linux virtual machines and scale sets disable SSH password authentication, managed disks require Entra ID authorisation, and AKS clusters enable RBAC, Azure RBAC, network policies and the Azure Policy add-on while disabling local admin accounts.",
+		"Azure: Linux virtual machines and scale sets disable SSH password authentication, managed disks and disk snapshots require Entra ID authorisation, and AKS clusters enable RBAC, Azure RBAC, network policies and the Azure Policy add-on while disabling local admin accounts.",
 	)
 }
 

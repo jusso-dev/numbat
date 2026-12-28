@@ -32,6 +32,9 @@ func sampleAzure(now time.Time) *Snapshot {
 				{Name: "vm-portal-01-osdisk", Group: "rg-web", Subscription: prod, NetPolicy: "DenyAll", DataAccessAuthMode: "AzureActiveDirectory"},
 				{Name: "vm-portal-01-datadisk", Group: "rg-web", Subscription: prod, NetPolicy: "AllowPrivate", DataAccessAuthMode: "AzureActiveDirectory"},
 			},
+			"disk snapshots": {
+				{Name: "snap-portal-01-prepatch", Group: "rg-web", Subscription: prod, NetPolicy: "DenyAll", DataAccessAuthMode: "AzureActiveDirectory"},
+			},
 			"network security groups": {
 				{Name: "nsg-web", Group: "rg-web", Subscription: prod, Used: yes(true), Rules: []azureRule{rule("allow-https", "Allow", "Internet", "443", 100)}},
 				{Name: "nsg-dev-vm", Group: "rg-dev", Subscription: dev, Used: yes(true), Rules: []azureRule{rule("temp-rdp", "Allow", "*", "3389", 100), rule("sql-from-home", "Allow", "0.0.0.0/0", "1433", 110)}},
