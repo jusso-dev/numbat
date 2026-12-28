@@ -495,9 +495,9 @@ func cloudEncryptionInTransit(f *facts) assessment {
 
 func azureBackupProtection(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-BACKUP-SOFTDELETE", "AZ-BACKUP-IMMUTABLE", "AZ-BACKUPVAULT-SOFTDELETE", "AZ-BACKUPVAULT-IMMUTABLE", "AZ-PGMYSQL-BACKUP", "AZ-OSSDB-GEO-BACKUP"},
+		[]string{"AZ-BACKUP-SOFTDELETE", "AZ-BACKUP-IMMUTABLE", "AZ-BACKUPVAULT-SOFTDELETE", "AZ-BACKUPVAULT-IMMUTABLE", "AZ-PGMYSQL-BACKUP", "AZ-OSSDB-GEO-BACKUP", "AZ-COSMOS-CONTINUOUS-BACKUP"},
 		"Azure backup protection",
-		"Azure: Recovery Services vaults and Backup vaults keep soft delete turned on and enable backup immutability, and PostgreSQL and MySQL flexible servers retain backups for at least 14 days with geo-redundant backups enabled.",
+		"Azure: Recovery Services vaults and Backup vaults keep soft delete turned on and enable backup immutability, PostgreSQL and MySQL flexible servers retain backups for at least 14 days with geo-redundant backups enabled, and Cosmos DB accounts enable continuous point-in-time backup.",
 	)
 }
 
@@ -527,9 +527,9 @@ func azureSubscriptionAccess(f *facts) assessment {
 
 func azureComputeAndAKSHardening(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-VM-SSH-PASSWORD", "AZ-VMSS-SSH-PASSWORD", "AZ-VM-PATCH-MODE", "AZ-VMSS-AUTO-UPGRADE", "AZ-DISK-ENTRA-AUTH", "AZ-SNAPSHOT-ENTRA-AUTH", "AZ-AKS-RBAC", "AZ-AKS-AZURE-RBAC", "AZ-AKS-LOCAL-ACCOUNTS", "AZ-AKS-RUN-COMMAND", "AZ-AKS-NET-POLICY", "AZ-AKS-AZURE-POLICY"},
+		[]string{"AZ-VM-SSH-PASSWORD", "AZ-VMSS-SSH-PASSWORD", "AZ-VM-PATCH-MODE", "AZ-VMSS-AUTO-UPGRADE", "AZ-DISK-ENTRA-AUTH", "AZ-SNAPSHOT-ENTRA-AUTH", "AZ-AKS-RBAC", "AZ-AKS-AZURE-RBAC", "AZ-AKS-LOCAL-ACCOUNTS", "AZ-AKS-RUN-COMMAND", "AZ-AKS-NODE-OS-UPGRADE", "AZ-AKS-NET-POLICY", "AZ-AKS-AZURE-POLICY"},
 		"Azure compute and AKS hardening",
-		"Azure: Linux virtual machines and scale sets disable SSH password authentication, Windows virtual machines enable automatic OS patching, virtual machine scale sets enable automatic OS image upgrades, managed disks and disk snapshots require Entra ID authorisation, and AKS clusters enable RBAC, Azure RBAC, network policies and the Azure Policy add-on while disabling local admin accounts and API server Run Command.",
+		"Azure: Linux virtual machines and scale sets disable SSH password authentication, Windows virtual machines enable automatic OS patching, virtual machine scale sets enable automatic OS image upgrades, managed disks and disk snapshots require Entra ID authorisation, and AKS clusters enable RBAC, Azure RBAC, managed node OS security upgrades, network policies and the Azure Policy add-on while disabling local admin accounts and API server Run Command.",
 	)
 }
 

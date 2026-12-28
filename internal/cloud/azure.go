@@ -66,7 +66,7 @@ var azureAreas = []azureArea{
 	{"Container Instances", "resources | where type =~ 'microsoft.containerinstance/containergroups' | project " + thisResource +
 		", ipAddressType = tostring(properties.ipAddress.type), hasIPAddress = isnotnull(properties.ipAddress)"},
 	{"Cosmos DB accounts", "resources | where type =~ 'microsoft.documentdb/databaseaccounts' | project " + thisResource +
-		", network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minimalTlsVersion), disableMetaWrite = properties.disableKeyBasedMetadataWriteAccess"},
+		", network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableLocalAuth, tls = tostring(properties.minimalTlsVersion), disableMetaWrite = properties.disableKeyBasedMetadataWriteAccess, backupPolicyType = tostring(properties.backupPolicy.type)"},
 	{"Redis caches", "resources | where type =~ 'microsoft.cache/redis' | project " + thisResource +
 		", nonSSL = properties.enableNonSslPort, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), disableLocalAuth = properties.disableAccessKeyAuthentication"},
 	{"Redis Enterprise clusters", "resources | where type =~ 'microsoft.cache/redisenterprise' | project " + thisResource +
@@ -84,7 +84,7 @@ var azureAreas = []azureArea{
 	{"container registries", "resources | where type =~ 'microsoft.containerregistry/registries' | project " + thisResource +
 		", anonymous = properties.anonymousPullEnabled, admin = properties.adminUserEnabled, network = tostring(properties.publicNetworkAccess), exportPolicy = tostring(properties.policies.exportPolicy.status)"},
 	{"AKS clusters", "resources | where type =~ 'microsoft.containerservice/managedclusters' | project " + thisResource +
-		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges, disableRunCommand = properties.apiServerAccessProfile.disableRunCommand, agentPools = properties.agentPoolProfiles, hasAgentPools = isnotnull(properties.agentPoolProfiles), netPolicy = tostring(properties.networkProfile.networkPolicy), azurePolicy = properties.addonProfiles.azurepolicy.enabled, httpRouting = properties.addonProfiles.httpApplicationRouting.enabled, hasAddonProfiles = isnotnull(properties.addonProfiles), aadManaged = properties.aadProfile.managed, azureRBAC = properties.aadProfile.enableAzureRBAC, upgradeChannel = tostring(properties.autoUpgradeProfile.upgradeChannel), oidcEnabled = properties.oidcIssuerProfile.enabled, workloadIdentity = properties.securityProfile.workloadIdentity.enabled, defenderSensor = properties.securityProfile.defender.securityMonitoring.enabled"},
+		", rbac = properties.enableRBAC, disableLocalAuth = properties.disableLocalAccounts, privateCluster = properties.apiServerAccessProfile.enablePrivateCluster, authRanges = properties.apiServerAccessProfile.authorizedIPRanges, disableRunCommand = properties.apiServerAccessProfile.disableRunCommand, agentPools = properties.agentPoolProfiles, hasAgentPools = isnotnull(properties.agentPoolProfiles), netPolicy = tostring(properties.networkProfile.networkPolicy), azurePolicy = properties.addonProfiles.azurepolicy.enabled, httpRouting = properties.addonProfiles.httpApplicationRouting.enabled, hasAddonProfiles = isnotnull(properties.addonProfiles), aadManaged = properties.aadProfile.managed, azureRBAC = properties.aadProfile.enableAzureRBAC, upgradeChannel = tostring(properties.autoUpgradeProfile.upgradeChannel), nodeOSUpgrade = tostring(properties.autoUpgradeProfile.nodeOSUpgradeChannel), imageCleaner = properties.securityProfile.imageCleaner.enabled, oidcEnabled = properties.oidcIssuerProfile.enabled, workloadIdentity = properties.securityProfile.workloadIdentity.enabled, defenderSensor = properties.securityProfile.defender.securityMonitoring.enabled"},
 	{"Container Apps", "resources | where type =~ 'microsoft.app/containerapps' | project " + thisResource +
 		", hasIngress = isnotnull(properties.configuration.ingress), allowInsecure = properties.configuration.ingress.allowInsecure"},
 	{"Container Apps environments", "resources | where type =~ 'microsoft.app/managedenvironments' | project " + thisResource +
@@ -199,6 +199,9 @@ type azureRow struct {
 	AADManaged           *bool                        `json:"aadManaged"`
 	AzureRBAC            *bool                        `json:"azureRBAC"`
 	UpgradeChannel       string                       `json:"upgradeChannel"`
+	NodeOSUpgrade        string                       `json:"nodeOSUpgrade"`
+	ImageCleaner         *bool                        `json:"imageCleaner"`
+	BackupPolicyType     string                       `json:"backupPolicyType"`
 	OIDCEnabled          *bool                        `json:"oidcEnabled"`
 	WorkloadIdentity     *bool                        `json:"workloadIdentity"`
 	DefenderSensor       *bool                        `json:"defenderSensor"`
@@ -909,6 +912,9 @@ func (d *azureData) findings() []Finding {
 		look(cosmosMetadataWrite, "Cosmos DB account", "Cosmos DB accounts", func(r azureRow) (verdict, Resource) {
 			return d.must(r.DisableMetaWrite, true, unsure, r, "Key-based metadata write access is allowed")
 		}),
+		look(cosmosContinuousBackup, "Cosmos DB account", "Cosmos DB accounts", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.BackupPolicyType, []string{"Continuous"}, []string{"Periodic"}, r)
+		}),
 		look(redisSSL, "Redis cache", "Redis caches", func(r azureRow) (verdict, Resource) {
 			return d.must(r.NonSSL, false, unsure, r, "Unencrypted port 6379 is open")
 		}),
@@ -1002,6 +1008,12 @@ func (d *azureData) findings() []Finding {
 		}),
 		look(aksAutoUpgrade, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
 			return d.oneOf(r.UpgradeChannel, []string{"patch", "stable", "rapid", "node-image"}, []string{"none"}, r)
+		}),
+		look(aksNodeOSUpgrade, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			return d.oneOf(r.NodeOSUpgrade, []string{"NodeImage", "SecurityPatch"}, []string{"None", "Unmanaged"}, r)
+		}),
+		look(aksImageCleaner, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
+			return d.must(r.ImageCleaner, true, unsure, r, "AKS Image Cleaner is disabled")
 		}),
 		look(aksWorkloadIdentity, "AKS cluster", "AKS clusters", func(r azureRow) (verdict, Resource) {
 			if (r.OIDCEnabled != nil && !*r.OIDCEnabled) || (r.WorkloadIdentity != nil && !*r.WorkloadIdentity) {

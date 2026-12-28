@@ -1759,6 +1759,56 @@ func TestAzureDatabaseEntraAndVaultRBACAttackPaths(t *testing.T) {
 	assertCloudPathInvariants(t, emptyRes)
 }
 
+func TestAzureAKSNodeOSImageCleanerAndCosmosBackupAttackPaths(t *testing.T) {
+	cases := []struct {
+		id, problem, fix, target, wantID string
+	}{
+		{"AZ-AKS-NODE-OS-UPGRADE", "AKS clusters leave node OS upgrades disabled or unmanaged", "Set nodeOSUpgradeChannel.", "aks-oldos-01", "AP-CLOUD-AZURE-AKS-NODE-OS-UPGRADE"},
+		{"AZ-AKS-IMAGE-CLEANER", "AKS clusters do not remove stale unused container images from nodes", "Enable Image Cleaner.", "aks-staleimg-01", "AP-CLOUD-AZURE-AKS-IMAGE-CLEANER"},
+		{"AZ-COSMOS-CONTINUOUS-BACKUP", "Cosmos DB accounts use periodic backups instead of continuous point-in-time backup", "Enable Continuous backup.", "cosmos-periodic-01", "AP-CLOUD-AZURE-COSMOS-BACKUP"},
+	}
+	for _, st := range []string{cloud.Pass, cloud.NotKnown, cloud.Nothing} {
+		var findings []cloud.Finding
+		for _, tc := range cases {
+			findings = append(findings, cloud.Finding{Check: cloud.Check{ID: tc.id}, Status: st})
+		}
+		res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", findings...)}})
+		if len(res.Paths) != 0 {
+			t.Fatalf("status %s emitted %d paths: %+v", st, len(res.Paths), res.Paths)
+		}
+	}
+	var discFindings []cloud.Finding
+	for _, tc := range cases {
+		discFindings = append(discFindings, failFinding(tc.id, tc.problem, tc.fix, tc.target))
+	}
+	disconnected := Analyze(Input{Cloud: []cloud.Service{{
+		ID: cloud.Azure, Name: "Azure", Connected: false,
+		Snapshot: &cloud.Snapshot{Service: cloud.Azure, Findings: discFindings},
+	}}})
+	if len(disconnected.Paths) != 0 {
+		t.Fatalf("expected 0 paths for disconnected Azure, got %+v", disconnected.Paths)
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			res := Analyze(Input{Cloud: []cloud.Service{makeCloudService(cloud.Azure, "Azure", failFinding(tc.id, tc.problem, tc.fix, tc.target))}})
+			p := findPath(t, res, tc.wantID)
+			if p.Severity != "high" || p.EntryVector != "cloud_identity" {
+				t.Fatalf("%s: got sev=%s entry=%s, want high/cloud_identity", tc.id, p.Severity, p.EntryVector)
+			}
+			if len(p.BreakTheChain) != 1 || !p.BreakTheChain[0].Breaks {
+				t.Fatalf("%s: expected 1 proved remediation, got %+v", tc.id, p.BreakTheChain)
+			}
+			if sim := Simulate(res, []string{p.BreakTheChain[0].ID}); sim.After.TotalPaths != 0 {
+				t.Fatalf("%s: expected Simulate to drop paths to 0, got %d", tc.id, sim.After.TotalPaths)
+			}
+			if probs := kqlcheck.Problems(p.DefenderKQL); len(probs) > 0 {
+				t.Fatalf("%s KQL problems: %v", tc.id, probs)
+			}
+			assertCloudPathInvariants(t, res)
+		})
+	}
+}
+
 func TestAzureAKSUpgradeLogsRetentionAndDefenderAttackPaths(t *testing.T) {
 	cases := []struct {
 		id, problem, fix, target, wantID string

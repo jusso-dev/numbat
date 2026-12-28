@@ -4631,6 +4631,156 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-AKS-NODE-OS-UPGRADE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 76
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An AKS cluster leaves node OS upgrades disabled or unmanaged", "AKS clusters leave node OS upgrades disabled or unmanaged")
+		entryID := "entry:cloud:azure-aks-node-os-upgrade"
+		vulnID := "vuln:cloud:az-aks-node-os-upgrade"
+		crownID := "crown:cloud:azure-aks-node-os-upgrade"
+		step := "Managed node OS upgrade channels are set to None or Unmanaged on one or more AKS clusters."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Managed node OS upgrade channels are disabled or unmanaged on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Managed node OS upgrade channels are disabled or unmanaged on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-NODE-OS-UPGRADE",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "AKS cluster nodes and hosted workloads",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Node operating system images are not automatically patched on %s.", names), svc),
+			BusinessRisk:    "Unpatched kernel and OS packages on AKS nodes increase the chance of container escape and lateral movement across hosted workloads.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Privilege Escalation"},
+			MITRETechniques: []string{"T1190", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A known OS or kernel flaw", Sublabel: "Stale node image", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Node OS upgrade disabled", Sublabel: cloudNames(f, 2, "AKS cluster", "AKS clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "AKS nodes and workloads", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1190", Label: "Exploit an unpatched node OS package", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Escalate from node to cluster workloads", Evidence: fmt.Sprintf("Node OS upgrades disabled or unmanaged on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"Underlying Linux node images miss scheduled security patches and kernel updates.",
+				"An attacker exploits a known host flaw to break out of a workload or read node credentials.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable NodeImage or SecurityPatch node OS upgrades on AKS clusters", "cloud_config", "E8-OS / ISM-1698"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.ContainerService/managedClusters/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-AKS-IMAGE-CLEANER"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "AKS cluster", "AKS clusters")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An AKS cluster retains stale container images on nodes", "AKS clusters retain stale container images on nodes")
+		entryID := "entry:cloud:azure-aks-image-cleaner"
+		vulnID := "vuln:cloud:az-aks-image-cleaner"
+		crownID := "crown:cloud:azure-aks-image-cleaner"
+		step := "AKS Image Cleaner is disabled on one or more clusters."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("AKS Image Cleaner is disabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("AKS Image Cleaner is disabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-AKS-IMAGE-CLEANER",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "AKS node integrity and container runtime",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Unused legacy container images remain cached on nodes in %s.", names), svc),
+			BusinessRisk:    "Retired images carrying known CVEs stay cached on AKS nodes, keeping unnecessary vulnerable binaries available on disk.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Defense Evasion"},
+			MITRETechniques: []string{"T1190", "T1078.004"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "Cached vulnerable image", Sublabel: "Image Cleaner off", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Stale images left on nodes", Sublabel: cloudNames(f, 2, "AKS cluster", "AKS clusters"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "AKS node runtime", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1190", Label: "Leave deprecated vulnerable layers on disk", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1078.004", Label: "Reuse stale image binaries after compromise", Evidence: fmt.Sprintf("Image Cleaner disabled on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"Replaced container images remain cached on cluster nodes instead of being pruned automatically.",
+				"Vulnerability findings persist and attackers on a node can access retired vulnerable layers.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable AKS Image Cleaner to remove stale container images", "cloud_config", "E8-PA / ISM-1698"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.ContainerService/managedClusters/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-COSMOS-CONTINUOUS-BACKUP"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "Cosmos DB account", "Cosmos DB accounts")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "A Cosmos DB account lacks continuous point-in-time backup", "Cosmos DB accounts lack continuous point-in-time backup")
+		entryID := "entry:cloud:azure-cosmos-backup"
+		vulnID := "vuln:cloud:az-cosmos-backup"
+		crownID := "crown:cloud:azure-cosmos-backup"
+		step := "Periodic backups are still configured instead of continuous backup on one or more Cosmos DB accounts."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Continuous backup is not enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Continuous backup is not enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-COSMOS-BACKUP",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Application database records in Cosmos DB",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Only periodic backup snapshots protect %s.", names), svc),
+			BusinessRisk:    "Accidental deletion, corruption or ransomware tampering between periodic snapshots causes permanent data loss.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Impact", "Defense Evasion"},
+			MITRETechniques: []string{"T1486", "T1070"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "Destructive write or delete", Sublabel: "Periodic backup gap", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "No continuous backup", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Cosmos DB data", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1486", Label: "Corrupt or drop containers between snapshots", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1070", Label: "Prevent instant point-in-time recovery", Evidence: fmt.Sprintf("Continuous backup missing on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker or mistaken change deletes or encrypts Cosmos DB data between periodic backups.",
+				"Because continuous point-in-time backup is off, recent writes cannot be restored to the exact second before the event.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Enable continuous point-in-time backup on Cosmos DB accounts", "cloud_config", "E8-B / ISM-1511"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.DocumentDB/databaseAccounts/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 

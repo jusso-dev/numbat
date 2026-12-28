@@ -2332,3 +2332,46 @@ func TestAzureAKSHTTPRoutingAppConfigPurgeAndKustoOutbound(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureAKSNodeOSUpgradeImageCleanerAndCosmosBackup(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.containerservice/managedclusters"] = strings.Join([]string{
+		`{"name":"aks-good-img","group":"rg1","subscription":"s1","nodeOSUpgrade":"NodeImage","imageCleaner":true}`,
+		`{"name":"aks-good-sec","group":"rg1","subscription":"s1","nodeOSUpgrade":"SecurityPatch","imageCleaner":true}`,
+		`{"name":"aks-bad-none","group":"rg1","subscription":"s1","nodeOSUpgrade":"None","imageCleaner":false}`,
+		`{"name":"aks-bad-unmanaged","group":"rg1","subscription":"s1","nodeOSUpgrade":"Unmanaged","imageCleaner":false}`,
+		`{"name":"aks-unknown","group":"rg1","subscription":"s1","nodeOSUpgrade":""}`,
+	}, ",")
+	f.rows["microsoft.documentdb/databaseaccounts"] = strings.Join([]string{
+		`{"name":"cosmos-good","group":"rg1","subscription":"s1","backupPolicyType":"Continuous"}`,
+		`{"name":"cosmos-bad","group":"rg1","subscription":"s1","backupPolicyType":"Periodic"}`,
+		`{"name":"cosmos-unknown","group":"rg1","subscription":"s1","backupPolicyType":""}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, aksNodeOSUpgrade.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", aksNodeOSUpgrade.ID, got)
+	}
+	if got := result(t, snap, aksImageCleaner.ID); got.Status != Fail || got.WrongTotal != 2 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", aksImageCleaner.ID, got)
+	}
+	if got := result(t, snap, cosmosContinuousBackup.ID); got.Status != Fail || got.WrongTotal != 1 || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", cosmosContinuousBackup.ID, got)
+	}
+
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.containerservice/managedclusters"] = http.StatusForbidden
+	fFail.fails["microsoft.documentdb/databaseaccounts"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{aksNodeOSUpgrade.ID, aksImageCleaner.ID, cosmosContinuousBackup.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}

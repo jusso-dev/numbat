@@ -378,6 +378,9 @@ var (
 	cosmosMetadataWrite = Check{ID: "AZ-COSMOS-META-WRITE", Service: Azure, Area: "Databases", Severity: "high", Title: "Cosmos DB accounts block key-based metadata changes", Problem: "Cosmos DB accounts allow account keys to modify databases and containers",
 		Why: "If a data-plane key is leaked, an attacker can alter or delete Cosmos DB databases, containers and throughput settings outside Azure RBAC.",
 		Fix: "Set disableKeyBasedMetadataWriteAccess to true on the Cosmos DB account so metadata changes require Azure RBAC.", Learn: "https://learn.microsoft.com/azure/cosmos-db/role-based-access-control#prevent-changes-from-sdk"}
+	cosmosContinuousBackup = Check{ID: "AZ-COSMOS-CONTINUOUS-BACKUP", Service: Azure, Area: "Databases", Severity: "medium", Title: "Cosmos DB accounts enable continuous point-in-time backup", Problem: "Cosmos DB accounts use periodic backups instead of continuous point-in-time backup",
+		Why: "Periodic backups leave wider recovery point gaps and do not allow instant restoration to any second during retention after accidental deletion or ransomware.",
+		Fix: "Migrate the Cosmos DB account backup policy (backupPolicy.type) from Periodic to Continuous.", Learn: "https://learn.microsoft.com/azure/cosmos-db/continuous-backup-restore-introduction"}
 	aksNetworkPolicy = Check{ID: "AZ-AKS-NET-POLICY", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters enable a Kubernetes network policy plugin", Problem: "AKS clusters do not enforce pod-to-pod network policies",
 		Why: "Without a network policy plugin, any compromised pod in the cluster can talk freely to every other pod and service.",
 		Fix: "Configure the AKS cluster with an Azure, Calico or Cilium network policy plugin (networkProfile.networkPolicy).", Learn: "https://learn.microsoft.com/azure/aks/use-network-policies"}
@@ -435,6 +438,12 @@ var (
 	aksAutoUpgrade = Check{ID: "AZ-AKS-AUTO-UPGRADE", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters turn on an automatic upgrade channel", Problem: "AKS clusters have automatic upgrades turned off",
 		Why: "Without an automatic upgrade channel, clusters fall behind on Kubernetes security patches and node image fixes.",
 		Fix: "Set autoUpgradeProfile.upgradeChannel to patch, stable, rapid or node-image on the AKS cluster.", Learn: "https://learn.microsoft.com/azure/aks/auto-upgrade-cluster"}
+	aksNodeOSUpgrade = Check{ID: "AZ-AKS-NODE-OS-UPGRADE", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters enable managed node OS security upgrades", Problem: "AKS clusters leave node OS upgrades disabled or unmanaged",
+		Why: "Without NodeImage or SecurityPatch node OS upgrade channels, cluster hosts fall behind on operating system security patches and kernel fixes.",
+		Fix: "Set autoUpgradeProfile.nodeOSUpgradeChannel to NodeImage or SecurityPatch on the AKS cluster.", Learn: "https://learn.microsoft.com/azure/aks/auto-upgrade-node-os-image"}
+	aksImageCleaner = Check{ID: "AZ-AKS-IMAGE-CLEANER", Service: Azure, Area: "Containers", Severity: "medium", Title: "AKS clusters enable Image Cleaner", Problem: "AKS clusters do not remove stale unused container images from nodes",
+		Why: "Old container images left cached on cluster nodes expand local disk exposure and keep vulnerable packages around after deployments move on.",
+		Fix: "Enable securityProfile.imageCleaner.enabled on the AKS cluster.", Learn: "https://learn.microsoft.com/azure/aks/image-cleaner"}
 	logicAppTriggers = Check{ID: "AZ-LOGICAPP-TRIGGERS", Service: Azure, Area: "Automation", Severity: "high", Title: "Logic App HTTP triggers restrict allowed caller IP addresses", Problem: "Logic App HTTP triggers accept requests from any or broad internet addresses",
 		Why: "An unrestricted HTTP trigger endpoint lets anyone on the internet who learns or guesses the URL invoke the workflow.",
 		Fix: "In the Logic App, under Workflow settings, restrict Trigger access control to specific IP ranges or Only other Logic Apps.", Learn: "https://learn.microsoft.com/azure/logic-apps/logic-apps-securing-a-logic-app"}
