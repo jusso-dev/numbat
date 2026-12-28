@@ -23,10 +23,10 @@ func sampleAzure(now time.Time) *Snapshot {
 		subscriptions: map[string]string{prod: "Production", dev: "Development"}, failed: map[string]error{},
 		rows: map[string][]azureRow{
 			"storage accounts": {
-				{Name: "sccspublicforms", Group: "rg-web", Subscription: prod, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), SASPeriod: "1.00:00:00", SASAction: "Log", KeyExpirationDays: intPtr(90), InfraEncryption: yes(true), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
-				{Name: "sccsrecords", Group: "rg-records", Subscription: prod, Public: yes(false), HTTPS: yes(true), Keys: yes(false), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), InfraEncryption: yes(true), TLS: "TLS1_2", Network: "Enabled", Fallback: "Deny"},
-				{Name: "sccsbackup2019", Group: "rg-backup", Subscription: prod, HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), SASPeriod: "1.00:00:00", SASAction: "Log", KeyExpirationDays: intPtr(90), InfraEncryption: yes(true), TLS: "TLS1_0", Network: "Enabled", Fallback: "Allow"},
-				{Name: "devscratch01", Group: "rg-dev", Subscription: dev, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), HNSEnabled: yes(false), SASPeriod: "1.00:00:00", SASAction: "Log", KeyExpirationDays: intPtr(90), InfraEncryption: yes(true), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
+				{Name: "sccspublicforms", Group: "rg-web", Subscription: prod, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), AllowedCopyScope: "AAD", HNSEnabled: yes(false), SASPeriod: "1.00:00:00", SASAction: "Log", KeyExpirationDays: intPtr(90), InfraEncryption: yes(true), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
+				{Name: "sccsrecords", Group: "rg-records", Subscription: prod, Public: yes(false), HTTPS: yes(true), Keys: yes(false), CrossTenant: yes(false), OAuthDefault: yes(true), AllowedCopyScope: "AAD", HNSEnabled: yes(false), InfraEncryption: yes(true), TLS: "TLS1_2", Network: "Enabled", Fallback: "Deny"},
+				{Name: "sccsbackup2019", Group: "rg-backup", Subscription: prod, HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), AllowedCopyScope: "AAD", HNSEnabled: yes(false), SASPeriod: "1.00:00:00", SASAction: "Log", KeyExpirationDays: intPtr(90), InfraEncryption: yes(true), TLS: "TLS1_0", Network: "Enabled", Fallback: "Allow"},
+				{Name: "devscratch01", Group: "rg-dev", Subscription: dev, Public: yes(true), HTTPS: yes(true), CrossTenant: yes(false), OAuthDefault: yes(true), AllowedCopyScope: "AAD", HNSEnabled: yes(false), SASPeriod: "1.00:00:00", SASAction: "Log", KeyExpirationDays: intPtr(90), InfraEncryption: yes(true), TLS: "TLS1_2", Network: "Enabled", Fallback: "Allow"},
 			},
 			"managed disks": {
 				{Name: "vm-portal-01-osdisk", Group: "rg-web", Subscription: prod, NetPolicy: "DenyAll", DataAccessAuthMode: "AzureActiveDirectory"},
@@ -70,6 +70,8 @@ func sampleAzure(now time.Time) *Snapshot {
 						"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Ssl30":         "false",
 						"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls10": "false",
 						"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls11": "false",
+						"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Ssl30": "false",
+						"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Ciphers.TripleDes168":    "false",
 					},
 				},
 			},
@@ -93,6 +95,7 @@ func sampleAzure(now time.Time) *Snapshot {
 			"virtual machine scale sets":          {{Name: "vmss-portal-web", Group: "rg-web", Subscription: prod, HostEncryption: yes(true), SecurityType: "TrustedLaunch", SecureBoot: yes(true), VTPM: yes(true), OSType: "Linux", DisablePasswordAuth: yes(true), AutoOSUpgrade: yes(true)}},
 			"SQL servers":                         {{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Sql/servers/sql-citizen-portal", Name: "sql-citizen-portal", Group: "rg-web", Subscription: prod, Network: "Enabled", Entra: yes(true), TLS: "1.2", RestrictOutbound: "Enabled"}},
 			"SQL firewall rules":                  {{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Sql/servers/sql-citizen-portal/firewallRules/office-gateway", Name: "office-gateway", Group: "rg-web", Subscription: prod, StartIP: "203.0.113.10", EndIP: "203.0.113.10"}},
+			"SQL databases":                       {{ID: "/subscriptions/" + prod + "/resourceGroups/rg-web/providers/Microsoft.Sql/servers/sql-citizen-portal/databases/citizen-db", Name: "citizen-db", Group: "rg-web", Subscription: prod, BackupRedundancy: "Geo"}},
 			"SQL Managed Instances":               {{Name: "sqlmi-civic-core", Group: "rg-data", Subscription: prod, PublicDataEndpoint: yes(false), Entra: yes(true), TLS: "1.2"}},
 			"PostgreSQL and MySQL servers":        {{ID: "/subscriptions/" + prod + "/resourceGroups/rg-data/providers/Microsoft.DBforPostgreSQL/flexibleServers/pg-analytics-prod", Name: "pg-analytics-prod", Group: "rg-data", Subscription: prod, ResourceType: "microsoft.dbforpostgresql/flexibleservers", Network: "Disabled", PGEntraAuth: "Enabled", PGPasswordAuth: "Disabled", BackupRetentionDays: intPtr(14), GeoRedundantBackup: "Enabled"}},
 			"PostgreSQL and MySQL firewall rules": {{ID: "/subscriptions/" + prod + "/resourceGroups/rg-data/providers/Microsoft.DBforPostgreSQL/flexibleServers/pg-analytics-prod/firewallRules/office-gateway", Name: "office-gateway", Group: "rg-data", Subscription: prod, StartIP: "203.0.113.20", EndIP: "203.0.113.20"}},

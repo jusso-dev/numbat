@@ -503,17 +503,17 @@ func azurePerimeterAndPublicData(f *facts) assessment {
 
 func cloudEncryptionInTransit(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-APPGW-TLS", "AZ-STORAGE-HTTPS", "AZ-STORAGE-TLS", "AZ-SQL-TLS", "AZ-SQLMI-TLS", "AZ-REDIS-SSL", "AZ-REDIS-TLS", "AZ-REDISENT-TLS", "AZ-MESSAGING-TLS", "AZ-CONTAINERAPP-HTTPS", "AZ-WEB-HTTPS", "AZ-WEB-TLS", "AZ-WEB-SCM-TLS", "AZ-WEB-FTPS", "AZ-IOTHUB-TLS", "AZ-APIM-TLS", "AZ-COSMOS-TLS"},
+		[]string{"AZ-APPGW-TLS", "AZ-STORAGE-HTTPS", "AZ-STORAGE-TLS", "AZ-SQL-TLS", "AZ-SQLMI-TLS", "AZ-REDIS-SSL", "AZ-REDIS-TLS", "AZ-REDISENT-TLS", "AZ-MESSAGING-TLS", "AZ-CONTAINERAPP-HTTPS", "AZ-WEB-HTTPS", "AZ-WEB-TLS", "AZ-WEB-SCM-TLS", "AZ-WEB-FTPS", "AZ-IOTHUB-TLS", "AZ-APIM-TLS", "AZ-APIM-CIPHERS", "AZ-COSMOS-TLS"},
 		"encryption in transit",
-		"Azure: Application Gateways, storage accounts, SQL servers, SQL Managed Instances, Cosmos DB accounts, Redis caches, Redis Enterprise clusters, messaging namespaces, container apps, web apps and SCM endpoints, IoT hubs and API Management services require encrypted HTTPS, FTPS or SSL connections with TLS 1.2 or newer.",
+		"Azure: Application Gateways, storage accounts, SQL servers, SQL Managed Instances, Cosmos DB accounts, Redis caches, Redis Enterprise clusters, messaging namespaces, container apps, web apps and SCM endpoints, IoT hubs and API Management services (including disabling 3DES and backend SSL 3.0) require encrypted HTTPS, FTPS or SSL connections with TLS 1.2 or newer.",
 	)
 }
 
 func azureBackupProtection(f *facts) assessment {
 	return checkAzureFindings(f,
-		[]string{"AZ-BACKUP-SOFTDELETE", "AZ-BACKUP-IMMUTABLE", "AZ-BACKUPVAULT-SOFTDELETE", "AZ-BACKUPVAULT-IMMUTABLE", "AZ-PGMYSQL-BACKUP", "AZ-OSSDB-GEO-BACKUP", "AZ-COSMOS-CONTINUOUS-BACKUP", "AZ-REGISTRY-SOFTDELETE"},
+		[]string{"AZ-BACKUP-SOFTDELETE", "AZ-BACKUP-IMMUTABLE", "AZ-BACKUPVAULT-SOFTDELETE", "AZ-BACKUPVAULT-IMMUTABLE", "AZ-PGMYSQL-BACKUP", "AZ-OSSDB-GEO-BACKUP", "AZ-SQL-DB-GEO-BACKUP", "AZ-COSMOS-CONTINUOUS-BACKUP", "AZ-REGISTRY-SOFTDELETE"},
 		"Azure backup protection",
-		"Azure: Recovery Services vaults and Backup vaults keep soft delete turned on and enable backup immutability, PostgreSQL and MySQL flexible servers retain backups for at least 14 days with geo-redundant backups enabled, Cosmos DB accounts enable continuous point-in-time backup, and container registries enable soft delete protection.",
+		"Azure: Recovery Services vaults and Backup vaults keep soft delete turned on and enable backup immutability, PostgreSQL and MySQL flexible servers retain backups for at least 14 days with geo-redundant backups enabled, Azure SQL databases use geo-redundant backup storage, Cosmos DB accounts enable continuous point-in-time backup, and container registries enable soft delete protection.",
 	)
 }
 
@@ -560,7 +560,7 @@ func azureLoggingSecurity(f *facts) assessment {
 func azureEntraOnlyAuth(f *facts) assessment {
 	return checkAzureFindings(f,
 		[]string{
-			"AZ-STORAGE-KEYS", "AZ-STORAGE-OAUTH", "AZ-STORAGE-SFTP", "AZ-STORAGE-SAS-POLICY", "AZ-STORAGE-KEY-ROTATION",
+			"AZ-STORAGE-KEYS", "AZ-STORAGE-OAUTH", "AZ-STORAGE-COPY-SCOPE", "AZ-STORAGE-SFTP", "AZ-STORAGE-SAS-POLICY", "AZ-STORAGE-KEY-ROTATION",
 			"AZ-SQL-ENTRA", "AZ-SQLMI-ENTRA", "AZ-PG-ENTRA-ONLY",
 			"AZ-COSMOS-KEYS", "AZ-COSMOS-META-WRITE", "AZ-REDIS-AUTH",
 			"AZ-MESSAGING-AUTH", "AZ-EVENTGRID-AUTH", "AZ-SIGNALR-AUTH", "AZ-WEBPUBSUB-AUTH", "AZ-ACS-AUTH",

@@ -2485,3 +2485,61 @@ func TestAzureWebBasicAuthVaultRetentionAndRegistrySoftDelete(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureStorageCopyScopeSQLDBGeoBackupAndAPIMCiphers(t *testing.T) {
+	f := newFakeAzure(t)
+	f.rows["microsoft.storage/storageaccounts"] = strings.Join([]string{
+		`{"name":"st-aad","group":"rg1","subscription":"s1","allowedCopyScope":"AAD"}`,
+		`{"name":"st-pl","group":"rg1","subscription":"s1","allowedCopyScope":"PrivateLink"}`,
+		`{"name":"st-open","group":"rg1","subscription":"s1","allowedCopyScope":""}`,
+		`{"name":"st-weird","group":"rg1","subscription":"s1","allowedCopyScope":"Custom"}`,
+	}, ",")
+	f.rows["microsoft.sql/servers/databases"] = strings.Join([]string{
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Sql/servers/sql-1/databases/db-geo","name":"db-geo","group":"rg1","subscription":"s1","backupRedundancy":"Geo"}`,
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Sql/servers/sql-1/databases/db-gzrs","name":"db-gzrs","group":"rg1","subscription":"s1","backupRedundancy":"GeoZone"}`,
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Sql/servers/sql-1/databases/db-local","name":"db-local","group":"rg1","subscription":"s1","backupRedundancy":"Local"}`,
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Sql/servers/sql-1/databases/db-zone","name":"db-zone","group":"rg1","subscription":"s1","backupRedundancy":"Zone"}`,
+		`{"id":"/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.Sql/servers/sql-1/databases/db-blank","name":"db-blank","group":"rg1","subscription":"s1"}`,
+	}, ",")
+	f.rows["microsoft.apimanagement/service"] = strings.Join([]string{
+		`{"name":"apim-good","group":"rg1","subscription":"s1","customProps":{"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Ciphers.TripleDes168":"false","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Ssl30":"false"}}`,
+		`{"name":"apim-3des","group":"rg1","subscription":"s1","customProps":{"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Ciphers.TripleDes168":"true","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Ssl30":"false"}}`,
+		`{"name":"apim-miss","group":"rg1","subscription":"s1","customProps":{"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Ciphers.TripleDes168":"false"}}`,
+		`{"name":"apim-weird","group":"rg1","subscription":"s1","customProps":{"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Ciphers.TripleDes168":"maybe","Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Ssl30":"false"}}`,
+	}, ",")
+
+	snap, err := f.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result(t, snap, storageCopyScope.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "st-open" || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", storageCopyScope.ID, got)
+	}
+	if got := result(t, snap, sqlDBGeoBackup.ID); got.Status != Fail || got.WrongTotal != 2 || got.Wrong[0].Name != "sql-1/db-local" || got.UnsureTotal != 1 {
+		t.Errorf("%s: unexpected finding %+v", sqlDBGeoBackup.ID, got)
+	}
+	if got := result(t, snap, apimCiphers.ID); got.Status != Fail || got.WrongTotal != 1 || got.Wrong[0].Name != "apim-3des" || got.UnsureTotal != 2 {
+		t.Errorf("%s: unexpected finding %+v", apimCiphers.ID, got)
+	}
+
+	if got := sqlDatabaseResourceName(azureRow{Name: "srv/db", ID: "/subscriptions/s1/providers/Microsoft.Sql/servers/other/databases/db"}); got != "srv/db" {
+		t.Errorf("sqlDatabaseResourceName with slash = %q, want srv/db", got)
+	}
+	if got := sqlDatabaseResourceName(azureRow{Name: "db1", ID: "/subscriptions/s1/providers/Microsoft.Sql/other"}); got != "db1" {
+		t.Errorf("sqlDatabaseResourceName without servers marker = %q, want db1", got)
+	}
+
+	fFail := newFakeAzure(t)
+	fFail.fails["microsoft.storage/storageaccounts"] = http.StatusForbidden
+	fFail.fails["microsoft.sql/servers/databases"] = http.StatusForbidden
+	fFail.fails["microsoft.apimanagement/service"] = http.StatusForbidden
+	snapFail, err := fFail.read(t, "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{storageCopyScope.ID, sqlDBGeoBackup.ID, apimCiphers.ID} {
+		if got := result(t, snapFail, id); got.Status != NotKnown {
+			t.Errorf("%s 403: got %s, want not_known", id, got.Status)
+		}
+	}
+}

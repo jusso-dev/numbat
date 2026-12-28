@@ -22,7 +22,7 @@ const thisResource = "id, name, group = resourceGroup, subscription = subscripti
 
 var azureAreas = []azureArea{
 	{"storage accounts", "resources | where type =~ 'microsoft.storage/storageaccounts' | project " + thisResource +
-		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, crossTenant = properties.allowCrossTenantReplication, oauthDefault = properties.defaultToOAuthAuthentication, hnsEnabled = properties.isHnsEnabled, sftpEnabled = properties.isSftpEnabled, localUserEnabled = properties.isLocalUserEnabled, sasPeriod = tostring(properties.sasPolicy.sasExpirationPeriod), sasAction = tostring(properties.sasPolicy.expirationAction), keyExpirationDays = toint(properties.keyPolicy.keyExpirationPeriodInDays), infraEncryption = properties.encryption.requireInfrastructureEncryption, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
+		", public = properties.allowBlobPublicAccess, https = properties.supportsHttpsTrafficOnly, keys = properties.allowSharedKeyAccess, crossTenant = properties.allowCrossTenantReplication, oauthDefault = properties.defaultToOAuthAuthentication, allowedCopyScope = tostring(properties.allowedCopyScope), hnsEnabled = properties.isHnsEnabled, sftpEnabled = properties.isSftpEnabled, localUserEnabled = properties.isLocalUserEnabled, sasPeriod = tostring(properties.sasPolicy.sasExpirationPeriod), sasAction = tostring(properties.sasPolicy.expirationAction), keyExpirationDays = toint(properties.keyPolicy.keyExpirationPeriodInDays), infraEncryption = properties.encryption.requireInfrastructureEncryption, tls = tostring(properties.minimumTlsVersion), network = tostring(properties.publicNetworkAccess), fallback = tostring(properties.networkAcls.defaultAction)"},
 	{"virtual machines", "resources | where type =~ 'microsoft.compute/virtualmachines' | project " + thisResource +
 		", hostEncryption = properties.securityProfile.encryptionAtHost, securityType = tostring(properties.securityProfile.securityType), secureBoot = properties.securityProfile.uefiSettings.secureBootEnabled, vTpm = properties.securityProfile.uefiSettings.vTpmEnabled, osType = tostring(properties.storageProfile.osDisk.osType), hasLinuxConfig = isnotnull(properties.osProfile.linuxConfiguration), disablePasswordAuth = properties.osProfile.linuxConfiguration.disablePasswordAuthentication, linuxPatchMode = tostring(properties.osProfile.linuxConfiguration.patchSettings.patchMode), osManagedDisk = tostring(properties.storageProfile.osDisk.managedDisk.id), osDiskVhd = tostring(properties.storageProfile.osDisk.vhd.uri), hasWindowsConfig = isnotnull(properties.osProfile.windowsConfiguration), winPatchMode = tostring(properties.osProfile.windowsConfiguration.patchSettings.patchMode), winAutoUpdates = properties.osProfile.windowsConfiguration.enableAutomaticUpdates"},
 	{"virtual machine scale sets", "resources | where type =~ 'microsoft.compute/virtualmachinescalesets' | project " + thisResource +
@@ -59,6 +59,8 @@ var azureAreas = []azureArea{
 		", network = tostring(properties.publicNetworkAccess), entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion), restrictOutbound = tostring(properties.restrictOutboundNetworkAccess)"},
 	{"SQL firewall rules", "resources | where type =~ 'microsoft.sql/servers/firewallrules' | project " + thisResource +
 		", startIp = tostring(properties.startIpAddress), endIp = tostring(properties.endIpAddress)"},
+	{"SQL databases", "resources | where type =~ 'microsoft.sql/servers/databases' and tolower(name) != 'master' | project " + thisResource +
+		", backupRedundancy = tostring(properties.currentBackupStorageRedundancy)"},
 	{"SQL Managed Instances", "resources | where type =~ 'microsoft.sql/managedinstances' | project " + thisResource +
 		", publicDataEndpoint = properties.publicDataEndpointEnabled, entra = properties.administrators.azureADOnlyAuthentication, tls = tostring(properties.minimalTlsVersion)"},
 	{"PostgreSQL and MySQL servers", "resources | where type in~ ('microsoft.dbforpostgresql/flexibleservers', 'microsoft.dbformysql/flexibleservers') | project " + thisResource +
@@ -169,6 +171,7 @@ type azureRow struct {
 	Keys                 *bool                        `json:"keys"`
 	CrossTenant          *bool                        `json:"crossTenant"`
 	OAuthDefault         *bool                        `json:"oauthDefault"`
+	AllowedCopyScope     string                       `json:"allowedCopyScope"`
 	HNSEnabled           *bool                        `json:"hnsEnabled"`
 	SFTPEnabled          *bool                        `json:"sftpEnabled"`
 	LocalUserEnabled     *bool                        `json:"localUserEnabled"`
@@ -180,6 +183,7 @@ type azureRow struct {
 	RestrictOutboundBool *bool                        `json:"restrictOutboundBool"`
 	BackupRetentionDays  *int                         `json:"backupRetentionDays"`
 	GeoRedundantBackup   string                       `json:"geoRedundantBackup"`
+	BackupRedundancy     string                       `json:"backupRedundancy"`
 	ExportPolicy         string                       `json:"exportPolicy"`
 	SoftDeletePolicy     string                       `json:"softDeletePolicy"`
 	Purge                *bool                        `json:"purge"`
@@ -795,6 +799,17 @@ func (d *azureData) findings() []Finding {
 		storage(storageOAuthDefault, func(r azureRow) (verdict, Resource) {
 			return d.must(r.OAuthDefault, true, unsure, r, "Default to Entra ID authorisation is off")
 		}),
+		storage(storageCopyScope, func(r azureRow) (verdict, Resource) {
+			scope := strings.TrimSpace(r.AllowedCopyScope)
+			switch {
+			case strings.EqualFold(scope, "AAD"), strings.EqualFold(scope, "PrivateLink"):
+				return good, Resource{}
+			case scope == "":
+				return wrong, d.at(r, "Copy operations are allowed from any storage account")
+			default:
+				return unsure, d.at(r, "Unrecognised allowed copy scope: "+scope)
+			}
+		}),
 		storage(storageSASPolicy, func(r azureRow) (verdict, Resource) {
 			if r.Keys != nil && !*r.Keys {
 				return good, Resource{}
@@ -1357,6 +1372,52 @@ func (d *azureData) findings() []Finding {
 			}
 			return good, Resource{}
 		}),
+		look(apimCiphers, "API Management service", "API Management services", func(r azureRow) (verdict, Resource) {
+			props := make(map[string]string, len(r.CustomProps))
+			for k, v := range r.CustomProps {
+				props[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(v)
+			}
+			weak := []struct{ key, label string }{
+				{"microsoft.windowsazure.apimanagement.gateway.security.ciphers.tripledes168", "3DES cipher"},
+				{"microsoft.windowsazure.apimanagement.gateway.security.backend.protocols.ssl30", "Backend SSL 3.0"},
+			}
+			var enabled []string
+			missingOrUnknown := false
+			for _, p := range weak {
+				val, ok := props[p.key]
+				switch {
+				case !ok:
+					missingOrUnknown = true
+				case strings.EqualFold(val, "true"):
+					enabled = append(enabled, p.label)
+				case strings.EqualFold(val, "false"):
+				default:
+					missingOrUnknown = true
+				}
+			}
+			if len(enabled) > 0 {
+				return wrong, d.at(r, "Weak ciphers or protocols enabled: "+strings.Join(enabled, ", "))
+			}
+			if missingOrUnknown {
+				return unsure, d.at(r, "Weak cipher and backend SSL 3.0 settings were not all explicitly disabled")
+			}
+			return good, Resource{}
+		}),
+		look(sqlDBGeoBackup, "SQL database", "SQL databases", func(r azureRow) (verdict, Resource) {
+			at := d.at(r, "")
+			at.Name = sqlDatabaseResourceName(r)
+			val := strings.TrimSpace(r.BackupRedundancy)
+			switch {
+			case strings.EqualFold(val, "Geo"), strings.EqualFold(val, "GeoZone"):
+				return good, Resource{}
+			case strings.EqualFold(val, "Local"), strings.EqualFold(val, "Zone"):
+				at.Note = "Backup storage redundancy is " + val + " (not geo-redundant)"
+				return wrong, at
+			default:
+				at.Note = val
+				return unsure, at
+			}
+		}),
 		look(purviewNetwork, "Purview account", "Purview accounts", func(r azureRow) (verdict, Resource) {
 			pub := strings.TrimSpace(r.Network)
 			managed := strings.TrimSpace(r.ManagedNetwork)
@@ -1569,6 +1630,30 @@ func webBasicAuthResourceName(r azureRow) string {
 		return site
 	}
 	return site + "/" + name
+}
+
+func sqlDatabaseResourceName(r azureRow) string {
+	name := strings.TrimSpace(r.Name)
+	if strings.Contains(name, "/") {
+		return name
+	}
+	id := strings.TrimSpace(r.ID)
+	low := strings.ToLower(id)
+	const marker = "/servers/"
+	idx := strings.Index(low, marker)
+	if idx < 0 {
+		return name
+	}
+	rest := id[idx+len(marker):]
+	server, _, _ := strings.Cut(rest, "/")
+	server = strings.TrimSpace(server)
+	if server == "" {
+		return name
+	}
+	if name == "" {
+		return server
+	}
+	return server + "/" + name
 }
 
 func sqlRuleParentServerID(ruleID string) string {

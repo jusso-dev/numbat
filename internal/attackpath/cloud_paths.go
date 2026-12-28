@@ -5251,6 +5251,156 @@ func discoverAzurePaths(svc cloud.Service, failed map[string]cloud.Finding) []Di
 		})
 	}
 
+	if f, ok := failed["AZ-STORAGE-COPY-SCOPE"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "storage account", "storage accounts")
+		score := 74
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure storage account allows copies from any tenant", "Azure storage accounts allow copies from any tenant")
+		entryID := "entry:cloud:azure-storage-copy-scope"
+		vulnID := "vuln:cloud:az-storage-copy-scope"
+		crownID := "crown:cloud:azure-storage-copy-scope"
+		step := "One or more Azure storage accounts leave allowedCopyScope unset."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Copy operations are unrestricted on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Copy operations are unrestricted on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-STORAGE-COPY-SCOPE",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Blobs and files in Azure Storage",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Unrestricted copy scope on %s allows cross-tenant copy operations.", names), svc),
+			BusinessRisk:    "An attacker with data-plane rights can stage or copy blobs across external tenants without hitting tenant boundary restrictions.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Initial Access", "Collection"},
+			MITRETechniques: []string{"T1078.004", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A compromised storage caller", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Unrestricted allowedCopyScope", Sublabel: cloudNames(f, 2, "account", "accounts"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Azure Storage blobs and files", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Invoke copy operations across storage accounts", Evidence: f.Found, Exploitability: 0.76},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Transfer data across tenant boundaries", Evidence: fmt.Sprintf("Unrestricted copy scope on %s", names), Exploitability: 0.74},
+			},
+			Steps: []string{
+				step,
+				"An attacker uses valid credentials or SAS links to initiate server-side copy operations from an external tenant.",
+				"Data moves across tenant boundaries without failing the storage copy-scope policy.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Set allowedCopyScope to AAD or PrivateLink on Azure storage accounts", "cloud_config", "CIS-AZURE-7 / ISM-1508"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(30d)\n| where OperationNameValue has \"Microsoft.Storage/storageAccounts/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-SQL-DB-GEO-BACKUP"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "SQL database", "SQL databases")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An Azure SQL database lacks geo-redundant backups", "Azure SQL databases lack geo-redundant backups")
+		entryID := "entry:cloud:azure-sql-db-geo-backup"
+		vulnID := "vuln:cloud:az-sql-db-geo-backup"
+		crownID := "crown:cloud:azure-sql-db-geo-backup"
+		step := "One or more Azure SQL databases use Local or Zone backup storage redundancy."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Geo-redundant backup storage is not configured on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Geo-redundant backup storage is not configured on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-SQL-DB-GEO-BACKUP",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Azure SQL database recovery points",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Backups for %s stay within a single Azure region.", names), svc),
+			BusinessRisk:    "A regional outage or destructive incident can leave SQL databases with no recoverable off-region backup.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Impact", "Defense Evasion"},
+			MITRETechniques: []string{"T1486", "T1070"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "Regional outage or database wipe", Sublabel: target, Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Single-region backup storage", Sublabel: cloudNames(f, 2, "database", "databases"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "SQL database backups", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1486", Label: "Disrupt primary database availability", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1070", Label: "Lose recovery options without geo-redundant copies", Evidence: fmt.Sprintf("Local or zone-only backups on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"A destructive attack or regional outage impacts the primary SQL server region.",
+				"Because backups are not replicated to a paired region, clean restoration is delayed or impossible.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Set Azure SQL database backup storage redundancy to Geo or GeoZone", "cloud_config", "CIS-AZURE-9 / ISO 27001 A.8.13"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has_any (\"Microsoft.Sql/servers/databases/write\", \"Microsoft.Sql/servers/databases/delete\")\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
+	if f, ok := failed["AZ-APIM-CIPHERS"]; ok {
+		n := cloudCount(f)
+		names := cloudNames(f, 3, "API Management service", "API Management services")
+		score := 72
+		sev := cloudRiskSeverity(score)
+		title := agree(n, "An API Management service allows 3DES or backend SSL 3.0", "API Management services allow 3DES or backend SSL 3.0")
+		entryID := "entry:cloud:azure-apim-ciphers"
+		vulnID := "vuln:cloud:az-apim-ciphers"
+		crownID := "crown:cloud:azure-apim-ciphers"
+		step := "One or more Azure API Management services keep 3DES cipher suites or backend SSL 3.0 enabled."
+		switch {
+		case strings.TrimSpace(f.Names(3)) != "":
+			step = fmt.Sprintf("Weak 3DES cipher or backend SSL 3.0 settings are enabled on %s.", names)
+		case f.WrongTotal > 0:
+			step = fmt.Sprintf("Weak 3DES cipher or backend SSL 3.0 settings are enabled on %s in Azure.", names)
+		}
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-AZURE-APIM-CIPHERS",
+			Title:           title,
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "network",
+			CrownJewel:      "API traffic, tokens and backend payloads",
+			Likelihood:      cloudLikelihood(fmt.Sprintf("Weak cipher or protocol settings remain enabled on %s.", names), svc),
+			BusinessRisk:    "An on-path attacker can downgrade connections or exploit deprecated 3DES and SSL 3.0 ciphers to expose API credentials or data.",
+			BlastRadius:     maxInt(n, 1),
+			MITRETactics:    []string{"Credential Access", "Collection"},
+			MITRETechniques: []string{"T1557", "T1530"},
+			AffectedHosts:   cloudAffectedHosts(svc, []cloud.Finding{f}, "Azure"),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "An on-path network attacker", Sublabel: "Weak TLS negotiation", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "3DES or backend SSL 3.0 enabled", Sublabel: cloudNames(f, 2, "gateway", "gateways"), Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "API credentials and payloads", Sublabel: target, Severity: "high"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1557", Label: "Downgrade API TLS negotiation to 3DES or SSL 3.0", Evidence: f.Found, Exploitability: 0.74},
+				{From: vulnID, To: crownID, TechniqueID: "T1530", Label: "Intercept tokens or sensitive API responses", Evidence: fmt.Sprintf("Weak ciphers or SSL 3.0 enabled on %s", names), Exploitability: 0.72},
+			},
+			Steps: []string{
+				step,
+				"An attacker on a network path triggers or intercepts connections using deprecated 3DES or SSL 3.0.",
+				"Weak transport encryption raises the risk of exposing API tokens and backend data.",
+			},
+			BreakTheChain: []RemediationAction{
+				cloudAction(cloud.Azure, f, "Disable 3DES cipher and backend SSL 3.0 on Azure API Management services", "cloud_config", "CIS-AZURE-8 / NIST PR.DS-02"),
+			},
+			DefenderKQL: "AzureActivity\n| where TimeGenerated > ago(14d)\n| where OperationNameValue has \"Microsoft.ApiManagement/service/write\"\n| project TimeGenerated, OperationNameValue, ActivityStatusValue, Caller, CallerIpAddress, ResourceGroup, SubscriptionId\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }
 

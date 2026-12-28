@@ -83,6 +83,9 @@ var (
 	apimTLS = Check{ID: "AZ-APIM-TLS", Service: Azure, Area: "Network", Severity: "medium", Title: "API Management services disable TLS 1.0, TLS 1.1 and SSL 3.0", Problem: "API Management services allow older TLS or SSL protocols",
 		Why: "TLS 1.0, TLS 1.1 and SSL 3.0 have known weaknesses that expose API traffic and credentials in transit.",
 		Fix: "Under Protocol settings in API Management, disable TLS 1.0, TLS 1.1 and SSL 3.0 on both the client gateway and backend.", Learn: "https://learn.microsoft.com/azure/api-management/api-management-howto-manage-protocols-ciphers"}
+	apimCiphers = Check{ID: "AZ-APIM-CIPHERS", Service: Azure, Area: "Network", Severity: "medium", Title: "API Management services disable 3DES cipher and backend SSL 3.0", Problem: "API Management services allow the 3DES cipher suite or backend SSL 3.0",
+		Why: "Triple DES (3DES) and SSL 3.0 are deprecated and vulnerable to downgrade and block-collision attacks against API traffic.",
+		Fix: "Under Protocol settings in API Management, disable Ciphers.TripleDes168 and Backend.Protocols.Ssl30.", Learn: "https://learn.microsoft.com/azure/api-management/api-management-howto-manage-protocols-ciphers"}
 
 	vaultPurge = Check{ID: "AZ-VAULT-PURGE", Service: Azure, Area: "Secrets", Severity: "medium", Title: "Deleted secrets can always be brought back", Problem: "Deleted secrets can be lost for good",
 		Why: "Somebody who gets in can delete your keys for good, and with them everything that they encrypt.",
@@ -378,6 +381,9 @@ var (
 	storageOAuthDefault = Check{ID: "AZ-STORAGE-OAUTH", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts default to Entra ID authorisation", Problem: "Storage accounts default to shared key authorisation in the Azure portal",
 		Why: "Defaulting portal and tooling access to shared keys encourages use of static keys instead of audited Entra ID roles.",
 		Fix: "Set defaultToOAuthAuthentication to true on the storage account so the Azure portal defaults to Microsoft Entra ID authorisation.", Learn: "https://learn.microsoft.com/azure/storage/blobs/authorize-data-operations-portal"}
+	storageCopyScope = Check{ID: "AZ-STORAGE-COPY-SCOPE", Service: Azure, Area: "Storage", Severity: "medium", Title: "Storage accounts restrict copy operations to the same tenant or Private Link", Problem: "Storage accounts allow copy operations from any external storage account",
+		Why: "Leaving allowedCopyScope unset permits cross-tenant copy operations from or to arbitrary Azure storage accounts outside your boundary.",
+		Fix: "Set allowedCopyScope to AAD (same Microsoft Entra tenant) or PrivateLink on the storage account.", Learn: "https://learn.microsoft.com/azure/storage/common/security-restrict-copy-operations"}
 	staticWebNetwork = Check{ID: "AZ-STATICWEB-NETWORK", Service: Azure, Area: "Web apps", Severity: "medium", Title: "Static Web Apps have no public address", Problem: "Static Web Apps allow public network access",
 		Why: "Internal portals hosted on Static Web Apps remain reachable from the public internet unless public network access is disabled.",
 		Fix: "Connect private Static Web Apps through Azure Private Link, then set publicNetworkAccess to Disabled.", Learn: "https://learn.microsoft.com/azure/static-web-apps/private-endpoint"}
@@ -411,6 +417,9 @@ var (
 	ossDBGeoBackup = Check{ID: "AZ-OSSDB-GEO-BACKUP", Service: Azure, Area: "Backups", Severity: "medium", Title: "PostgreSQL and MySQL servers enable geo-redundant backups", Problem: "PostgreSQL or MySQL servers have geo-redundant backups turned off",
 		Why: "Locally redundant backups alone cannot recover your database if an entire Azure region experiences an outage or disaster.",
 		Fix: "In the PostgreSQL or MySQL flexible server, under Settings, Backup and restore, enable geo-redundant backups (backup.geoRedundantBackup = Enabled).", Learn: "https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-backup-restore"}
+	sqlDBGeoBackup = Check{ID: "AZ-SQL-DB-GEO-BACKUP", Service: Azure, Area: "Backups", Severity: "medium", Title: "Azure SQL databases use geo-redundant backup storage", Problem: "Azure SQL databases use local or zone-only backup storage redundancy",
+		Why: "Without geo-redundant backup storage (Geo or GeoZone), an Azure region outage can prevent restoring SQL databases.",
+		Fix: "Configure Azure SQL database backup storage redundancy to Geo or GeoZone.", Learn: "https://learn.microsoft.com/azure/azure-sql/database/automated-backups-overview"}
 	registryExport = Check{ID: "AZ-REGISTRY-EXPORT", Service: Azure, Area: "Containers", Severity: "medium", Title: "Container registries disable image export policy", Problem: "Container registries allow image export",
 		Why: "Leaving exportPolicy enabled allows an attacker with registry access to export private images and embedded configuration outside your network boundary.",
 		Fix: "On Premium container registries, disable the export policy (exportPolicy.status = disabled) alongside disabling public network access.", Learn: "https://learn.microsoft.com/azure/container-registry/data-loss-prevention"}
