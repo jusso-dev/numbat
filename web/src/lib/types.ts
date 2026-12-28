@@ -762,6 +762,8 @@ export interface M365Snapshot {
     compliant_device_enforced: boolean
     device_code_flow_blocked?: boolean
     token_protection_enforced?: boolean
+    azure_mgmt_mfa_enforced?: boolean
+    admin_portals_mfa_enforced?: boolean
     policies: Array<{
       id: string
       display_name: string

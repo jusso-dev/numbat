@@ -1052,5 +1052,45 @@ func discoverM365PosturePaths(in Input) []DiscoveredPath {
 		})
 	}
 
+	if fAzMgmt, ok := failingM365Finding(in.M365, m365.AreaConditionalAccess, "M365-CA-AZURE-MGMT-MFA"); ok {
+		score := 84
+		sev := cloudRiskSeverity(score)
+		entryID := "entry:m365:azure-mgmt-mfa"
+		vulnID := "vuln:m365:azure-mgmt-mfa"
+		crownID := "crown:m365:azure-mgmt-plane"
+		paths = append(paths, DiscoveredPath{
+			ID:              "AP-CLOUD-M365-AZURE-MGMT-MFA",
+			Title:           "Microsoft Azure Management is reachable without enforced MFA",
+			Severity:        sev,
+			RiskScore:       score,
+			EntryVector:     "cloud_identity",
+			CrownJewel:      "Azure subscriptions and management APIs",
+			Likelihood:      fmt.Sprintf("No enabled Conditional Access policy enforces MFA for Microsoft Azure Management across all users in %s.", target),
+			BusinessRisk:    "An attacker with a stolen password can open the Azure portal, CLI or PowerShell management APIs and modify or delete cloud resources without completing MFA.",
+			BlastRadius:     1,
+			MITRETactics:    []string{"Initial Access", "Privilege Escalation"},
+			MITRETechniques: []string{"T1078.004", "T1098"},
+			AffectedHosts:   uniqueStrings([]string{target, "Microsoft Entra ID"}),
+			Nodes: []GraphNode{
+				{ID: entryID, Type: NodeEntryPoint, Label: "A stolen staff or operator password", Sublabel: "Without MFA", Severity: sev},
+				{ID: vulnID, Type: NodeVulnerability, Label: "Azure Management skips MFA", Sublabel: "Conditional Access", Severity: sev},
+				{ID: crownID, Type: NodeCrownJewel, Label: "Azure subscriptions and management APIs", Sublabel: target, Severity: "critical"},
+			},
+			Edges: []GraphEdge{
+				{From: entryID, To: vulnID, TechniqueID: "T1078.004", Label: "Sign in to Azure Management without MFA", Evidence: cloudSentence(fAzMgmt.CurrentValue), Exploitability: 0.86},
+				{From: vulnID, To: crownID, TechniqueID: "T1098", Label: "Modify subscriptions, IAM or cloud workloads", Evidence: fmt.Sprintf("Conditional Access in %s does not require MFA for Azure Management", target), Exploitability: 0.85},
+			},
+			Steps: []string{
+				fmt.Sprintf("Conditional Access in %s does not require MFA for all users accessing Microsoft Azure Management (797f4846-ba00-4fd7-ba43-dac1f8f63013).", target),
+				"An attacker obtains a password for an account with Azure portal, CLI or PowerShell access.",
+				"They sign in to Azure Resource Manager without an MFA challenge and manage cloud infrastructure.",
+			},
+			BreakTheChain: []RemediationAction{
+				m365Action(fAzMgmt, "Require MFA for Microsoft Azure Management in Conditional Access", "m365_ca", "CIS M365 5.2.2.11 / ISM-1872"),
+			},
+			DefenderKQL: "SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\" and AppDisplayName has \"Windows Azure Service Management\"\n| where AuthenticationRequirement !~ \"multiFactorAuthentication\"\n| project TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, IPAddress, Location, ConditionalAccessStatus, ResultType\n| order by TimeGenerated desc",
+		})
+	}
+
 	return paths
 }

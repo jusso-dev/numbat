@@ -502,6 +502,8 @@ type ConditionalAccessSummary struct {
 	RegSecurityInfoEnforced bool `json:"reg_security_info_enforced"`
 	DeviceCodeFlowBlocked   bool `json:"device_code_flow_blocked"`
 	TokenProtectionEnforced bool `json:"token_protection_enforced"`
+	AzureMgmtMFAEnforced    bool `json:"azure_mgmt_mfa_enforced"`
+	AdminPortalsMFAEnforced bool `json:"admin_portals_mfa_enforced"`
 	// CompliantDevicePartly is set when a policy requires a managed device, but only for some people or systems.
 	CompliantDevicePartly bool `json:"compliant_device_partly,omitempty"`
 	// ExclusionsUnread is set when a policy leaves out a group whose members could not be read. The emergency accounts
@@ -521,6 +523,8 @@ type ConditionalAccessSummary struct {
 	RegSecurityInfo Reach      `json:"reg_security_info"`
 	DeviceCodeFlow  Reach      `json:"device_code_flow"`
 	TokenProtection Reach      `json:"token_protection"`
+	AzureMgmtMFA    Reach      `json:"azure_mgmt_mfa"`
+	AdminPortalsMFA Reach      `json:"admin_portals_mfa"`
 	Policies        []CAPolicy `json:"policies"`
 }
 

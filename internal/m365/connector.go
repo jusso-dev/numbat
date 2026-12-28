@@ -480,6 +480,20 @@ func evaluateM365Findings(s *Snapshot) []M365Finding {
 		Frameworks:  []string{"Essential Eight: multi-factor authentication", "CIS M365 5.2.2.16"},
 	})
 
+	policy(ca.AzureMgmtMFAEnforced, ca.AzureMgmtMFA, "requires it", "Required for everyone accessing Microsoft Azure Management.", "No policy requires MFA for Microsoft Azure Management.", M365Finding{
+		CheckID: "M365-CA-AZURE-MGMT-MFA", Domain: "Entra ID", Severity: "high",
+		Title:       "Require MFA for Microsoft Azure Management",
+		Remediation: "Add a Conditional Access policy for all users targeting Microsoft Azure Management (797f4846-ba00-4fd7-ba43-dac1f8f63013) that requires MFA. Leave out only your emergency accounts.",
+		Frameworks:  []string{"CIS M365 5.2.2.11", "ISM-1872"},
+	})
+
+	policy(ca.AdminPortalsMFAEnforced, ca.AdminPortalsMFA, "requires it", "Required for everyone accessing Microsoft Admin Portals.", "No policy requires MFA for Microsoft Admin Portals.", M365Finding{
+		CheckID: "M365-CA-ADMIN-PORTALS-MFA", Domain: "Entra ID", Severity: "high",
+		Title:       "Require MFA for Microsoft Admin Portals",
+		Remediation: "Add a Conditional Access policy for all users targeting Microsoft Admin Portals that requires MFA. Leave out only your emergency accounts.",
+		Frameworks:  []string{"CIS M365 5.2.2.4", "ISM-1872"},
+	})
+
 	rules := "Every managed device does."
 	if s.Intune.NonCompliantCount > 0 || s.Intune.TotalDevices == 0 {
 		rules = fmt.Sprintf("%d of %d managed devices do not.", s.Intune.NonCompliantCount, s.Intune.TotalDevices)
@@ -767,16 +781,18 @@ func buildDemoSnapshot() *Snapshot {
 			},
 		},
 		ConditionalAccess: ConditionalAccessSummary{
-			TotalPolicies:         6,
-			EnabledCount:          4,
-			ReportOnlyCount:       2,
-			LegacyAuthBlocked:     true,
-			AdminMFAEnforced:      true,
-			AllUsersMFAEnforced:   true,
-			SignInRiskEnforced:    true,
-			DeviceCodeFlowBlocked: true,
-			AdminMFA:              Reach{ReportOnly: true},
-			ManagedDevice:         Reach{ReportOnly: true},
+			TotalPolicies:           6,
+			EnabledCount:            4,
+			ReportOnlyCount:         2,
+			LegacyAuthBlocked:       true,
+			AdminMFAEnforced:        true,
+			AllUsersMFAEnforced:     true,
+			SignInRiskEnforced:      true,
+			DeviceCodeFlowBlocked:   true,
+			AzureMgmtMFAEnforced:    true,
+			AdminPortalsMFAEnforced: true,
+			AdminMFA:                Reach{ReportOnly: true},
+			ManagedDevice:           Reach{ReportOnly: true},
 			Policies: []CAPolicy{
 				{ID: "ca-001", DisplayName: "CA001: Block Legacy Authentication Protocols", State: "enabled", GrantControls: []string{"block"}, ScopeSummary: "All users, Exchange ActiveSync & Other clients"},
 				{ID: "ca-002", DisplayName: "CA002: Require MFA for All Users", State: "enabled", GrantControls: []string{"mfa"}, ScopeSummary: "All users (excl. Break-Glass)"},

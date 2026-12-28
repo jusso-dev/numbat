@@ -572,3 +572,49 @@ func TestConditionalAccessAdminSessionAndSecurityInfoReg(t *testing.T) {
 		})
 	}
 }
+
+func TestConditionalAccessAzureMgmtAndAdminPortalsMFA(t *testing.T) {
+	portalPolicy := func(name, state, includeApps, excludeApps, excludeUsers string) string {
+		exclApps := ""
+		if excludeApps != "" {
+			exclApps = `,"excludeApplications":[` + excludeApps + `]`
+		}
+		exclUsers := ""
+		if excludeUsers != "" {
+			exclUsers = `,"excludeUsers":[` + excludeUsers + `]`
+		}
+		return `{"displayName":"` + name + `","state":"` + state + `","conditions":{"clientAppTypes":["all"],"applications":{"includeApplications":[` + includeApps + `]` + exclApps + `},"users":{"includeUsers":["All"]` + exclUsers + `}},"grantControls":{"operator":"OR","builtInControls":["mfa"]}}`
+	}
+
+	cases := []struct {
+		name    string
+		routes  map[string]string
+		wantAz  string
+		wantAdm string
+		azHas   string
+		admHas  string
+	}{
+		{"all apps MFA passes both", map[string]string{caPath: policies(portalPolicy("All MFA", "enabled", `"All"`, "", ""))}, "pass", "pass", "", ""},
+		{"specific Azure Mgmt app ID passes Azure Mgmt only", map[string]string{caPath: policies(portalPolicy("Az MFA", "enabled", `"`+azureMgmtAppID+`"`, "", ""))}, "pass", "fail", "", "No policy"},
+		{"specific MicrosoftAdminPortals passes Admin Portals only", map[string]string{caPath: policies(portalPolicy("Adm MFA", "enabled", `"`+adminPortalsApp+`"`, "", ""))}, "fail", "pass", "No policy", ""},
+		{"excluding Azure Mgmt app ID fails Azure Mgmt only", map[string]string{caPath: policies(portalPolicy("Excl Az", "enabled", `"All"`, `"`+azureMgmtAppID+`"`, ""))}, "fail", "pass", "No policy", ""},
+		{"excluding unrelated app passes both", map[string]string{caPath: policies(portalPolicy("Excl Other", "enabled", `"All"`, `"some-other-app"`, ""))}, "pass", "pass", "", ""},
+		{"report-only fails both with report note", map[string]string{caPath: policies(portalPolicy("RO", "enabledForReportingButNotEnforced", `"All"`, "", ""))}, "fail", "fail", "only reports", "only reports"},
+		{"security defaults fail both", map[string]string{graph1 + "policies/identitySecurityDefaultsEnforcementPolicy": `{"isEnabled":true}`}, "fail", "fail", "No policy", "No policy"},
+		{"excluding user marks both not_assessed", map[string]string{caPath: policies(portalPolicy("Excl User", "enabled", `"All"`, "", `"alice"`))}, "not_assessed", "not_assessed", "1 person", "1 person"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := syncTenant(t, tc.routes, nil)
+			fAz := finding(snap, "M365-CA-AZURE-MGMT-MFA")
+			if fAz.Status != tc.wantAz || (tc.azHas != "" && !strings.Contains(fAz.CurrentValue, tc.azHas)) {
+				t.Errorf("M365-CA-AZURE-MGMT-MFA: got %s (%s), want %s containing %q", fAz.Status, fAz.CurrentValue, tc.wantAz, tc.azHas)
+			}
+			fAdm := finding(snap, "M365-CA-ADMIN-PORTALS-MFA")
+			if fAdm.Status != tc.wantAdm || (tc.admHas != "" && !strings.Contains(fAdm.CurrentValue, tc.admHas)) {
+				t.Errorf("M365-CA-ADMIN-PORTALS-MFA: got %s (%s), want %s containing %q", fAdm.Status, fAdm.CurrentValue, tc.wantAdm, tc.admHas)
+			}
+		})
+	}
+}

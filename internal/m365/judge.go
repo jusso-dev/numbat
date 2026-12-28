@@ -10,7 +10,7 @@ import (
 
 // JudgingRules goes up when Conditional Access or MFA is judged differently. What an earlier version concluded is then not
 // shown, and the tenant is read again.
-const JudgingRules = 8
+const JudgingRules = 9
 
 // Reach is how far a requirement goes when it is not for everyone.
 type Reach struct {
@@ -167,6 +167,8 @@ const (
 
 	exchangeAppID   = "00000002-0000-0ff1-ce00-000000000000"
 	sharePointAppID = "00000003-0000-0ff1-ce00-000000000000"
+	azureMgmtAppID  = "797f4846-ba00-4fd7-ba43-dac1f8f63013"
+	adminPortalsApp = "MicrosoftAdminPortals"
 
 	// guests is what policies call people from outside.
 	guests = "GuestsOrExternalUsers"
@@ -253,6 +255,22 @@ func (p *caPolicy) coversOffice() bool {
 		return false
 	}
 	return has(apps, "All") || has(apps, "Office365") || (has(apps, exchangeAppID) && has(apps, sharePointAppID))
+}
+
+func (p *caPolicy) coversAzureMgmt() bool {
+	apps, left := p.Conditions.Applications.Include, p.Conditions.Applications.Exclude
+	if has(left, azureMgmtAppID) {
+		return false
+	}
+	return has(apps, "All") || has(apps, azureMgmtAppID)
+}
+
+func (p *caPolicy) coversAdminPortals() bool {
+	apps, left := p.Conditions.Applications.Include, p.Conditions.Applications.Exclude
+	if has(left, adminPortalsApp) {
+		return false
+	}
+	return has(apps, "All") || has(apps, adminPortalsApp)
 }
 
 func (p *caPolicy) coversSecurityInfoReg() bool {
@@ -431,6 +449,8 @@ type requirement struct {
 	met             func(*caPolicy) bool // the policy asks for it
 	admins          bool                 // it is for administrators, and not for everyone
 	office          bool                 // it is for email and files, and not for every app
+	azureMgmt       bool                 // it is for Microsoft Azure Management
+	adminPortals    bool                 // it is for Microsoft Admin Portals
 	regSecurityInfo bool                 // it targets security info registration
 	signInRisk      bool                 // it targets high-risk sign-ins
 	userRisk        bool                 // it targets high-risk users
@@ -452,6 +472,12 @@ func (r *requirement) apps(p *caPolicy) bool {
 	}
 	if r.office {
 		return p.coversOffice()
+	}
+	if r.azureMgmt {
+		return p.coversAzureMgmt()
+	}
+	if r.adminPortals {
+		return p.coversAdminPortals()
 	}
 	return p.allApps()
 }
@@ -530,7 +556,7 @@ func (t *tenantPolicies) holes(p *caPolicy, r *requirement) []hole {
 	}
 
 	// Which apps get past. If it is about email and files, a policy that leaves those out is not here at all.
-	if apps := c.Applications.Exclude; len(apps) > 0 && !r.office && !r.regSecurityInfo {
+	if apps := c.Applications.Exclude; len(apps) > 0 && !r.office && !r.regSecurityInfo && !r.azureMgmt && !r.adminPortals {
 		out = append(out, hole{"app", apps, func(left []string) (string, bool) { return countOf(len(left), "app", "apps"), true }})
 	}
 	if f := c.Applications.Filter; f != nil {
@@ -779,6 +805,9 @@ func (t *tenantPolicies) judgeAll(ca *ConditionalAccessSummary) {
 		clients:   []string{"mobileAppsAndDesktopClients"},
 		platforms: []string{"windows"},
 	})
+
+	ca.AzureMgmtMFA, ca.AzureMgmtMFAEnforced = ask(requirement{met: mfa, clients: modernClients, azureMgmt: true})
+	ca.AdminPortalsMFA, ca.AdminPortalsMFAEnforced = ask(requirement{met: mfa, clients: modernClients, adminPortals: true})
 }
 
 // AndList joins words the way people do, such as "guests, 2 apps and trusted locations".

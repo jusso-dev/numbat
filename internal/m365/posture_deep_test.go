@@ -1045,6 +1045,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 		"M365-INTUNE-STALE":              "pass",
 		"M365-INTUNE-JAILBROKEN":         "pass",
 		"M365-CA-TOKEN-PROTECTION":       "fail",
+		"M365-CA-AZURE-MGMT-MFA":         "pass",
+		"M365-CA-ADMIN-PORTALS-MFA":      "pass",
 		"M365-ENTRA-SECURITY-DEFAULTS":   "pass",
 		"M365-ENTRA-PIM-GA-MFA":          "pass",
 		"M365-ENTRA-PIM-GA-APPROVAL":     "pass",
@@ -1070,8 +1072,8 @@ func TestDemoAndNotConnectedIncludeDeepAreasAndNoEmDashes(t *testing.T) {
 			}
 		}
 	}
-	if failed != 19 || total != 84 {
-		t.Errorf("demo counts: got %d of %d failing, want 19 of 84", failed, total)
+	if failed != 19 || total != 86 {
+		t.Errorf("demo counts: got %d of %d failing, want 19 of 86", failed, total)
 	}
 	for id, want := range wantDemo {
 		f := finding(demo, id)
